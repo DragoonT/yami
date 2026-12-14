@@ -200,8 +200,13 @@ uninstall() {
   b="$(ls -d "$CFG"/niri.bak-* 2>/dev/null | sort | tail -n1)"
   # (only while config.kdl was still yami's or disconnect removed an empty starter config: not a config you made since)
   if [[ -n $b ]] && { ((niri_was_yami)) || [[ ! -e $CFG/niri/config.kdl ]]; }; then
-    mv "$CFG/niri" "$CFG/niri.yami-$STAMP" && mv "$b" "$CFG/niri"
-    say "$(t "niri: вернул" "niri: restored" "niri: restaurado") $b"
+    local moved=1
+    if [[ -e $CFG/niri || -L $CFG/niri ]]; then
+      mv "$CFG/niri" "$CFG/niri.yami-$STAMP" || moved=0
+    fi
+    if ((moved)) && mv "$b" "$CFG/niri"; then
+      say "$(t "niri: вернул" "niri: restored" "niri: restaurado") $b"
+    fi
   fi
   # Restore missing files from the old installer. Keep backups of existing files for manual recovery.
   for orig in "$CFG/kdeglobals" "$CFG/qt6ct/qt6ct.conf" "$CFG/fastfetch/config.jsonc" \

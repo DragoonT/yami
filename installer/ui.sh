@@ -282,7 +282,11 @@ crates_of() {
 now_doing() {
   local l room=$(($1 - 8))
   l="$(tail -n 3 "$LOG" 2>/dev/null | grep -v '^### ' | tail -n 1 | sed -e "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" -e 's/^[[:space:]]*//')"
-  ((${#l} > room)) && l="${l:0:room-1}…"
+  if ((room <= 1)); then
+    l=""
+  elif ((${#l} > room)); then
+    l="${l:0:room-1}…"
+  fi
   printf '%s' "$l"
 }
 # one sentence on why a step failed, from the end of the log; empty when there is nothing to say
@@ -335,7 +339,7 @@ step_pipe() { # index crates
 # steps that may invoke $SU directly when the shared root shell is closed or unavailable
 step_uses_root() {
   case ${1%% *} in
-    pkgs_refresh | pkgs | do_services | do_greet | do_niri_source | do_xwls_source) return 0 ;;
+    pm_refresh | pkgs | do_services | do_greet | do_niri_source | do_xwls_source) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -344,7 +348,11 @@ step() { # index
   printf '\n### %s\n' "$title" >>"$LOG"
   if ((DRY)); then
     local cmd=${STEPS_F[$i]} room=$(($(cols) - ${#title} - 8))
-    ((${#cmd} > room)) && cmd="${cmd:0:room-1}…"
+    if ((room <= 1)); then
+      cmd=""
+    elif ((${#cmd} > room)); then
+      cmd="${cmd:0:room-1}…"
+    fi
     printf '  %s·%s %s%s%s %s%s%s\n' "$A" "$R" "$T" "$title" "$R" "$F" "$cmd" "$R"
     return
   fi

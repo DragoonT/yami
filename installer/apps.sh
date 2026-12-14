@@ -111,9 +111,12 @@ portal_sync() {
 put_service() { # src dst bin_path
   local content bin=$3
   shopt -u patsub_replacement 2>/dev/null || true
-  if [[ $bin == *[' 	"\\']* ]]; then
+  if [[ $bin == *[[:space:]\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`]* ]]; then
     bin="${bin//\\/\\\\}"
-    bin="\"${bin//\"/\\\"}\""
+    bin="${bin//\"/\\\"}"
+    bin="${bin//\$/\\\$}"
+    bin="${bin//\`/\\\`}"
+    bin="\"$bin\""
   fi
   content="$(<"$1")"
   mkdir -p "${2%/*}"

@@ -116,7 +116,7 @@ impl Look {
         let base = if plain { Style::PLAIN } else { Style::PIXEL };
         let style = Style {
             corners: Corners::from_id(&s("corners")).unwrap_or(base.corners),
-            radius: v.get("radius").and_then(|x| x.as_i64()).map(|x| x.clamp(0, 64) as u8).unwrap_or(base.radius),
+            radius: v.get("radius").and_then(|x| x.as_i64()).filter(|&x| x >= 0).map(|x| x.clamp(0, 64) as u8).unwrap_or(base.radius),
             shadow: Shadow::from_id(&s("shadow")).unwrap_or(base.shadow),
             bevel: b("bevel", base.bevel),
             cells: b("cells", base.cells),
@@ -244,6 +244,9 @@ mod tests {
         let l = Look::from_json(&json!({ "preset": "plain", "corners": "square", "shadow": "none", "radius": 99, "font": "Inter" }), Some(false));
         assert_eq!((l.style.corners, l.style.shadow, l.style.radius), (Corners::Square, Shadow::Off, 64));
         assert_eq!(l.font("view"), "Inter");
+        // -1 в shell.json означает «радиус пресета», не ноль
+        let l = Look::from_json(&json!({ "preset": "plain", "radius": -1 }), Some(false));
+        assert_eq!(l.style.radius, Style::PLAIN.radius);
     }
 
     #[test]

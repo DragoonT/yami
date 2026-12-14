@@ -40,14 +40,62 @@ pub struct Glyph {
 
 struct Src {
     font: Option<FontRef<'static>>,
-    /// ленивый запасной шрифт (CJK/emoji): читается только при первом промахе в основных шрифтах
+    /// ленивый запасной шрифт (Monocraft/CJK/emoji): читается только при первом промахе
     lazy: Option<(String, u32)>,
+    /// только для CJK-знаков: эмодзи или редкий символ не должны подгружать 17 МБ CJK-коллекцию
+    cjk_only: bool,
     /// тот же шрифт во FreeType с хинтингом (ft.rs): только у своего обычного шрифта
     ft: Option<&'static crate::ft::Face>,
     pixel: bool,
     /// множитель кегля: свой (не пиксельный) шрифт подгоняется по высоте прописных к Tiny5,
     /// чтобы вёрстка панелей не поехала
     k: f32,
+}
+
+/// иероглифы, кана, хангыль и CJK-пунктуация: ради них и стоит грузить тяжёлый CJK-шрифт
+fn is_cjk(ch: char) -> bool {
+    matches!(ch as u32, 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// есть ли в файле шрифта векторные контуры (glyf / CFF / CFF2): растровые шрифты эмодзи
+/// (CBDT/CBLC вроде NotoColorEmoji на 11 МБ) ab_glyph всё равно не рисует, читать их в RAM незачем
+fn has_outlines(file: &str, idx: u32) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(file) else { return false };
+    let mut head = [0u8; 12];
+    if f.read_exact(&mut head).is_err() {
+        return true;
+    }
+    let face_off = if &head[..4] == b"ttcf" {
+        let count = u32::from_be_bytes([head[8], head[9], head[10], head[11]]);
+        let i = idx & 0xffff;
+        if i >= count {
+            return false;
+        }
+        if f.seek(SeekFrom::Start(12 + i as u64 * 4)).is_err() {
+            return true;
+        }
+        let mut o = [0u8; 4];
+        if f.read_exact(&mut o).is_err() {
+            return true;
+        }
+        u32::from_be_bytes(o) as u64
+    } else {
+        0
+    };
+    if face_off > 0 && (f.seek(SeekFrom::Start(face_off)).is_err() || f.read_exact(&mut head).is_err()) {
+        return true;
+    }
+    let sfnt = &head[..4];
+    if !matches!(sfnt, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"typ1") {
+        return true;
+    }
+    let tables = u16::from_be_bytes([head[4], head[5]]).min(256) as usize;
+    let mut dir = vec![0u8; tables * 16];
+    if f.read_exact(&mut dir).is_err() {
+        return true;
+    }
+    dir.as_chunks::<16>().0.iter().any(|rec| matches!(&rec[..4], b"glyf" | b"CFF " | b"CFF2"))
 }
 
 impl Src {
@@ -78,7 +126,7 @@ fn cap(font: &FontRef<'static>) -> Option<f32> {
 fn embedded(srcs: &mut Vec<Src>) -> Option<usize> {
     static TINY5: &[u8] = include_bytes!("../fonts/Tiny5.ttf");
     let font = FontRef::try_from_slice(TINY5).ok()?;
-    srcs.push(Src { font: Some(font), lazy: None, ft: None, pixel: true, k: 1.0 });
+    srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0 });
     Some(srcs.len() - 1)
 }
 #[cfg(not(feature = "tiny5"))]
@@ -137,6 +185,9 @@ fn fc_match(pattern: &str, want: Option<&str>) -> Option<(String, u32)> {
 static LOADED: std::sync::Mutex<Vec<(String, &'static [u8])>> = std::sync::Mutex::new(Vec::new());
 
 fn load(file: &str, idx: u32) -> Option<FontRef<'static>> {
+    if !has_outlines(file, idx) {
+        return None;
+    }
     // у fontconfig в старших 16 битах — именованный вариант переменного шрифта: ab_glyph его не знает
     FontRef::try_from_slice_and_index(font_bytes(file)?, idx & 0xffff).ok()
 }
@@ -177,12 +228,12 @@ impl Fonts {
         let add = |pat: &str, want: Option<&str>, pixel: bool, srcs: &mut Vec<Src>| -> Option<usize> {
             let (f, i) = fc_find(pat, want)?;
             let font = load(&f, i)?;
-            srcs.push(Src { font: Some(font), lazy: None, ft: None, pixel, k: 1.0 });
+            srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel, k: 1.0 });
             Some(srcs.len() - 1)
         };
-        let add_lazy = |pat: &str, want: Option<&str>, pixel: bool, srcs: &mut Vec<Src>| -> Option<usize> {
+        let add_lazy = |pat: &str, want: Option<&str>, pixel: bool, cjk_only: bool, srcs: &mut Vec<Src>| -> Option<usize> {
             let (f, i) = fc_find(pat, want)?;
-            srcs.push(Src { font: None, lazy: Some((f, i)), ft: None, pixel, k: 1.0 });
+            srcs.push(Src { font: None, lazy: Some((f, i)), cjk_only, ft: None, pixel, k: 1.0 });
             Some(srcs.len() - 1)
         };
         // общее семейство (sans, serif) — что fontconfig даст; имя найденного может быть любым
@@ -208,12 +259,12 @@ impl Fonts {
             }
         }
         let dot = add("DotGothic16", Some("dotgothic"), true, &mut srcs);
-        let mono = add("Monocraft", Some("monocraft"), true, &mut srcs)
-            .or_else(|| add("Terminess Nerd Font Mono", Some("terminess"), true, &mut srcs));
+        let mono = add_lazy("Monocraft", Some("monocraft"), true, false, &mut srcs)
+            .or_else(|| add_lazy("Terminess Nerd Font Mono", Some("terminess"), true, false, &mut srcs));
         let sans = add("sans-serif:lang=ru", None, false, &mut srcs);
-        // крупные системные CJK/emoji-коллекции (десятки МБ) грузим лениво при первом промахе
-        let cjk = add_lazy("sans-serif:lang=ja", None, false, &mut srcs);
-        let emoji = add_lazy("emoji", None, false, &mut srcs);
+        // крупные системные CJK/emoji-коллекции (десятки МБ) грузим лениво: CJK — только для CJK-знаков
+        let cjk = add_lazy("sans-serif:lang=ja", None, false, true, &mut srcs);
+        let emoji = add_lazy("emoji", None, false, false, &mut srcs);
         let chain = |xs: &[Option<usize>]| -> Vec<usize> {
             let mut v: Vec<usize> = vec![];
             for x in xs.iter().flatten() {
@@ -259,9 +310,9 @@ impl Fonts {
         let file = |n: &str| load(&dir.join(n).to_string_lossy(), 0);
         let Some(tiny) = file("Tiny5.ttf") else { return Fonts::new() };
         let ellipsis = if tiny.glyph_id('…').0 == 0 { ".." } else { "…" };
-        let mut srcs = vec![Src { font: Some(tiny), lazy: None, ft: None, pixel: true, k: 1.0 }];
+        let mut srcs = vec![Src { font: Some(tiny), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0 }];
         if let Some(d) = file("DotGothic16-Regular.ttf") {
-            srcs.push(Src { font: Some(d), lazy: None, ft: None, pixel: true, k: 1.0 });
+            srcs.push(Src { font: Some(d), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0 });
         }
         let chain_px: Vec<usize> = (0..srcs.len()).collect();
         let chain_jp: Vec<usize> = chain_px.iter().rev().copied().collect();
@@ -311,6 +362,9 @@ impl Fonts {
         let len = self.chain(face.kind).len();
         for pos in 0..len {
             let i = self.chain(face.kind)[pos];
+            if self.srcs[i].cjk_only && !is_cjk(ch) {
+                continue;
+            }
             if let Some(f) = self.srcs[i].ensure() {
                 let g = f.glyph_id(ch);
                 if g.0 != 0 {
@@ -338,8 +392,11 @@ impl Fonts {
             }
             None => (face.px / 2) as i32,
         };
-        if self.adv_cache.len() > 6000 {
+        if self.adv_cache.len() >= 6000 {
             self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);
+            if self.adv_cache.len() >= 6000 {
+                self.adv_cache.clear();
+            }
         }
         self.adv_cache.insert((face, ch), a);
         a
@@ -348,11 +405,14 @@ impl Fonts {
     pub fn glyph(&mut self, face: Face, ch: char) -> Option<&Glyph> {
         if !self.cache.contains_key(&(face, ch)) {
             let g = self.raster(face, ch);
-            self.cache.insert((face, ch), g);
-            if self.cache.len() > 6000 {
-                // редкие знаки не копим бесконечно
+            // чистим до вставки, иначе только что добавленный глиф >= 0x500 (например ■, …) тут же удалится
+            if self.cache.len() >= 6000 {
                 self.cache.retain(|k, _| (k.1 as u32) < 0x500);
+                if self.cache.len() >= 6000 {
+                    self.cache.clear();
+                }
             }
+            self.cache.insert((face, ch), g);
         }
         self.cache.get(&(face, ch)).and_then(|g| g.as_ref())
     }
@@ -481,5 +541,58 @@ impl Fonts {
 
     pub fn wrap_height(&mut self, face: Face, s: &str, max: i32, max_lines: usize) -> i32 {
         self.wrap(face, s, max, max_lines).len() as i32 * (self.line(face) + 2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cjk_guard_skips_emoji_and_latin() {
+        assert!(is_cjk('闇'));
+        assert!(is_cjk('设'));
+        assert!(is_cjk('あ'));
+        assert!(is_cjk('한'));
+        assert!(!is_cjk('A'));
+        assert!(!is_cjk('Я'));
+        assert!(!is_cjk('🔥'));
+        assert!(!is_cjk('■'));
+    }
+
+    #[test]
+    fn has_outlines_rejects_bitmap_only_sfnt() {
+        let dir = std::env::temp_dir().join(format!("yami-font-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mk = |tag: &[u8; 4]| {
+            let mut b = vec![0u8; 12 + 16];
+            b[..4].copy_from_slice(b"\x00\x01\x00\x00");
+            b[4..6].copy_from_slice(&1u16.to_be_bytes());
+            b[12..16].copy_from_slice(tag);
+            b
+        };
+        let bmp = dir.join("bitmap.ttf");
+        let vec_f = dir.join("vector.ttf");
+        std::fs::write(&bmp, mk(b"CBDT")).unwrap();
+        std::fs::write(&vec_f, mk(b"glyf")).unwrap();
+        assert!(!has_outlines(bmp.to_str().unwrap(), 0));
+        assert!(has_outlines(vec_f.to_str().unwrap(), 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn glyph_cache_keeps_fresh_high_codepoint_on_prune() {
+        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis: ".." };
+        // забиваем кеш 6005 записями < 0x500 в разных кеглях, чтобы простой retain не опустил длину ниже 6000
+        for sz in 10..20u16 {
+            for cp in 0x20..0x280u32 {
+                if let Some(ch) = char::from_u32(cp) {
+                    f.cache.insert((px(sz), ch), None);
+                }
+            }
+        }
+        assert!(f.cache.len() > 6000);
+        assert!(f.glyph(PX, '■').is_some());
+        assert!(f.glyph(PX, '…').is_some());
     }
 }

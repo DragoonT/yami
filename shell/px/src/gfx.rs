@@ -540,6 +540,9 @@ impl<'a> Canvas<'a> {
     /// фаска a без фаски b: жёсткая тень только там, где её не закрывает панель. Под полупрозрачным
     /// стеклом тень иначе просвечивает второй рамкой со сдвигом (#16)
     pub fn notched_minus(&mut self, a: R, b: R, n: i32, c: C) {
+        if a.empty() {
+            return;
+        }
         let n = if self.style.corners == Corners::Square { 0 } else { n };
         let span = |r: R, y: i32| -> Option<(i32, i32)> {
             if y < r.y || y >= r.bottom() {
@@ -668,7 +671,7 @@ impl<'a> Canvas<'a> {
             self.notched_minus(R::new(r.x + st.shadow, r.y + st.shadow, r.w, r.h), r, n, self.shade);
         }
         self.notched(r, n, st.fill);
-        if st.bevel {
+        if st.bevel && self.style.bevel {
             let hi = st.fill.lerp(C(0xffffffff), if st.pressed { 0.0 } else { 0.22 });
             let lo = st.fill.lerp(C(0xff000000), if st.pressed { 0.1 } else { 0.45 });
             self.fill(R::new(r.x + n, r.y, r.w - 2 * n, 1), hi);
@@ -980,8 +983,38 @@ impl<'a> Canvas<'a> {
     // ── составные элементы ───────────────────────────────────────────────
     /// шапка окна: матовая полоса и линия снизу
     pub fn header(&mut self, t: &Theme, r: R) {
-        self.blur_rect(r, 0);
-        self.fill(r, t.glass_panel());
+        let rad = self.rad(r, 2).saturating_sub(1).min(r.h.saturating_sub(1)).max(0);
+        if rad > 0 {
+            let br = R::new(r.x + self.ox, r.y + self.oy, r.w, r.h);
+            let covered = self.blur.iter().any(|b| b.x <= br.x && b.y <= br.y && b.right() >= br.right() && b.bottom() >= br.bottom());
+            if !covered {
+                self.blur.push(R::new(br.x, br.y + rad, br.w, br.h - rad));
+                for j in 0..rad {
+                    let d = rad as f32 - 0.5 - j as f32;
+                    let cut = rad - ((rad * rad) as f32 - d * d).max(0.0).sqrt().round() as i32;
+                    self.blur.push(R::new(br.x + cut, br.y + j, br.w - 2 * cut, 1));
+                }
+            }
+            let c = t.glass_panel();
+            self.fill(R::new(r.x, r.y + rad, r.w, r.h - rad), c);
+            self.fill(R::new(r.x + rad, r.y, r.w - 2 * rad, rad), c);
+            let src = self.eff(c);
+            for j in 0..rad {
+                for i in 0..rad {
+                    let (dx, dy) = (rad as f32 - i as f32 - 0.5, rad as f32 - j as f32 - 0.5);
+                    let cov = (rad as f32 - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+                    if cov <= 0.0 {
+                        continue;
+                    }
+                    let p = if cov >= 1.0 { src } else { scale_premul(src, cov) };
+                    self.put(r.x + i, r.y + j, p);
+                    self.put(r.right() - 1 - i, r.y + j, p);
+                }
+            }
+        } else {
+            self.blur_rect(r, 0);
+            self.fill(r, t.glass_panel());
+        }
         self.fill(R::new(r.x, r.bottom() - 1, r.w, 1), t.border);
     }
 
@@ -1409,5 +1442,52 @@ pub fn overlay_up(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32
                 out[x] = 0xff00_0000 | ch(16) | ch(8) | ch(0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notched_minus_ignores_negative_size() {
+        let mut buf = vec![0u32; 64 * 64];
+        let mut cv = Canvas::new(&mut buf, 64, 64);
+        cv.notched_minus(R::new(10, 10, 20, -5), R::new(10, 10, 20, 20), 2, C(0xffff0000));
+        assert!(buf.iter().all(|&p| p == 0));
+    }
+
+    #[test]
+    fn pxbox_respects_style_bevel_false() {
+        let mut a = vec![0u32; 40 * 40];
+        let mut b = vec![0u32; 40 * 40];
+        let mut st = BoxStyle::new(C(0xff404040), C(0)).bevel(true);
+        st.notch = 2;
+        {
+            let mut cv = Canvas::new(&mut a, 40, 40);
+            cv.style = Style { bevel: true, ..Style::PIXEL };
+            cv.pxbox(R::new(4, 4, 20, 20), &st);
+        }
+        {
+            let mut cv = Canvas::new(&mut b, 40, 40);
+            cv.style = Style { bevel: false, ..Style::PIXEL };
+            cv.pxbox(R::new(4, 4, 20, 20), &st);
+        }
+        // верхняя грань с бликом и без должна отличаться
+        assert_ne!(a[4 * 40 + 10], b[4 * 40 + 10]);
+        assert_eq!(b[4 * 40 + 10], C(0xff404040).premul());
+    }
+
+    #[test]
+    fn header_keeps_rounded_top_corners_transparent() {
+        let mut buf = vec![0u32; 120 * 40];
+        let t = Theme::new(0x3584e4, 0.6, 1.0, 0.25, 1.0, false).apply();
+        let mut cv = Canvas::new(&mut buf, 120, 40);
+        cv.style = Style::PLAIN;
+        cv.header(&t, R::new(1, 1, 118, 30));
+        // угол (1, 1) не закрашен и не попал в область размытия
+        assert!(!cv.blur.iter().any(|r| r.contains(1.0, 1.0)));
+        drop(cv);
+        assert_eq!(buf[120 + 1], 0);
     }
 }

@@ -512,7 +512,13 @@ impl Shortcuts {
             return (2, HashMap::new());
         }
         let key = session_handle.to_string();
-        let Some(app) = self.st.lock().unwrap_or_else(|e| e.into_inner()).apps.get(&key).cloned() else { return (2, HashMap::new()) };
+        let (app, sid) = {
+            let s = self.st.lock().unwrap_or_else(|e| e.into_inner());
+            let (Some(app), Some(sid)) = (s.apps.get(&key).cloned(), s.session_ids.get(&key).cloned()) else {
+                return (2, HashMap::new());
+            };
+            (app, sid)
+        };
         let text = |m: &HashMap<String, OwnedValue>, k: &str| m.get(k).and_then(|v| String::try_from(v.try_clone().ok()?).ok()).unwrap_or_default();
         // (id, описание до 200 символов, клавиша как просили, разобранная)
         let want: Vec<WantShortcut> = shortcuts.iter().map(|(id, m)| {
@@ -548,7 +554,7 @@ impl Shortcuts {
         // после ожидания ответа перепроверяем сеанс и потолок клавиш печати под замком (защита от TOCTOU)
         let out = {
             let mut s = self.st.lock().unwrap_or_else(|e| e.into_inner());
-            if !s.apps.contains_key(&key) {
+            if s.session_ids.get(&key).is_none_or(|cur| !Arc::ptr_eq(cur, &sid)) || !s.apps.contains_key(&key) {
                 return (1, HashMap::new());
             }
             let others_now = s.binds.iter().filter(|b| b.session != key && s.apps.get(&b.session) == Some(&app) && typing(b.code, b.mods)).count();

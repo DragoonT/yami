@@ -8,7 +8,7 @@ use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopHandle};
 use calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
+    compositor::{CompositorHandler, CompositorState, Region},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
@@ -30,11 +30,12 @@ use wayland_client::{
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
     Connection, Dispatch, QueueHandle,
 };
+use wayland_protocols::ext::background_effect::v1::client::{ext_background_effect_manager_v1, ext_background_effect_surface_v1};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1 as frac_mgr, wp_fractional_scale_v1 as frac};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use yami_px::font::Fonts;
-use yami_px::gfx::Canvas;
+use yami_px::gfx::{Canvas, R};
 use yami_px::icons::Icons;
 use yami_px::look::Look;
 use yami_px::ui::{Cur, Zone};
@@ -91,6 +92,8 @@ struct Surf {
     scale: f64,
     _frac: Option<frac::WpFractionalScaleV1>,
     vp: Option<wp_viewport::WpViewport>,
+    fx: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
+    blur_set: Vec<R>,
     pool: Option<SlotPool>,
     zones: Vec<Zone<Act>>,
     configured: bool,
@@ -111,6 +114,7 @@ pub struct App {
     layer_shell: LayerShell,
     frac_mgr: Option<frac_mgr::WpFractionalScaleManagerV1>,
     viewporter: Option<wp_viewporter::WpViewporter>,
+    fx_mgr: Option<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1>,
     cursor_mgr: Option<CursorShapeManager>,
     cursor_dev: Option<WpCursorShapeDeviceV1>,
     cursor_now: Option<Shape>,
@@ -203,6 +207,7 @@ pub fn run(look: Look, cfg: crate::cfg::Cfg, lock: Option<std::fs::File>) -> i32
         layer_shell,
         frac_mgr: globals.bind(&qh, 1..=1, ()).ok(),
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
+        fx_mgr: globals.bind(&qh, 1..=1, ()).ok(),
         cursor_mgr: CursorShapeManager::bind(&globals, &qh).ok(),
         cursor_dev: None,
         cursor_now: None,
@@ -303,6 +308,7 @@ impl App {
             self.try_reload();
             return;
         };
+        self.look_fresh();
         if self.surfs.iter().any(|s| s.kind == Kind::Panel) {
             // другой запрос в том же окне: размер мог поменяться
             for s in self.surfs.iter_mut().filter(|s| s.kind == Kind::Panel) {
@@ -312,10 +318,11 @@ impl App {
             }
             return;
         }
-        self.look_fresh();
         let focus = focused_output();
         let out = focus.and_then(|n| self.outputs.outputs().find(|o| self.outputs.info(o).is_some_and(|i| i.name.as_deref() == Some(n.as_str()))));
-        self.make(Kind::Dim, "yami-dim", out.as_ref(), None);
+        if !self.surfs.iter().any(|s| s.kind == Kind::Dim) {
+            self.make(Kind::Dim, "yami-dim", out.as_ref(), None);
+        }
         self.make(Kind::Panel, ns, out.as_ref(), Some((w, h + 12)));
     }
 
@@ -358,7 +365,7 @@ impl App {
         }
         layer.set_exclusive_zone(-1);
         layer.commit();
-        self.surfs.push(Surf { id, kind, layer, w: 0, h: 0, scale: 1.0, _frac: frac, vp, pool: None, zones: vec![], configured: false, dirty: true, frame_pending: false, anim: false });
+        self.surfs.push(Surf { id, kind, layer, w: 0, h: 0, scale: 1.0, _frac: frac, vp, fx: None, blur_set: vec![], pool: None, zones: vec![], configured: false, dirty: true, frame_pending: false, anim: false });
     }
 
     fn flush(&mut self) {
@@ -398,8 +405,10 @@ impl App {
         let (out_ptr, out_len) = (bytes.as_mut_ptr() as *mut u32, bytes.len() / 4);
         // SAFETY: slot-пул выравнивает буфер по 4 байтам, длина кратна 4, буфер живёт до attach
         let out = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
+        let blur: Vec<R>;
         if dim {
             out[0] = self.look.theme.bg.alpha(0.45).premul();
+            blur = vec![];
         } else {
             let up = (pw, ph) != (w, h);
             let mut scratch = std::mem::take(&mut self.scratch);
@@ -414,6 +423,7 @@ impl App {
                 } else if let Some(p) = &self.pick {
                     screen::draw(&mut ui, p, w, h - 12);
                 }
+                blur = if self.look.blur { std::mem::take(&mut ui.cv.blur) } else { vec![] };
                 s.zones = std::mem::take(&mut ui.zones);
                 s.anim = ui.anim;
             }
@@ -427,6 +437,20 @@ impl App {
         let surf = s.layer.wl_surface().clone();
         if let Some(vp) = &s.vp {
             vp.set_destination(w, h);
+        }
+        if blur != s.blur_set {
+            if let Some(mgr) = &self.fx_mgr {
+                let fx = s.fx.get_or_insert_with(|| mgr.get_background_effect(&surf, &self.qh, ()));
+                if blur.is_empty() {
+                    fx.set_blur_region(None);
+                } else if let Ok(r) = Region::new(&self.compositor) {
+                    for q in &blur {
+                        r.add(q.x, q.y, q.w, q.h);
+                    }
+                    fx.set_blur_region(Some(r.wl_region()));
+                }
+            }
+            s.blur_set = blur;
         }
         surf.damage_buffer(0, 0, pw, ph);
         if s.anim {
@@ -546,14 +570,14 @@ impl OutputHandler for App {
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface) {
         let was_panel = self.surfs.iter().any(|s| &s.layer == l && s.kind == Kind::Panel);
-        self.surfs.retain(|s| &s.layer != l);
+        self.surfs.retain(|s| &s.layer != l && !(was_panel && s.kind == Kind::Dim));
         if was_panel {
             if !self.auth.is_empty() {
+                // отменяем текущий запрос; окно переоткроется само при Ev::End / sync_panel, если в очереди есть следующий
                 self.auth_cancel();
             } else if self.pick.is_some() {
                 self.screen_reply(false);
             }
-            self.sync_panel();
         }
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
@@ -651,6 +675,12 @@ impl Dispatch<wp_viewporter::WpViewporter, ()> for App {
 }
 impl Dispatch<wp_viewport::WpViewport, ()> for App {
     fn event(_: &mut Self, _: &wp_viewport::WpViewport, _: wp_viewport::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+impl Dispatch<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, ()> for App {
+    fn event(_: &mut Self, _: &ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, _: ext_background_effect_manager_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+impl Dispatch<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1, ()> for App {
+    fn event(_: &mut Self, _: &ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1, _: ext_background_effect_surface_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<frac::WpFractionalScaleV1, u32> for App {
     fn event(app: &mut Self, _: &frac::WpFractionalScaleV1, e: frac::Event, id: &u32, _: &Connection, _: &QueueHandle<Self>) {

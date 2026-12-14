@@ -411,7 +411,7 @@ fn rules(set: &Settings, d: Dialect, curtain: bool) -> String {
         r.push(Rule { class: hide, title: vec![], does: vec![("no_screen_share", "true".into())] });
     }
     // слои шелла: размытие под панелями (прозрачные поля под тенью — не размывать), уведомления — не в трансляции
-    let blur_ns = "^yami-(bar|dock|popup|menu|launcher|power|settings|walls|osd|notif|widget|reply|title)$";
+    let blur_ns = "^yami-(bar|dock|popup|menu|launcher|power|settings|walls|osd|notif|widget|reply|title|auth|screen)$";
     let mut layers: Vec<(String, Vec<(&str, String)>)> = vec![];
     if set.blur_on() {
         layers.push((blur_ns.into(), vec![("blur", "true".into()), ("ignore_alpha", "0.3".into())]));

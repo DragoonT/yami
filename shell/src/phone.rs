@@ -80,20 +80,20 @@ pub fn button(st: &State, d: &PDev, id: &str) -> Option<(String, &'static str, b
     }
     let &(id, label, icon) = BUTTONS.iter().find(|b| b.0 == id)?;
     let media = d.media.as_ref().is_some_and(|m| !m.title.is_empty());
-    let (label, icon, on) = match id {
-        "send" => (label, icon, d.can.share),
-        "clip" => (label, icon, d.can.clip),
-        "ring" => (label, icon, d.can.ring),
+    let (label, icon, on, act) = match id {
+        "send" => (label, icon, d.can.share, id),
+        "clip" => (label, icon, d.can.clip, id),
+        "ring" => (label, icon, d.can.ring, id),
         // смонтированы — та же кнопка отключает
-        "browse" if d.mount.is_some() => ("отключить файлы", icon, true),
-        "browse" => (label, icon, d.can.browse),
-        "link" => (label, icon, d.can.share),
-        "play-pause" => (label, if d.media.as_ref().is_some_and(|m| m.playing) { "pause" } else { icon }, media),
-        "previous" | "next-track" => (label, icon, media),
-        "notes-clear" => (label, icon, d.notes.iter().any(|n| n.clearable)),
-        _ => (label, icon, true),
+        "browse" if d.mount.is_some() => ("отключить файлы", icon, true, "unmount"),
+        "browse" => (label, icon, d.can.browse, id),
+        "link" => (label, icon, d.can.share, id),
+        "play-pause" => (label, if d.media.as_ref().is_some_and(|m| m.playing) { "pause" } else { icon }, media, id),
+        "previous" | "next-track" => (label, icon, media, id),
+        "notes-clear" => (label, icon, d.notes.iter().any(|n| n.clearable), id),
+        _ => (label, icon, true, id),
     };
-    Some((label.to_string(), icon, on, Act::Phone(id)))
+    Some((label.to_string(), icon, on, Act::Phone(act)))
 }
 
 /// подпись кнопки для настроек (без устройства; переводит тот, кто рисует)
@@ -1042,4 +1042,22 @@ pub fn mock(st: &mut State, variant: &str) {
     }
     p.s.devices = if variant == "none" { vec![] } else { vec![d] };
     p.pick = String::new();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browse_button_switches_to_unmount_when_mounted() {
+        let mut st = State::new(crate::config::Settings::default(), crate::niri::Niri::default());
+        let mut d = PDev { id: "d1".into(), can: PCan { browse: true, ..Default::default() }, ..Default::default() };
+        assert_eq!(button(&st, &d, "browse").map(|b| b.3), Some(Act::Phone("browse")));
+        d.mount = Some("/run/user/1000/gvfs/sftp".into());
+        st.set.phone_buttons = vec!["browse".into()];
+        let (lbl, _, on, act) = button(&st, &d, "browse").unwrap();
+        assert_eq!(lbl, "отключить файлы");
+        assert!(on);
+        assert_eq!(act, Act::Phone("unmount"));
+    }
 }

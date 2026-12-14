@@ -70,6 +70,35 @@ pub fn flag(on: bool) {
     }
 }
 
+/// жив ли процесс yami-shell с указанным PID
+fn shell_pid_alive(pid: i32) -> bool {
+    if pid <= 1 {
+        return false;
+    }
+    // SAFETY: kill(pid, 0) только проверяет существование процесса, сигнал не шлёт
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "yami-shell").unwrap_or(false)
+}
+
+/// заперт ли сейчас экран — проверка из внешнего CLI-процесса (yami restart / uninstall / update),
+/// в том числе под wlroots без ключа сеанса (pid:<N>) и из SSH/TTY без переменных композитора
+pub fn is_locked_now() -> bool {
+    let Some(d) = yami_px::paths::runtime_dir() else { return false };
+    let Ok(s) = std::fs::read_to_string(d.join("yami-locked")) else { return false };
+    let s = s.trim();
+    if let Some(pid) = s.strip_prefix("pid:").and_then(|p| p.parse::<i32>().ok()) {
+        return shell_pid_alive(pid);
+    }
+    let key = crate::comp::session_key();
+    if !key.is_empty() {
+        return s.is_empty() || s == key;
+    }
+    // запуск из SSH/TTY без env композитора: метка от живого сеанса, если сам шелл отвечает на сокете
+    crate::ipc::send("ping")
+}
+
 /// шелл перезапустился (обновление, msg restart) или упал, пока экран был заперт: niri держит сеанс
 /// запертым, но поверхностей замка больше нет, и отпереть нечем. Метка того же niri — запереть снова
 pub fn was_locked() -> bool {

@@ -811,7 +811,7 @@ pub fn run() {
         if ev.dispatch(Some(Duration::from_secs(1)), &mut app).is_err() {
             break;
         }
-        if STOP_SIG.load(std::sync::atomic::Ordering::Relaxed) && !app.st.locked {
+        if STOP_SIG.swap(false, std::sync::atomic::Ordering::Relaxed) && !app.st.locked {
             app.quit = true;
         }
         app.flush();

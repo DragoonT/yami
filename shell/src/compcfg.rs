@@ -160,6 +160,9 @@ pub fn drop_block(text: &str, ours: impl Fn(&str) -> bool, head: &str) -> String
             }
         }
     }
+    if !drop.iter().any(|&d| d) {
+        return text.to_string();
+    }
     for i in 1..lines.len() {
         if drop[i - 1] && !drop[i] && lines[i].trim().is_empty() && (0..i).rev().find(|&j| !drop[j]).is_none_or(|j| lines[j].trim().is_empty()) {
             drop[i] = true;
@@ -417,6 +420,10 @@ mod tests {
         assert_eq!(drop_block(&t, |l| l.starts_with("include"), head), mine);
         let lua = insert_block("hl.config({})\n", "--", "-- yami\n", "dofile(x)");
         assert_eq!(drop_block(&lua, |l| l.starts_with("dofile"), "-- yami\n"), "hl.config({})\n");
+        // чужой неподключённый файл (без \n в конце, CRLF или пустой) возвращается байт-в-байт
+        assert_eq!(drop_block("// untouched", |l| l.starts_with("include"), head), "// untouched");
+        assert_eq!(drop_block("", |l| l.starts_with("include"), head), "");
+        assert_eq!(drop_block("a\r\nb", |l| l.starts_with("include"), head), "a\r\nb");
     }
 
     #[test]

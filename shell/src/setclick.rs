@@ -19,10 +19,9 @@ impl App {
             Act::STab(id) => {
                 self.st.stab = id;
                 self.st.field_focus = None;
+                self.st.wifi_target.clear();
+                self.st.wifi_pass.wipe();
                 self.keys_capture(None);
-                if *id == "screens" {
-                    self.disp_open();
-                }
                 self.tab_probe();
             }
             Act::SPreset(i) => {

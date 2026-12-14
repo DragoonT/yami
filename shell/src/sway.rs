@@ -291,7 +291,8 @@ pub fn translate(n: &crate::niri::Niri, a: &Value) -> Option<String> {
             if parts.is_empty() {
                 return None;
             }
-            parts.join(", ")
+            // после «,» sway сохраняет прежние критерии, а повторный [con_id=…] считает именем команды
+            parts.join("; ")
         }
         "SwitchLayout" => format!("input type:keyboard xkb_switch_layout {}", if v["layout"] == "Prev" { "prev" } else { "next" }),
         "Quit" => "exit".into(),
@@ -301,8 +302,8 @@ pub fn translate(n: &crate::niri::Niri, a: &Value) -> Option<String> {
         // из scratchpad окно приходит плавающим: было в раскладке — туда же
         "YamiRestore" => {
             let c = con()?;
-            let tile = if v["floating"].as_bool() == Some(true) { String::new() } else { format!(", {c} floating disable") };
-            format!("{c} move container to workspace current{tile}, {c} focus")
+            let tile = if v["floating"].as_bool() == Some(true) { String::new() } else { format!("; {c} floating disable") };
+            format!("{c} move container to workspace current{tile}; {c} focus")
         }
         _ => return None,
     })
@@ -321,7 +322,7 @@ mod tests {
         assert_eq!(translate(&n, &json!({"FocusWorkspace": {"reference": {"Index": 5}}})).as_deref(), Some("workspace number 5"));
         assert_eq!(translate(&n, &json!({"FocusWorkspacePrevious": {}})).as_deref(), Some("workspace back_and_forth"));
         assert_eq!(translate(&n, &json!({"SetWindowWidth": {"id": 9, "change": {"AdjustFixed": -12.0}}})).as_deref(), Some("[con_id=9] resize shrink width 12 px"));
-        assert_eq!(translate(&n, &json!({"YamiRestore": {"id": 9, "floating": false}})).as_deref(), Some("[con_id=9] move container to workspace current, [con_id=9] floating disable, [con_id=9] focus"));
+        assert_eq!(translate(&n, &json!({"YamiRestore": {"id": 9, "floating": false}})).as_deref(), Some("[con_id=9] move container to workspace current; [con_id=9] floating disable; [con_id=9] focus"));
         let tree = json!({"type": "root", "nodes": [{"type": "output", "nodes": [
             {"type": "workspace", "name": "1", "nodes": [{"type": "con", "id": 9, "pid": 5, "app_id": "foot", "name": "~", "focused": true, "rect": {"x": 0, "y": 0, "width": 9, "height": 9}}], "floating_nodes": []},
             {"type": "workspace", "name": "__i3_scratch", "nodes": [], "floating_nodes": [{"type": "floating_con", "id": 11, "pid": 6, "app_id": null, "window_properties": {"class": "Steam"}, "name": "s", "rect": {}}]}
@@ -333,6 +334,7 @@ mod tests {
         assert_eq!(wins[1]["app_id"], "Steam");
         assert_eq!(wins[1]["is_minimized"], true);
         assert_eq!(translate(&n, &json!({"MoveFloatingWindow": {"id": 9, "x": {"AdjustFixed": 0.0}, "y": {"AdjustFixed": 15.0}}})).as_deref(), Some("[con_id=9] move down 15 px"));
+        assert_eq!(translate(&n, &json!({"MoveFloatingWindow": {"id": 9, "x": {"AdjustFixed": 10.0}, "y": {"AdjustFixed": -5.0}}})).as_deref(), Some("[con_id=9] move right 10 px; [con_id=9] move up 5 px"));
         assert_eq!(translate(&n, &json!({"MoveFloatingWindow": {"id": 9, "x": {"AdjustFixed": 0.0}, "y": {"AdjustFixed": 0.0}}})), None);
         assert_eq!(quote("a; \"b\"\nc"), "\"a; \\\"b\\\"c\"");
     }

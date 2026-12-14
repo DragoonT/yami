@@ -221,10 +221,10 @@ fn row(ui: &mut Ui, d: &PDev, r: R) {
     }
     let bw = 116;
     if d.pairing == "incoming" {
-        ui.button(R::new(r.right() - 2 * bw - 12, r.y + 4, bw, r.h - 8), "принять", "check", Tone::Primary, false, true, Act::Phone("accept"));
-        ui.button(R::new(r.right() - bw - 4, r.y + 4, bw, r.h - 8), "отклонить", "close", Tone::Plain, false, true, Act::Phone("reject"));
+        ui.button(R::new(r.right() - 2 * bw - 12, r.y + 4, bw, r.h - 8), "принять", "check", Tone::Primary, false, true, Act::PhoneDev("accept", d.id.clone()));
+        ui.button(R::new(r.right() - bw - 4, r.y + 4, bw, r.h - 8), "отклонить", "close", Tone::Plain, false, true, Act::PhoneDev("reject", d.id.clone()));
     } else if d.pairing == "asked" {
-        ui.button(R::new(r.right() - bw - 4, r.y + 4, bw, r.h - 8), "отменить", "close", Tone::Plain, false, true, Act::Phone("reject"));
+        ui.button(R::new(r.right() - bw - 4, r.y + 4, bw, r.h - 8), "отменить", "close", Tone::Plain, false, true, Act::PhoneDev("reject", d.id.clone()));
     } else if d.paired {
         ui.button(R::new(r.right() - bw - 4, r.y + 4, bw, r.h - 8), "забыть", "trash", Tone::Ghost, false, true, Act::PhoneForget(d.id.clone()));
     } else {
@@ -254,6 +254,10 @@ impl App {
             Act::PhonePair(id) => {
                 self.st.phone.pick = id.clone();
                 self.phone_cmd(json!({"cmd": "pair", "dev": id}));
+            }
+            Act::PhoneDev(cmd, id) => {
+                self.st.phone.pick = id.clone();
+                self.phone_cmd(json!({"cmd": cmd, "dev": id}));
             }
             Act::PhoneForget(id) => self.phone_cmd(json!({"cmd": "unpair", "dev": id})),
             Act::PhoneCancel(id) => self.phone_cmd(json!({"cmd": "cancel", "transfer": id})),

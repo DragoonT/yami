@@ -285,6 +285,7 @@ impl App {
             "login" => self.st.login_probe = crate::login::probe(),
             "look" if self.st.sets.is_none() => self.sets_load(),
             "phone" => self.phone_tab_open(),
+            "screens" => self.disp_open(),
             "net" => crate::net::refresh_wifi(self.tx.clone()),
             "bt" => crate::net::refresh_bt(self.tx.clone()),
             "backups" => self.bak_open(),
@@ -302,6 +303,7 @@ impl App {
                     self.st.field_focus = None;
                     if f == "wifi" {
                         self.st.wifi_target.clear();
+                        self.st.wifi_pass.wipe();
                     }
                 }
                 Keysym::Return | Keysym::KP_Enter => {
@@ -379,27 +381,39 @@ impl App {
             self.dirty(&SKind::Modal);
             return;
         }
-        // первая настройка: Enter и Tab — по шагам, Esc закрывает
+        // первая настройка: Enter и Tab — по шагам, Esc спрашивает о выходе; клавиши вкладок настроек не просачиваются
         if let Some(at) = self.st.welcome.as_ref().map(|w| w.step) {
             match e.keysym {
                 // Esc спрашивает, а вопрос Esc и Enter просто убирают: случайно не закрыть
                 Keysym::Escape => {
-                    let asking = self.st.welcome.as_ref().is_some_and(|w| w.ask);
-                    self.settings_click(&if asking { Act::WLeave(0) } else { Act::CloseModal });
-                    return;
+                    if self.st.welcome.as_ref().is_some_and(|w| w.ask) {
+                        self.settings_click(&Act::WLeave(0));
+                    } else {
+                        self.welcome_ask();
+                    }
                 }
                 Keysym::Return | Keysym::KP_Enter => {
                     let asking = self.st.welcome.as_ref().is_some_and(|w| w.ask);
                     self.settings_click(&if asking { Act::WLeave(0) } else { Act::WNext });
-                    return;
                 }
                 Keysym::Tab | Keysym::ISO_Left_Tab => {
                     let back = e.keysym == Keysym::ISO_Left_Tab || self.mods.shift;
                     self.settings_click(&if back { Act::WStep(at.saturating_sub(1)) } else { Act::WStep(at + 1) });
-                    return;
+                }
+                Keysym::Page_Down | Keysym::Page_Up => {
+                    let page = (body_rect(SIZE.0, SIZE.1, SIDE_W).h - 40) / WHEEL;
+                    self.settings_scroll(if e.keysym == Keysym::Page_Down { page } else { -page });
+                }
+                Keysym::Home => {
+                    self.settings_scroll(-1000);
+                }
+                Keysym::End => {
+                    self.settings_scroll(1000);
                 }
                 _ => {}
             }
+            self.dirty(&SKind::Modal);
+            return;
         }
         match e.keysym {
             Keysym::Escape => self.close_modal(),
@@ -409,6 +423,8 @@ impl App {
                 let n = ids.len();
                 let i = ids.iter().position(|x| *x == self.st.stab).unwrap_or(0);
                 self.st.stab = ids[if back { (i + n - 1) % n } else { (i + 1) % n }];
+                self.st.wifi_target.clear();
+                self.st.wifi_pass.wipe();
                 self.tab_probe();
             }
             // листать вкладку: страница, начало, конец

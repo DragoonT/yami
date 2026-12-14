@@ -219,6 +219,7 @@ impl App {
             a @ (Act::BakSave | Act::BakAuto | Act::BakKeep | Act::BakSure(_) | Act::BakRestore(_) | Act::BakExport(_) | Act::BakDelete(_) | Act::BakImport) => self.bak_click(a),
             a @ (Act::Phone(_)
             | Act::PhonePair(_)
+            | Act::PhoneDev(..)
             | Act::PhoneNote(..)
             | Act::PhoneCancel(_)
             | Act::PhoneForget(_)
@@ -370,8 +371,7 @@ impl App {
                 self.slider_set(key, (cur + if up { step } else { -step }).clamp(from, to));
             }
             Act::SNum(k, _) => {
-                self.st.set.step_num(k, if up { 1 } else { -1 });
-                self.settings_changed();
+                self.settings_click(&Act::SNum(k, if up { 1 } else { -1 }));
             }
             _ => {}
         }

@@ -167,6 +167,8 @@ pub enum Act {
     Phone(&'static str),
     /// сопрячь устройство из списка «рядом» (id)
     PhonePair(String),
+    /// принять или отклонить/отменить сопряжение конкретного устройства (cmd, id)
+    PhoneDev(&'static str, String),
     /// уведомление телефона: ключ и что сделать (reply, dismiss)
     PhoneNote(String, &'static str),
     /// отменить передачу (id)

@@ -847,7 +847,7 @@ impl Settings {
         let fin = |v: f32, d: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
         // как у ползунка: ниже 0.15 панели почти невидимы, а тень и размытие под ними — «битые рамки» (#8)
         self.glass = fin(self.glass, 0.78, 0.15, 1.0);
-        self.tint = fin(self.tint, 1.0, 0.0, 1.5);
+        self.tint = fin(self.tint, 1.0, 0.0, 2.0);
         self.lift = fin(self.lift, 0.0, 0.0, 1.0);
         self.inner = fin(self.inner, 0.0, 0.0, 1.0);
         self.dim = fin(self.dim, 0.55, 0.0, 1.0);
@@ -1384,5 +1384,15 @@ mod tests {
             restored.sanitize();
             assert_eq!(restored.lang, "pt-BR");
         }
+    }
+
+    #[test]
+    fn tint_keeps_full_slider_range() {
+        let mut s = load(r#"{"tint": 2.0}"#);
+        s.sanitize();
+        assert_eq!(s.tint, 2.0);
+        let mut over = load(r#"{"tint": 5.0}"#);
+        over.sanitize();
+        assert_eq!(over.tint, 2.0);
     }
 }

@@ -139,6 +139,8 @@ impl App {
         if self.st.modal == Some(Modal::Settings) {
             self.sets_free();
             self.welcome_park();
+            self.st.wifi_target.clear();
+            self.st.wifi_pass.wipe();
         }
         if self.st.modal == Some(Modal::Launcher) {
             self.st.launcher.thumbs_free();

@@ -379,11 +379,19 @@ fn reload_after_rollback() {
     if bins.join("yami-agents").is_file() {
         quiet(&bins.join("yami-agents"), &["--reload"]);
     } else if let Some(rd) = yami_px::paths::runtime_dir() {
-        // откат на версию без yami-agents (2.7): завершаем прежний процесс по pid из его lock-файла
-        if let Ok(s) = std::fs::read_to_string(rd.join("yami-agents.lock")) {
-            if let Ok(pid) = s.trim().parse::<i32>() {
-                if pid > 1 {
-                    unsafe { libc::kill(pid, libc::SIGTERM) };
+        // откат на версию без yami-agents (2.7): шлём SIGTERM только если lock реально занят живым yami-agents
+        use std::os::unix::io::AsRawFd;
+        let p = rd.join("yami-agents.lock");
+        if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(&p) {
+            let locked = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0;
+            if locked {
+                if let Ok(s) = std::fs::read_to_string(&p) {
+                    if let Ok(pid) = s.trim().parse::<i32>() {
+                        let is_agents = pid > 1 && std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "yami-agents").unwrap_or(false);
+                        if is_agents {
+                            unsafe { libc::kill(pid, libc::SIGTERM) };
+                        }
+                    }
                 }
             }
         }
@@ -463,7 +471,7 @@ pub fn restart_shell() {
     }
     // экран заперт: перезапуск на миг уносит поверхности замка, а Hyprland без allow_session_lock_restore
     // нового замка не берёт и держит экран «lockscreen app died», пока не помогут из tty
-    if crate::lock::was_locked() {
+    if crate::lock::is_locked_now() {
         println!("{}", crate::tf!("  экран заперт — шелл перезапустится сам при следующем входе (или: yami restart)", "  the screen is locked: the shell restarts at the next login (or: yami restart)", "  a tela está bloqueada: o shell reinicia no próximo login (ou: yami restart)"));
         return;
     }

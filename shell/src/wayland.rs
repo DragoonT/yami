@@ -80,15 +80,20 @@ impl OutputHandler for App {
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        let found = self.surfs.iter().find(|(_, s)| &s.layer == layer).map(|(i, s)| (*i, s.kind.clone()));
-        if let Some((id, kind)) = found {
-            // при закрытии поверхности композитором (hotplug монитора) синхронизируем состояние UI
-            match kind {
-                SKind::Modal => self.close_modal(),
-                SKind::Popup => self.close_popup(),
-                SKind::Menu => self.close_menu(),
-                SKind::EditBar => self.set_editing(false),
-                _ => self.destroy(id),
+        let found = self.surfs.iter().find(|(_, s)| &s.layer == layer).map(|(i, s)| (*i, s.kind.clone(), s.closing));
+        if let Some((id, kind, closing)) = found {
+            // поверхность уже закрыта композитором: сначала убираем её саму (без коммитов и утечек),
+            // и только если это не устаревшая закрывающаяся поверхность и другой живой того же вида нет —
+            // синхронизируем состояние UI и сопутствующие слои (Dim, Catcher, EditGrid)
+            self.destroy(id);
+            if !closing && self.find(&kind).is_empty() {
+                match kind {
+                    SKind::Modal => self.close_modal(),
+                    SKind::Popup => self.close_popup(),
+                    SKind::Menu => self.close_menu(),
+                    SKind::EditBar => self.set_editing(false),
+                    _ => {}
+                }
             }
         }
     }

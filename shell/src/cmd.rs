@@ -316,7 +316,7 @@ fn status(y: &Sty) -> i32 {
 }
 
 fn restart(y: &Sty, force: bool) -> i32 {
-    if !force && crate::lock::was_locked() {
+    if !force && crate::lock::is_locked_now() {
         eprintln!(" {} {}", y.warn("!"), crate::tf!("экран заблокирован — не перезапускаю (yami restart --force)", "screen is locked: not restarting (yami restart --force)", "a tela está bloqueada: sem reiniciar (yami restart --force)"));
         return 3;
     }
@@ -504,7 +504,7 @@ fn uninstall(y: &Sty, args: &[&str]) -> i32 {
     let yes = args.contains(&"--yes") || args.contains(&"-y");
     let user_only = args.contains(&"--user");
     let force = args.contains(&"--force");
-    if !force && crate::lock::was_locked() {
+    if !force && crate::lock::is_locked_now() {
         eprintln!(" {} {}", y.warn("!"), crate::tf!("экран заблокирован — не удаляю (yami uninstall --force)", "screen is locked: refusing to uninstall (yami uninstall --force)", "a tela está bloqueada: sem desinstalar (yami uninstall --force)"));
         return 3;
     }

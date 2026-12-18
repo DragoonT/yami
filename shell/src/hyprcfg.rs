@@ -171,7 +171,10 @@ pub(crate) fn head(d: Dialect, what: &str) -> String {
 fn entry(set: &Settings, d: Dialect) -> String {
     let mut t = head(d, "the parts switched on in settings → system → compositor, and the shell's autostart");
     let start = "n=0; until yami-shell; do n=$((n+1)); [ $n -ge 10 ] && break; sleep 1; done";
-    let clip = ["wl-paste --type text --watch cliphist store", "wl-paste --type image --watch cliphist store"];
+    let clip = [
+        "wl-paste --type text --watch sh -c 'wl-paste --list-types 2>/dev/null | grep -qx x-kde-passwordManagerHint || cliphist store'",
+        "wl-paste --type image --watch cliphist store",
+    ];
     match d {
         Dialect::Lua => {
             // шелл и модули живут в ~/.local/bin, а PATH сеанса (вход через bash на Arch) его может не знать
@@ -690,16 +693,32 @@ pub fn connect(mode: Mode) -> Result<String, String> {
     let fresh = match (&old, mode) {
         (None, _) | (Some(_), Mode::Replace) => true,
         (Some(t), Mode::Auto) => hypr_default(t),
-        (Some(_), Mode::Insert) => false,
+        (Some(_), Mode::Insert | Mode::After) => false,
     };
-    let text = if fresh { start_config(d) } else { insert_block(old.as_deref().unwrap_or(""), d) };
+    let text = if fresh {
+        start_config(d)
+    } else if mode == Mode::After {
+        compcfg::append_block(old.as_deref().unwrap_or(""), block_head(d), &our_line(d))
+    } else {
+        insert_block(old.as_deref().unwrap_or(""), d)
+    };
     let saved = match old.as_deref() {
         Some(t) => Some(compcfg::backup(&cfg, t)?),
         None => None,
     };
     compcfg::write_checked(&cfg, old.as_deref(), &text, validate).map_err(|e| crate::tf!("Hyprland не принял конфиг, всё как было:\n{}", "Hyprland rejected the config, nothing changed:\n{}", "o Hyprland recusou a configuração, nada mudou:\n{}", e))?;
     let _ = std::fs::remove_file(off_mark());
-    Ok(compcfg::connected_note(fresh, &cfg, saved.as_deref()))
+    let mut note = compcfg::connected_note(fresh, &cfg, saved.as_deref());
+    // если подключались к существующим dotfiles и там найдены другие оболочки/бары — предупредим (#70)
+    if !fresh {
+        let conflicts = others_from(&cfg);
+        if !conflicts.is_empty() {
+            let names: Vec<&str> = conflicts.iter().map(|o| o.prog).collect();
+            note.push('\n');
+            note.push_str(&crate::tf!("внимание: в конфиге Hyprland найдены другие оболочки/службы ({}) — они могут спорить с yami. Выключи их в «настройки → система» или подключи через `yami hypr connect --after` / `--replace`", "warning: other shells/services found in your Hyprland config ({}) — they may conflict with yami. Disable them in settings → system or run `yami hypr connect --after` / `--replace`", "aviso: outros shells/serviços encontrados na config do Hyprland ({}) — podem conflitar com o yami. Desative em configurações → sistema ou rode `yami hypr connect --after` / `--replace`", names.join(", ")));
+        }
+    }
+    Ok(note)
 }
 
 /// остался ли только стартовый шаблон yami (без пользовательских строк ниже monitor)
@@ -783,14 +802,99 @@ fn started(l: &str) -> Option<String> {
     Some(first.rsplit('/').next().unwrap_or(first).to_string())
 }
 
-/// что в конфиге Hyprland (в нём самом) запускает второй бар, свои уведомления, обои или ожидание
+/// пути подключённых файлов (`source = ...`, `dofile("...")`) внутри каталога конфига Hyprland (#70)
+fn included_paths(base: &Path, text: &str) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let home = yami_px::paths::home();
+    let resolve = |raw: &str| -> Option<PathBuf> {
+        let s = raw.trim().trim_matches(|c| c == '"' || c == '\'');
+        if s.is_empty() || s.contains("/yami/hypr/") {
+            return None;
+        }
+        let p = if let Some(r) = s.strip_prefix("~/") {
+            home.join(r)
+        } else if let Some(r) = s.strip_prefix("$HOME/") {
+            home.join(r)
+        } else if s.starts_with('/') {
+            PathBuf::from(s)
+        } else {
+            base.join(s)
+        };
+        p.is_file().then_some(p)
+    };
+    for l in text.lines() {
+        let t = l.trim();
+        if t.starts_with("--") || t.starts_with('#') {
+            continue;
+        }
+        if let Some(r) = t.strip_prefix("source").and_then(|s| s.trim_start().strip_prefix('=')) {
+            if let Some(p) = resolve(r) {
+                out.push(p);
+            }
+            continue;
+        }
+        // dofile("...") / pcall(dofile, "..."), включая конкатенацию вроде cfg .. "/execs.lua"
+        if t.contains("dofile") {
+            let mut rest = t;
+            while let Some(i) = rest.find('"').or_else(|| rest.find('\'')) {
+                let q = rest.as_bytes()[i] as char;
+                rest = &rest[i + 1..];
+                let Some(end) = rest.find(q) else { break };
+                let lit = &rest[..end];
+                rest = &rest[end + 1..];
+                if lit.ends_with(".lua") || lit.ends_with(".conf") {
+                    let cand = lit.trim_start_matches('/');
+                    if let Some(p) = resolve(lit).or_else(|| resolve(cand)) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// собрать конфликтующие программы из конфига Hyprland и его подключённых файлов (до 3 уровней)
+fn others_from(root: &Path) -> Vec<Other> {
+    let mut seen_files = std::collections::HashSet::new();
+    let mut out: Vec<Other> = vec![];
+    let mut stack: Vec<(PathBuf, u8)> = vec![(root.to_path_buf(), 0)];
+    let root_dir = root.parent().map(Path::to_path_buf).unwrap_or_else(hypr_dir);
+    while let Some((p, depth)) = stack.pop() {
+        let canon = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+        if depth > 3 || !seen_files.insert(canon) {
+            continue;
+        }
+        let Ok(t) = std::fs::read_to_string(&p) else { continue };
+        let file_tag = (p != root).then(|| p.clone());
+        for o in compcfg::others_in_file(file_tag, &t, started) {
+            if !out.iter().any(|x| x.prog == o.prog) {
+                out.push(o);
+            }
+        }
+        let base = p.parent().unwrap_or(&root_dir);
+        for inc in included_paths(base, &t) {
+            if inc.starts_with(&root_dir) {
+                stack.push((inc, depth + 1));
+            }
+        }
+    }
+    out
+}
+
+/// что в конфиге Hyprland (и его source/dofile) запускает второй бар, свои уведомления, обои или ожидание
 pub fn others() -> Vec<Other> {
-    std::fs::read_to_string(config_path()).map(|t| compcfg::others_in(&t, started)).unwrap_or_default()
+    others_from(&config_path())
 }
 
 /// закомментировать запуск чужой программы (копия файла — рядом)
 pub fn comment_out(o: &Other) -> Result<String, String> {
-    compcfg::comment_out_in(&real_config()?, o, comment(dialect()), validate)
+    let target = match &o.file {
+        Some(f) => compcfg::real_config(f, &our_line(dialect()))?,
+        None => real_config()?,
+    };
+    let root = real_config()?;
+    compcfg::comment_out_in(&target, o, comment(dialect()), |_| validate(&root))
 }
 
 pub fn status() -> Status {
@@ -834,7 +938,7 @@ pub fn cli(y: &crate::cmd::Sty, args: &[&str]) -> i32 {
             0
         }
         _ => {
-            eprintln!("yami hypr status | connect [--replace|--insert|--unless-off] | disconnect | write");
+            eprintln!("yami hypr status | connect [--replace|--insert|--after|--unless-off] | disconnect | write");
             2
         }
     }
@@ -886,6 +990,26 @@ mod tests {
         let t = insert_block(mine, Dialect::Lua);
         assert!(connected(&t) && !connected(mine));
         assert!(t.find("/yami/hypr/yami.lua").unwrap() < t.find("hl.config").unwrap());
+        let after = compcfg::append_block(mine, block_head(Dialect::Lua), &our_line(Dialect::Lua));
+        assert!(connected(&after));
+        assert!(after.find("/yami/hypr/yami.lua").unwrap() > after.find("hl.config").unwrap());
         assert!(connected(&start_config(Dialect::Legacy)));
+    }
+
+    #[test]
+    fn nested_hypr_dotfiles_conflicts_are_detected() {
+        let d = yami_px::paths::private_tmp("yami-test-hypr-nested").unwrap();
+        let sub = d.join("hyprland");
+        std::fs::create_dir_all(&sub).unwrap();
+        let execs = sub.join("execs.lua");
+        std::fs::write(&execs, "hl.exec_cmd(\"qs -c ii\")\nhl.exec_cmd(\"hypridle\")\n").unwrap();
+        let root = d.join("hyprland.lua");
+        std::fs::write(&root, "dofile(os.getenv(\"HOME\") .. \"/.config/hypr/hyprland/execs.lua\")\n-- relative:\npcall(dofile, \"hyprland/execs.lua\")\n").unwrap();
+        let found = others_from(&root);
+        let progs: Vec<&str> = found.iter().map(|o| o.prog).collect();
+        assert!(progs.contains(&"qs"), "{progs:?}");
+        assert!(progs.contains(&"hypridle"), "{progs:?}");
+        assert_eq!(found[0].file.as_deref(), Some(execs.as_path()));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

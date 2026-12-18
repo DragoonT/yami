@@ -93,6 +93,10 @@ in
           ++ lib.optionals cfg.apps run.apps
           ++ lib.optionals cfg.tools run.tools
           ++ lib.optionals cfg.appTheme run.look;
+        # GSettings schemas so yami-shell can switch GTK 4 / libadwaita light/dark outside GNOME (#67)
+        environment.sessionVariables.XDG_DATA_DIRS = lib.mkIf cfg.appTheme [
+          "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}"
+        ];
         fonts.packages = run.fonts ++ [ cfg.package ];
 
         # the shell is the polkit agent (the setuid helper in /run/wrappers/bin)

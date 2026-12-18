@@ -736,8 +736,8 @@ pub fn mock(st: &mut State, arg: &str) {
     }
     let others = if state == "others" {
         vec![
-            crate::compcfg::Other { prog: "waybar", kind: "bar", line: String::new() },
-            crate::compcfg::Other { prog: "mako", kind: "notif", line: String::new() },
+            crate::compcfg::Other { prog: "waybar", kind: "bar", line: String::new(), file: None },
+            crate::compcfg::Other { prog: "mako", kind: "notif", line: String::new(), file: None },
         ]
     } else {
         vec![]

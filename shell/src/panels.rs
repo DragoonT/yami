@@ -100,7 +100,9 @@ impl App {
         let (ow, oh) = self.output_size(&out);
         let at = self.modal_at.filter(|m| m.0 == sid).map(|m| m.1);
         let start = *self.mdrag.get_or_insert(at.unwrap_or(((ow - w) / 2, (oh - h) / 2)));
-        let nx = (start.0 + dx.round() as i32).clamp(80 - w, ow - 80);
+        let min_x = (80 - w).min(ow - 80);
+        let max_x = (ow - 80).max(min_x);
+        let nx = (start.0 + dx.round() as i32).clamp(min_x, max_x);
         let ny = (start.1 + dy.round() as i32).clamp(0, (oh - 40).max(0));
         if at.is_none() {
             if let Some(s) = self.surfs.get(&sid) {

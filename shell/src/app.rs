@@ -327,6 +327,8 @@ pub struct State {
     pub lock_status: String,
     pub lock_fails: u32,
     pub lock_shake: Option<Instant>,
+    /// задержка после серии неверных паролей (защита от перебора)
+    pub lock_until: Option<Instant>,
     pub cal_month: i32,
     pub blink: bool,
     pub wall: Option<std::rc::Rc<crate::gfx::Img>>,
@@ -562,6 +564,7 @@ impl State {
             lock_status: String::new(),
             lock_fails: 0,
             lock_shake: None,
+            lock_until: None,
             cal_month: 0,
             blink: true,
             wall: None,

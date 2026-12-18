@@ -81,6 +81,14 @@ in
       '';
     };
 
+    appTheme = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Wire qt6ct and GTK configs to the yami palette on activation when qt6ct is not configured yet.
+      '';
+    };
+
     extraPackages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = run.base ++ run.apps ++ run.tools;
@@ -142,6 +150,13 @@ in
         elif [[ ! -v DRY_RUN ]]; then
           ${pkgs.jq}/bin/jq --indent 2 -s '.[0] * .[1]' "$yami_json" ${json.generate "yami-shell-settings.json" cfg.settings} >"$yami_json.tmp" \
             && mv -f "$yami_json.tmp" "$yami_json"
+        fi
+      ''}
+
+      ${lib.optionalString cfg.appTheme ''
+        # wire qt6ct (color_scheme_path, custom_palette, Fusion, QSS) and GTK palette on first activation (#67)
+        if [[ ! -v DRY_RUN ]] && ! grep -q '^custom_palette=true$' "$yami_cfg/qt6ct/qt6ct.conf" 2>/dev/null; then
+          ${cfg.package}/bin/yami-shell recolor || warnEcho "yami: initial recolor did not finish"
         fi
       ''}
 

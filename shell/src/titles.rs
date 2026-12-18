@@ -177,8 +177,8 @@ impl App {
                 let wins = stack(&self.st, &out);
                 for (i, w) in wins.iter().enumerate() {
                     let tr = tile(w);
-                    // во весь экран — без заголовка и ручки
-                    if tr.w >= ow && tr.h >= oh - top {
+                    // окно без геометрии или во весь экран — без заголовка и ручки (#69)
+                    if tr.w <= 0 || tr.h <= 0 || (tr.w >= ow && tr.h >= oh - top) {
                         continue;
                     }
                     // окно выше вместе со своим заголовком и ручкой
@@ -253,7 +253,7 @@ impl App {
                     if let Some(s) = self.surfs.get_mut(&sid) {
                         // новый размер — коммитом (niri ответит configure); область ввода и картинку
                         // применит отрисовка, а кадр, равный прошлому, она и не отправит
-                        if s.w != r.w {
+                        if s.w != r.w || s.h != r.h {
                             s.layer.set_size(r.w as u32, r.h as u32);
                             s.layer.commit();
                         }

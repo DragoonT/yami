@@ -80,6 +80,7 @@ impl App {
             if config::write_atomic(&config::settings_path(), &j).is_err() {
                 return false;
             }
+            Settings::save_last_good(&j);
             self.set_saved = j;
             self.set_mtime = std::fs::metadata(config::settings_path()).and_then(|m| m.modified()).ok();
         }

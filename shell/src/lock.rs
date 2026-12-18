@@ -43,14 +43,20 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, main: bool) {
     let fr = R::new(fx, fy, fw, 36);
     ui.cv.pxbox(R::new(fr.x - 6, fr.y - 6, fr.w + 12, fr.h + 12), &BoxStyle::new(t.glass_panel(), t.border).shadow(4));
     ui.field(fr, &st.lock_field, "пароль", true, true, Act::LockField);
+    let wait = st.lock_until.and_then(|u| u.checked_duration_since(Instant::now())).map(|d| d.as_secs() + 1);
+    if wait.is_some() {
+        ui.anim = true;
+    }
     let status = if !st.lock_status.is_empty() {
         st.lock_status.clone()
+    } else if let Some(secs) = wait {
+        crate::tf!("подожди {} с", "wait {} s", "aguarde {} s", secs)
     } else if st.lock_fails > 0 {
         crate::tf!("неверно ×{}", "wrong ×{}", "incorreta ×{}", st.lock_fails)
     } else {
         "enter — войти".to_string()
     };
-    let sc = if st.lock_fails > 0 && st.lock_status.is_empty() { t.ember } else { t.text_faint };
+    let sc = if (st.lock_fails > 0 || wait.is_some()) && st.lock_status.is_empty() { t.ember } else { t.text_faint };
     ui.text_center(PX, R::new(fx, fy + 48, fw, 20), &status, sc);
     ui.zone(R::new(0, 0, w, h), Act::Block, Cur::Default);
     ui.zone(fr, Act::LockField, Cur::Text);
@@ -121,6 +127,9 @@ impl App {
         }
         match e.keysym {
             Keysym::Return | Keysym::KP_Enter => {
+                if self.st.lock_until.is_some_and(|u| Instant::now() < u) {
+                    return;
+                }
                 if self.st.lock_field.text.is_empty() {
                     return;
                 }
@@ -149,6 +158,7 @@ impl App {
         self.st.lock_status.clear();
         if ok {
             self.st.lock_fails = 0;
+            self.st.lock_until = None;
             self.unlock();
             self.sync_widgets();
             self.sync_titles();
@@ -157,6 +167,11 @@ impl App {
             self.st.lock_fails += 1;
             self.st.lock_field.wipe();
             self.st.lock_shake = Some(Instant::now());
+            // после трёх промахов подряд включаем нарастающую паузу 1, 2, 4, 8, 10 с
+            if self.st.lock_fails >= 3 {
+                let secs = (1u64 << (self.st.lock_fails - 3).min(3)).min(10);
+                self.st.lock_until = Some(Instant::now() + std::time::Duration::from_secs(secs));
+            }
             for l in self.lock_surfs.iter_mut() {
                 l.dirty = true;
             }

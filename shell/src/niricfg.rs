@@ -182,7 +182,8 @@ pub fn write_yami(set: &Settings) {
     }
     t.push_str("\n// the shell (a second copy exits by itself) and the clipboard history\n");
     t.push_str("spawn-sh-at-startup \"n=0; until yami-shell; do n=$((n+1)); [ $n -ge 10 ] && break; sleep 1; done\"\n");
-    t.push_str("spawn-sh-at-startup \"wl-paste --type text --watch cliphist store\"\n");
+    // менеджеры паролей ставят x-kde-passwordManagerHint — такие записи не попадают в историю буфера
+    t.push_str("spawn-sh-at-startup \"wl-paste --type text --watch sh -c 'wl-paste --list-types 2>/dev/null | grep -qx x-kde-passwordManagerHint || cliphist store'\"\n");
     t.push_str("spawn-sh-at-startup \"wl-paste --type image --watch cliphist store\"\n");
     put(&d.join("yami.kdl"), &t);
     // старый niri: include без optional — файл должен быть, хоть и пустой
@@ -320,9 +321,15 @@ pub fn connect(mode: Mode) -> Result<String, String> {
     let fresh = match (&old, mode) {
         (None, _) | (Some(_), Mode::Replace) => true,
         (Some(t), Mode::Auto) => niri_default(t) || old_yami(t),
-        (Some(_), Mode::Insert) => false,
+        (Some(_), Mode::Insert | Mode::After) => false,
     };
-    let text = if fresh { start_config(&cfg, old.as_deref()) } else { insert_block(old.as_deref().unwrap_or(""), &cfg) };
+    let text = if fresh {
+        start_config(&cfg, old.as_deref())
+    } else if mode == Mode::After {
+        compcfg::append_block(old.as_deref().unwrap_or(""), BLOCK_HEAD, &our_include(&cfg))
+    } else {
+        insert_block(old.as_deref().unwrap_or(""), &cfg)
+    };
     let saved = match old.as_deref() {
         Some(t) if !old_yami(t) => Some(compcfg::backup(&cfg, t)?),
         _ => None,

@@ -122,6 +122,10 @@ impl App {
                     let start = (sx, sy);
                     self.press = Some(Press { sid, act: z.act.clone(), button, x, y, zone: z.r, ax: x + sx as f64, ay: y + sy as f64, moved: false, start, origin: (sx, sy) });
                     if z.act.is_drag() && button == 0x110 {
+                        // в режиме «стол» сразу фокусируем и поднимаем окно при нажатии на заголовок/ручку (#69)
+                        if let Act::TDrag(id) | Act::TSize(id) = z.act {
+                            self.st.niri.focus_window(id);
+                        }
                         self.on_drag(x, y);
                         self.set_cursor(if matches!(z.act, Act::TSize(_)) { Cur::Resize } else { Cur::Grab });
                     }

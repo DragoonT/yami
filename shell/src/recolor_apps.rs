@@ -96,13 +96,21 @@ pub fn qt6ct(cx: &Cx, p: &P) -> Res {
     write(&cx.cfg.join("qt6ct/colors/yami.conf"), &format!("[ColorScheme]\nactive_colors={}\ndisabled_colors={}\ninactive_colors={}\n", j(&act), j(&dis), j(&ina)))?;
     let d = cx.cfg.join("qt6ct/qss/yami");
     crate::recolor_art::qt_pixels(p, &d)?;
+    let conf = cx.cfg.join("qt6ct/qt6ct.conf");
+    let col = cx.cfg.join("qt6ct/colors/yami.conf");
+    let qss = cx.cfg.join("qt6ct/qss/yami.qss");
+    // подключаем палитру, Fusion и QSS, чтобы Qt-программы брали палитру и без install.sh (например, под Nix, #67)
+    ini_set(&conf, "color_scheme_path", &col.display().to_string(), "[Appearance]")?;
+    ini_set(&conf, "custom_palette", "true", "[Appearance]")?;
+    ini_set(&conf, "style", "Fusion", "[Appearance]")?;
     // диалоги файлов Qt — через портал, то есть yami-files (как у GTK и браузеров)
-    ini_set(&cx.cfg.join("qt6ct/qt6ct.conf"), "standard_dialogs", "xdgdesktopportal", "[Appearance]")?;
+    ini_set(&conf, "standard_dialogs", "xdgdesktopportal", "[Appearance]")?;
+    ini_set(&conf, "stylesheets", &qss.display().to_string(), "[Interface]")?;
     let u = |n: &str| format!("url({}.png)", d.join(n).display());
     let sl = |n: &str| format!("border-image: {} 4 4 4 4 stretch stretch; border-width: 4px;", u(n));
     let arg = |e: &str| e.split('\'').nth(1).unwrap_or("").to_string();
     let css = pyf(QSS, p, &|e| if e.starts_with("sl(") { sl(&arg(e)) } else { u(&arg(e)) });
-    write(&cx.cfg.join("qt6ct/qss/yami.qss"), &css)
+    write(&qss, &css)
 }
 
 // ── KDE: схема цветов и kdeglobals ──────────────────────────────────────────

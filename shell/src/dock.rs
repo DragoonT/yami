@@ -290,12 +290,13 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     }
     // подсказка — над значком (или сбоку у вертикального дока)
     if let Some((r, s)) = tip {
-        let tw = ui.w(PX, &s).min(260) + 18;
+        let tw = (ui.w(PX, &s).min(260) + 18).min(w.max(1));
+        let max_x = (w - tw).max(0);
         let tr = match st.set.dock_side.as_str() {
-            "top" => R::new((r.x + r.w / 2 - tw / 2).clamp(0, w - tw), p.bottom() + 6, tw, 22),
+            "top" => R::new((r.x + r.w / 2 - tw / 2).clamp(0, max_x), p.bottom() + 6, tw, 22),
             "left" => R::new(p.right() + 6, r.y + (r.h - 22) / 2, tw, 22),
             "right" => R::new(p.x - tw - 6, r.y + (r.h - 22) / 2, tw, 22),
-            _ => R::new((r.x + r.w / 2 - tw / 2).clamp(0, w - tw), p.y - 28, tw, 22),
+            _ => R::new((r.x + r.w / 2 - tw / 2).clamp(0, max_x), p.y - 28, tw, 22),
         };
         ui.cv.pxbox(tr, &BoxStyle::new(t.panel.alpha(0.97), t.red));
         ui.text_in(PX, R::new(tr.x + 9, tr.y, tr.w - 14, tr.h), &s, t.text);

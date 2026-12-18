@@ -24,14 +24,18 @@ pub enum Mode {
     Auto,
     /// свой стартовый конфиг в любом случае (прежний — в копию)
     Replace,
-    /// только строка, даже в стартовый конфиг композитора
+    /// только строка в начало, даже в стартовый конфиг композитора
     Insert,
+    /// только строка в конец: настройки yami перекроют умолчания чужих dotfiles (#70)
+    After,
 }
 
-/// `connect --replace | --insert` из терминала
+/// `connect --replace | --insert | --after` из терминала
 pub fn mode_of(args: &[&str]) -> Mode {
     if args.contains(&"--replace") {
         Mode::Replace
+    } else if args.contains(&"--after") {
+        Mode::After
     } else if args.contains(&"--insert") {
         Mode::Insert
     } else {
@@ -141,6 +145,18 @@ pub fn insert_block(text: &str, comment: &str, head: &str, line: &str) -> String
     out.push_str(line);
     out.push_str("\n\n");
     out.push_str(&lines[at..].join("\n"));
+    out.push('\n');
+    out
+}
+
+/// вставить шапку и строку yami в конец конфига: настройки yami перекроют значения выше (#70)
+pub fn append_block(text: &str, head: &str, line: &str) -> String {
+    let mut out = text.trim_end().to_string();
+    if !out.is_empty() {
+        out.push_str("\n\n");
+    }
+    out.push_str(head);
+    out.push_str(line);
     out.push('\n');
     out
 }
@@ -337,16 +353,23 @@ pub struct Other {
     pub kind: &'static str,
     /// строка целиком, как в файле: по ней и закомментируем (номер мог уехать)
     pub line: String,
+    /// в каком файле нашлась (None — основной конфиг, Some — подключённый source/dofile, #70)
+    pub file: Option<PathBuf>,
 }
 
 /// чужие программы в тексте конфига; start — имя программы, которую строка запускает при входе (без пути)
 pub fn others_in(text: &str, start: impl Fn(&str) -> Option<String>) -> Vec<Other> {
+    others_in_file(None, text, start)
+}
+
+/// чужие программы с указанием файла, в котором они прописаны
+pub fn others_in_file(file: Option<PathBuf>, text: &str, start: impl Fn(&str) -> Option<String>) -> Vec<Other> {
     let mut v: Vec<Other> = vec![];
     for l in text.lines() {
         let Some(p) = start(l) else { continue };
         if let Some((prog, kind)) = OTHERS.iter().find(|(n, _)| *n == p) {
             if !v.iter().any(|o| o.prog == *prog) {
-                v.push(Other { prog, kind, line: l.to_string() });
+                v.push(Other { prog, kind, line: l.to_string(), file: file.clone() });
             }
         }
     }

@@ -888,8 +888,8 @@ impl App {
                 auto_y += wh + 16;
             }
             let (x0, x1, y0, y1) = self.widget_bounds(&out, ww, wh);
-            x = x.clamp(x0, x1);
-            y = y.clamp(y0, y1);
+            x = x.clamp(x0.min(x1), x1.max(x0));
+            y = y.clamp(y0.min(y1), y1.max(y0));
             let raised = self.st.editing;
             let sid = have.iter().find(|(_, id)| *id == w.id).map(|(s, _)| *s);
             match sid {

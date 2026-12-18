@@ -811,10 +811,41 @@ impl Settings {
         s
     }
 
+    /// путь к последней заведомо валидной копии настроек (для самовосстановления при битом JSON)
+    pub fn last_good_path() -> PathBuf {
+        state_dir().join("shell.last-good.json")
+    }
+
+    /// сохранить резервную валидную копию настроек рядом со state
+    pub fn save_last_good(json: &str) {
+        if serde_json::from_str::<serde_json::Value>(json).ok().is_some_and(|v| v.is_object()) {
+            let _ = write_atomic(&Self::last_good_path(), json);
+        }
+    }
+
     pub fn load() -> Settings {
-        let p = settings_path();
-        match std::fs::read_to_string(&p) {
-            Ok(t) => Self::from_text(&t),
+        Self::load_from(&settings_path(), &Self::last_good_path())
+    }
+
+    fn load_from(p: &std::path::Path, last_good: &std::path::Path) -> Settings {
+        match std::fs::read_to_string(p) {
+            Ok(t) => {
+                // если файл не разбирается как JSON-объект (обрыв питания/правка руками) — не сбрасываем
+                // всё к умолчаниям: откладываем битый файл рядом и поднимаем последнюю валидную копию
+                let valid = serde_json::from_str::<serde_json::Value>(&t).ok().is_some_and(|v| v.is_object());
+                if !valid {
+                    let broken = p.with_extension("json.broken");
+                    let _ = std::fs::write(&broken, &t);
+                    if let Ok(good) = std::fs::read_to_string(last_good) {
+                        if serde_json::from_str::<serde_json::Value>(&good).ok().is_some_and(|v| v.is_object()) {
+                            eprintln!("yami-shell: {} is corrupt (saved to {}), restored last good copy", p.display(), broken.display());
+                            let _ = write_atomic(p, &good);
+                            return Self::from_text(&good);
+                        }
+                    }
+                }
+                Self::from_text(&t)
+            }
             Err(_) => Settings::default(),
         }
     }
@@ -1447,5 +1478,20 @@ mod tests {
         let mut over = load(r#"{"tint": 5.0}"#);
         over.sanitize();
         assert_eq!(over.tint, 2.0);
+    }
+
+    #[test]
+    fn corrupt_settings_restores_last_good_copy() {
+        let d = yami_px::paths::private_tmp("yami-test-heal").unwrap();
+        let cfg = d.join("shell.json");
+        let good = d.join("shell.last-good.json");
+        std::fs::write(&good, r#"{"palette": "sakura", "lang": "en"}"#).unwrap();
+        std::fs::write(&cfg, "{broken json").unwrap();
+        let s = Settings::load_from(&cfg, &good);
+        assert_eq!(s.palette, "sakura");
+        assert_eq!(s.lang, "en");
+        assert!(d.join("shell.json.broken").exists());
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), r#"{"palette": "sakura", "lang": "en"}"#);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

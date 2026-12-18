@@ -420,12 +420,16 @@ impl Niri {
             self.restore(id);
         }
     }
-    /// к окну: свёрнутое — вернуть (фокус на спрятанный стол открыл бы его: у Hyprland поверх экрана)
+    /// к окну: свёрнутое — вернуть (фокус на спрятанный стол открыл бы его: у Hyprland поверх экрана).
+    /// В режиме «стол» на niri дополнительно поднимаем плавающее окно наверх стека (#69)
     pub fn focus_window(&mut self, id: u64) {
         if self.win(id).is_some_and(|w| self.is_min(w)) {
             self.restore(id);
         } else {
             self.act(json!({"FocusWindow": {"id": id}}));
+            if self.stacking && crate::comp::niri() && self.win(id).is_some_and(|w| w.floating) {
+                self.act(json!({"MoveFloatingWindow": {"id": id, "x": {"AdjustFixed": 0.0}, "y": {"AdjustFixed": 0.0}}}));
+            }
         }
     }
     pub fn toggle_minimize(&mut self, id: u64) {
@@ -550,8 +554,14 @@ impl Niri {
             }
             "WindowFocusChanged" => {
                 let id = d["id"].as_u64();
+                let top_ts = self.wins.iter().map(|w| w.ts).fold(0.0f64, f64::max);
                 for x in self.wins.iter_mut() {
                     x.focused = Some(x.id) == id;
+                    // сразу поднимаем z-порядок активного окна в локальной модели, не дожидаясь
+                    // WindowFocusTimestampChanged, иначе чужой заголовок оставался поверх (#69)
+                    if x.focused && x.ts <= top_ts {
+                        x.ts = top_ts + 0.001;
+                    }
                 }
             }
             "WindowFocusTimestampChanged" => {

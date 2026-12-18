@@ -380,13 +380,17 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         let enrolled = f.enrolled.iter().any(|e| e == sel_id);
         let confirm = f.confirm_del.as_ref().is_some_and(|(id, at)| id == sel_id && at.elapsed() < Duration::from_secs(4));
         ui.cv.pxbox(R::new(b.x, y, b.w, 42), &BoxStyle::new(t.surface, t.border));
-        ui.text_in(PX, R::new(b.x + 12, y + 11, b.w - 260, 20), name, t.text);
         if enrolled {
             let lbl = if confirm { "точно удалить?" } else { "удалить" };
-            ui.button(R::new(b.right() - 234, y + 7, 114, 28), lbl, "trash", if confirm { Tone::Danger } else { Tone::Ghost }, confirm, true, Act::FingerOp("delete"));
-            ui.button(R::new(b.right() - 122, y + 7, 114, 28), "записать заново", "finger", Tone::Primary, false, true, Act::FingerOp("enroll"));
+            let rw = (ui.w(PX, "записать заново") + 36).max(114);
+            let dw = (ui.w(PX, lbl) + 34).max(96);
+            ui.text_in(PX, R::new(b.x + 12, y + 11, (b.w - rw - dw - 34).max(60), 20), name, t.text);
+            ui.button(R::new(b.right() - rw - dw - 14, y + 7, dw, 28), lbl, "trash", if confirm { Tone::Danger } else { Tone::Ghost }, confirm, true, Act::FingerOp("delete"));
+            ui.button(R::new(b.right() - rw - 8, y + 7, rw, 28), "записать заново", "finger", Tone::Primary, false, true, Act::FingerOp("enroll"));
         } else {
-            ui.button(R::new(b.right() - 134, y + 7, 126, 28), "записать", "finger", Tone::Primary, false, true, Act::FingerOp("enroll"));
+            let rw = (ui.w(PX, "записать") + 36).max(114);
+            ui.text_in(PX, R::new(b.x + 12, y + 11, (b.w - rw - 28).max(60), 20), name, t.text);
+            ui.button(R::new(b.right() - rw - 8, y + 7, rw, 28), "записать", "finger", Tone::Primary, false, true, Act::FingerOp("enroll"));
         }
         y += 50;
     }

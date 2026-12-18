@@ -169,6 +169,8 @@ pub enum Msg {
     Prof(crate::profile::Prof),
     /// предел заряда батареи после фоновой записи (sys.rs): фактическое значение из sysfs
     BatLimit(Option<u8>),
+    /// дескриптор logind Inhibit для режима «не засыпать» (caffeine, #52)
+    CaffeineFd(u64, Option<zbus::zvariant::OwnedFd>),
     Clip(u64, Option<Vec<String>>, HashMap<String, String>),
     /// миниатюра картинки из буфера (launcher.rs thumbs_start)
     ClipThumb(String, Option<crate::gfx::Img>),
@@ -325,6 +327,10 @@ pub struct State {
     pub locked: bool,
     pub lock_field: Field,
     pub lock_status: String,
+    /// «не засыпать» (caffeine, #52): гасит таймеры простоя и держит logind Inhibit
+    pub caffeine: bool,
+    pub caffeine_until: Option<Instant>,
+    pub caffeine_gen: u64,
     pub lock_fails: u32,
     pub lock_shake: Option<Instant>,
     /// задержка после серии неверных паролей (защита от перебора)
@@ -432,6 +438,8 @@ pub struct App {
     pub(crate) shed_at: Option<Instant>,
     /// нить сна ждёт здесь «заперто», чтобы отпустить сон (sleep.rs)
     pub(crate) sleep_ack: Option<std::sync::mpsc::Sender<()>>,
+    /// открытый fd блокировки сна/простоя logind для caffeine (#52)
+    pub(crate) caffeine_fd: Option<zbus::zvariant::OwnedFd>,
     pub(crate) lock_state: SessionLockState,
     pub lock: Option<SessionLock>,
     pub lock_surfs: Vec<LockSurf>,
@@ -562,6 +570,9 @@ impl State {
             locked: false,
             lock_field: Field::default(),
             lock_status: String::new(),
+            caffeine: false,
+            caffeine_until: None,
+            caffeine_gen: 0,
             lock_fails: 0,
             lock_shake: None,
             lock_until: None,
@@ -697,6 +708,7 @@ pub fn run() {
         scratch: vec![],
         shed_at: Some(Instant::now() + Duration::from_secs(30)),
         sleep_ack: None,
+        caffeine_fd: None,
         lock_state: SessionLockState::new(&globals, &qh),
         lock: None,
         lock_surfs: vec![],
@@ -778,6 +790,7 @@ pub fn run() {
     app.write_fx();
     crate::keys::write(&app.st.set);
     app.setup_idle();
+    app.caffeine_init();
     app.side_sync();
     // «стол» при входе включится, когда придёт список окон (см. on_msg)
 

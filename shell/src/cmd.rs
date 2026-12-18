@@ -138,6 +138,7 @@ fn help_msg(y: &Sty) {
         ("media play-pause|next|previous|player", "плееру, что в баре; player — другой плеер", "to the player shown in the bar; player switches to another one"),
         ("profile", "следующий профиль питания", "next power profile"),
         ("night", "ночной свет вкл-выкл", "night light on-off"),
+        ("caffeine [on|off|toggle|30m]", "не засыпать (caffeine)", "stay awake (caffeine)"),
         ("control", "центр управления", "control center"),
         ("bright up|down|+N|-N|N", "яркость: экран ноутбука, иначе монитор по DDC/CI", "brightness: the laptop screen, else a monitor over DDC/CI"),
         ("reload | restart | quit", "перечитать настройки / перезапуск / выход", "reload settings / restart / quit"),
@@ -188,6 +189,7 @@ pub fn msg_ok(cmd: &str) -> bool {
         "popup" => w.next().is_some_and(|k| crate::popups::KINDS.contains(&k)) && one(&mut w),
         "screenshot" => w.next().is_none_or(|m| matches!(m, "area" | "window" | "screen")) && w.next().is_none_or(|d| d.parse::<u32>().is_ok()) && one(&mut w),
         "curtain" => w.next().is_none_or(|a| matches!(a, "on" | "off" | "toggle")) && one(&mut w),
+        "caffeine" => w.next().is_none_or(|a| matches!(a, "on" | "off" | "toggle") || a.strip_suffix('m').unwrap_or(a).parse::<u32>().is_ok_and(|m| m > 0 && m <= 1440)) && one(&mut w),
         "media" => w.next().is_some_and(|a| matches!(a, "play-pause" | "play" | "pause" | "stop" | "next" | "previous" | "player")) && one(&mut w),
         // путь к картинке (с пробелами) или пусто — пиксельные из палитры
         "wallpaper" => true,

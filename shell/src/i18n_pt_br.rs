@@ -1410,4 +1410,10 @@ const PT_BR: &[(&str, &str)] = &[
     ("two fingers", "dois dedos"),
     ("volume on screen", "volume na tela"),
     ("when curtain toggles", "ao alternar a cortina"),
+    ("stay awake", "manter acordado"),
+    ("12-hour clock", "relógio 12 horas"),
+    ("volume boost up to 150%", "amplificar volume até 150%"),
+    ("warning colour above 100%", "cor de aviso acima de 100%"),
+    ("scripts folder", "pasta de scripts"),
+    ("stay awake (caffeine)", "manter acordado (cafeína)"),
 ];

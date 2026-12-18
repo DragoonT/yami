@@ -112,7 +112,7 @@ impl Src {
 /// пиксельный ли шрифт (по имени): такие рисуются без сглаживания и без подгонки кегля
 pub fn is_pixel_family(f: &str) -> bool {
     let f = f.to_lowercase();
-    ["pixel", "tiny5", "monocraft", "terminess", "dotgothic", "silkscreen", "press start", "unifont", "bitmap", "tamzen", "cozette"].iter().any(|p| f.contains(p))
+    ["pixel", "tiny5", "monocraft", "terminess", "dotgothic", "silkscreen", "press start", "unifont", "bitmap", "tamzen", "cozette", "zpix", "wenquanyi"].iter().any(|p| f.contains(p))
 }
 
 /// высота прописной H в долях кегля
@@ -259,6 +259,12 @@ impl Fonts {
             }
         }
         let dot = add("DotGothic16", Some("dotgothic"), true, &mut srcs);
+        // пиксельные CJK-шрифты для упрощённого китайского (DotGothic16 японский и не покрывает ~250 частых zh-глифов, #56)
+        let cjk_px = add_lazy("Fusion Pixel 12px Proportional zh_hans", Some("fusion pixel"), true, true, &mut srcs)
+            .or_else(|| add_lazy("Fusion Pixel 12px Monospaced zh_hans", Some("fusion pixel"), true, true, &mut srcs))
+            .or_else(|| add_lazy("Zpix", Some("zpix"), true, true, &mut srcs))
+            .or_else(|| add_lazy("WenQuanYi Bitmap Song", Some("wenquanyi"), true, true, &mut srcs))
+            .or_else(|| add_lazy("Unifont", Some("unifont"), true, true, &mut srcs));
         let mono = add_lazy("Monocraft", Some("monocraft"), true, false, &mut srcs)
             .or_else(|| add_lazy("Terminess Nerd Font Mono", Some("terminess"), true, false, &mut srcs));
         let sans = add("sans-serif:lang=ru", None, false, &mut srcs);
@@ -285,8 +291,8 @@ impl Fonts {
                 srcs[s].ft = font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i));
             }
         }
-        let chain_px = if smooth.is_some() { chain(&[custom, sans, tiny, mono, dot, cjk, emoji]) } else { chain(&[custom, tiny, mono, dot, sans, cjk, emoji]) };
-        let chain_jp = chain(&[dot, tiny, cjk, sans]);
+        let chain_px = if smooth.is_some() { chain(&[custom, sans, tiny, mono, dot, cjk, emoji]) } else { chain(&[custom, tiny, mono, dot, cjk_px, sans, cjk, emoji]) };
+        let chain_jp = chain(&[dot, cjk_px, tiny, cjk, sans]);
         let mut f = Fonts {
             srcs,
             chain_px,

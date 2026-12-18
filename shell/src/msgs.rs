@@ -171,6 +171,7 @@ impl App {
             Msg::Pam(ok) => self.on_pam(ok),
             Msg::Prof(p) => self.on_prof(p),
             Msg::BatLimit(v) => self.on_bat_limit(v),
+            Msg::CaffeineFd(g, fd) => self.on_caffeine_fd(g, fd),
             Msg::Clip(generation, lines, ids) => {
                 let rows_changed = lines.is_some();
                 if !self.st.launcher.clip_ready(generation, lines, ids) {

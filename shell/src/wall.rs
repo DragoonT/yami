@@ -114,9 +114,19 @@ impl Job {
     }
 }
 
+/// открыть картинку с учётом EXIF-ориентации (фотографии с телефона не лежат на боку)
+pub fn open_oriented(path: &Path) -> Option<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut dec = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let orient = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(dec).ok()?;
+    img.apply_orientation(orient);
+    Some(img)
+}
+
 /// готовая картинка и (если просили) акцент из неё
 pub fn prepare(j: &Job) -> (Option<Img>, Option<u32>) {
-    let Ok(src) = image::open(&j.path) else { return (None, None) };
+    let Some(src) = open_oriented(&j.path) else { return (None, None) };
     let bg = C(j.ramp[0]);
     if !j.own {
         // сгенерированные уже в палитре и в четверть экрана: только затемнение

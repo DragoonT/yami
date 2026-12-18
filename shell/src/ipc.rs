@@ -120,6 +120,20 @@ impl crate::app::App {
             "launcher" => self.toggle_modal(Modal::Launcher, false),
             c if c.starts_with("launcher ") => self.launcher_with(c["launcher ".len()..].trim()),
             "night" => self.night_toggle(),
+            "caffeine" => self.caffeine_toggle(),
+            c if c.starts_with("caffeine ") => {
+                let a = c["caffeine ".len()..].trim();
+                match a {
+                    "on" => self.caffeine_set(true, None),
+                    "off" => self.caffeine_set(false, None),
+                    "toggle" => self.caffeine_toggle(),
+                    _ => {
+                        if let Some(m) = a.strip_suffix('m').unwrap_or(a).parse::<u32>().ok().filter(|&m| m > 0 && m <= 1440) {
+                            self.caffeine_set(true, Some(m));
+                        }
+                    }
+                }
+            }
             "clipboard" => self.toggle_modal(Modal::Launcher, true),
             "power" => self.toggle_modal(Modal::Power, false),
             "settings" => self.toggle_modal(Modal::Settings, false),

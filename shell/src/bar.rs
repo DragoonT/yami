@@ -193,6 +193,22 @@ pub fn tray_icon(ui: &mut Ui, it: &crate::dbus::TrayItem, x: i32, y: i32, pixel:
     }
 }
 
+/// время для бара, центра управления и виджетов: 24-часовой или 12-часовой формат (AM/PM)
+pub fn format_time(hour: u32, min: u32, sec: u32, seconds: bool, h12: bool) -> String {
+    if h12 {
+        let h = match hour % 12 {
+            0 => 12,
+            x => x,
+        };
+        let suf = if hour < 12 { "AM" } else { "PM" };
+        if seconds { format!("{h}:{min:02}:{sec:02} {suf}") } else { format!("{h}:{min:02} {suf}") }
+    } else if seconds {
+        format!("{hour:02}:{min:02}:{sec:02}")
+    } else {
+        format!("{hour:02}:{min:02}")
+    }
+}
+
 /// модуль бара: рисует (или только меряет) с левого края x, возвращает ширину
 fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) -> i32 {
     let t = ui.t;
@@ -430,13 +446,15 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
         }
         "vol" => {
             let a = &st.audio;
+            let over = !a.muted && a.volume > 1.005;
             let s = if a.muted { "—".to_string() } else { format!("{}", (a.volume * 100.0).round()) };
-            let w = 14 + 5 + ui.w(PX, "100");
+            let w = 14 + 5 + ui.w(PX, if over { "150" } else { "100" });
             if !measure {
                 let r = R::new(x, 0, w, H - 1);
                 let hov = ui.hover(r);
-                ui.cv.icon(if a.muted { "mute" } else { "speaker" }, x, cy - 7, 2, if a.muted { t.text_faint } else if hov { t.text_hi } else { t.text });
-                ui.text_in(PX, R::new(x + 19, 0, w - 19, H - 1), &s, if a.muted { t.text_faint } else { t.text });
+                let c = if a.muted { t.text_faint } else if over { t.ember } else if hov { t.text_hi } else { t.text };
+                ui.cv.icon(if a.muted { "mute" } else { "speaker" }, x, cy - 7, 2, c);
+                ui.text_in(PX, R::new(x + 19, 0, w - 19, H - 1), &s, if a.muted { t.text_faint } else if over { t.ember } else { t.text });
                 ui.zone(r, Act::Popup("sound"), Cur::Pointer);
             }
             w
@@ -469,7 +487,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
         }
         "clock" => {
             let tm = local_now();
-            let time = if st.set.clock_seconds { format!("{:02}:{:02}:{:02}", tm.hour, tm.min, tm.sec) } else { format!("{:02}:{:02}", tm.hour, tm.min) };
+            let time = format_time(tm.hour, tm.min, tm.sec, st.set.clock_seconds, st.set.clock_12);
             let date = format!("{} {:02}.{:02}", crate::i18n::tr(RU_DAY[tm.wday as usize]), tm.day, tm.mon);
             let tw = ui.w(PX, &time);
             let dw = if st.set.clock_date { ui.w(PX, &date) + 6 } else { 0 };
@@ -497,6 +515,23 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
                 ui.zone(r, Act::NightToggle, Cur::Pointer);
             }
             14
+        }
+        "caffeine" => {
+            // «не засыпать» (#52): значок чашки + остаток минут, если запущен с таймером (ПКМ)
+            let left = st.caffeine.then(|| st.caffeine_until.and_then(|u| u.checked_duration_since(std::time::Instant::now())).map(|d| format!("{}m", d.as_secs().div_ceil(60)))).flatten();
+            let tw = left.as_ref().map(|s| 4 + ui.w(PX, s)).unwrap_or(0);
+            let w = 14 + tw;
+            if !measure {
+                let r = R::new(x - 2, 0, w + 4, H - 1);
+                let hov = ui.hover(r);
+                let c = if hov { t.text_hi } else if st.caffeine { t.warn } else { t.text_faint };
+                ui.cv.icon("coffee", x, cy - 7, 2, c);
+                if let Some(s) = &left {
+                    ui.text_in(PX, R::new(x + 18, 0, tw - 4, H - 1), s, c);
+                }
+                ui.zone(r, Act::Caffeine, Cur::Pointer);
+            }
+            w
         }
         "phone" => crate::phone::bar(ui, st, x, H, measure),
         "weather" => {
@@ -948,10 +983,11 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
         }
         "vol" => {
             let a = &st.audio;
+            let over = !a.muted && a.volume > 1.005;
             let s = if a.muted { "—".to_string() } else { format!("{}", (a.volume * 100.0).round()) };
             let hov = !measure && ui.hover(R::new(x0, y - 2, W, 34));
-            let ic = if a.muted { t.text_faint } else if hov { t.text_hi } else { t.text };
-            vstack(ui, st, y, if a.muted { "mute" } else { "speaker" }, ic, &s, if a.muted { t.text_faint } else { t.text }, Act::Popup("sound"), measure)
+            let ic = if a.muted { t.text_faint } else if over { t.ember } else if hov { t.text_hi } else { t.text };
+            vstack(ui, st, y, if a.muted { "mute" } else { "speaker" }, ic, &s, if a.muted { t.text_faint } else if over { t.ember } else { t.text }, Act::Popup("sound"), measure)
         }
         "media" => {
             let me = &st.media;
@@ -976,9 +1012,20 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
         }
         "clock" => {
             let tm = local_now();
-            let mut parts = vec![format!("{:02}", tm.hour), format!("{:02}", tm.min)];
+            let h_val = if st.set.clock_12 {
+                match tm.hour % 12 {
+                    0 => 12,
+                    x => x,
+                }
+            } else {
+                tm.hour
+            };
+            let mut parts = vec![format!("{:02}", h_val), format!("{:02}", tm.min)];
             if st.set.clock_seconds {
                 parts.push(format!("{:02}", tm.sec));
+            }
+            if st.set.clock_12 {
+                parts.push(if tm.hour < 12 { "AM" } else { "PM" }.into());
             }
             let lines = parts.len() as i32;
             let date = st.set.clock_date;
@@ -1007,6 +1054,12 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
             let c = if hov { t.text_hi } else if st.night.on { t.warn } else { t.text_faint };
             vstack(ui, st, y, "moon", c, "", c, Act::NightToggle, measure)
+        }
+        "caffeine" => {
+            let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
+            let c = if hov { t.text_hi } else if st.caffeine { t.warn } else { t.text_faint };
+            let left = st.caffeine.then(|| st.caffeine_until.and_then(|u| u.checked_duration_since(std::time::Instant::now())).map(|d| format!("{}m", d.as_secs().div_ceil(60)))).flatten().unwrap_or_default();
+            vstack(ui, st, y, "coffee", c, &left, c, Act::Caffeine, measure)
         }
         "phone" => {
             let Some((icon, pct, lit)) = crate::phone::bar_narrow(st) else { return 0 };

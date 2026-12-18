@@ -14,10 +14,13 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let mut y = title(ui, b.x, b.y, b.w, "выход");
 
     // главный ползунок вывода
+    let vmax = if st.set.vol_boost { 1.5 } else { 1.0 };
     ui.button(R::new(b.x, y + 18, 28, 22), "", if a.muted { "mute" } else { "speaker" }, Tone::Ghost, a.muted, true, Act::VolMute);
     let v = if a.muted { "тишина".to_string() } else { format!("{:.0}%", a.volume * 100.0) };
-    ui.slider(R::new(b.x + 36, y, b.w - 36, 40), "громкость", a.volume.min(1.0) as f32, &v, 24, Act::VolSlider);
-    y += 50;
+    ui.slider(R::new(b.x + 36, y, b.w - 36, 40), "громкость", (a.volume / vmax).clamp(0.0, 1.0) as f32, &v, 24, Act::VolSlider);
+    y += 46;
+    ui.toggle(R::new(b.x, y, b.w, 34), "усиление звука до 150%", "выше 100% — оранжевым", st.set.vol_boost, Act::SBool("vol_boost"));
+    y += 42;
 
     // список устройств вывода
     if a.sinks.is_empty() {

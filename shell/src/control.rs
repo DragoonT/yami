@@ -19,6 +19,7 @@ pub const TILES: &[(&str, &str, &str)] = &[
     ("bt", "Bluetooth", "bt"),
     ("dnd", "не беспокоить", "bellx"),
     ("night", "ночной свет", "moon"),
+    ("caffeine", "не засыпать", "coffee"),
     ("mic", "микрофон", "mic"),
     ("mute", "звук", "speaker"),
     ("theme", "светлая тема", "sun"),
@@ -47,6 +48,7 @@ fn lit(st: &State, k: &str) -> bool {
         "bt" => st.bt.powered,
         "dnd" => st.set.dnd,
         "night" => st.night.on,
+        "caffeine" => st.caffeine,
         "mic" => !st.audio.mic_muted,
         "mute" => !st.audio.muted,
         "theme" => st.set.light,
@@ -62,6 +64,7 @@ fn act_of(st: &State, k: &str) -> Act {
         "bt" => Act::BtPower(!st.bt.powered),
         "dnd" => Act::Dnd,
         "night" => Act::NightToggle,
+        "caffeine" => Act::Caffeine,
         "mic" => Act::MicMute,
         "mute" => Act::VolMute,
         "theme" => Act::SCycle(if st.set.light { "theme_dark" } else { "theme_light" }),
@@ -105,19 +108,22 @@ fn uptime() -> String {
 
 /// вертикальный ползунок: клетки снизу вверх, значок и процент под ними (щелчок по ним — страница);
 /// off — погашен
-fn vslider(ui: &mut Ui, r: R, icon: &str, v: f32, off: bool, act: Act, page: &'static str) {
+fn vslider(ui: &mut Ui, r: R, icon: &str, range: (f32, f32), off: bool, act: Act, page: &'static str) {
+    let (v, max) = range;
     let t = ui.t;
     let hov = act != Act::Block && ui.hover(r);
     ui.cv.pxbox(r, &BoxStyle::new(t.surface, if hov { t.red } else { t.border }));
     let track = R::new(r.x + 12, r.y + 10, r.w - 24, r.h - 62);
     let cells = 12;
     let ch = (track.h - (cells - 1) * 2) / cells;
-    let on = if off { 0 } else { (v.clamp(0.0, 1.0) * cells as f32).round() as i32 };
+    let over = !off && v > 1.005;
+    let on = if off { 0 } else { ((v / max.max(1.0)).clamp(0.0, 1.0) * cells as f32).round() as i32 };
     for i in 0..cells {
         let y = track.y + track.h - (i + 1) * ch - i * 2;
-        ui.cv.fill(R::new(track.x, y, track.w, ch), if i < on { t.red } else { t.surface_hi.lerp(t.border, 0.45) });
+        let lit_c = if over && (i + 1) as f32 / cells as f32 > 1.0 / max.max(1.0) { t.ember } else { t.red };
+        ui.cv.fill(R::new(track.x, y, track.w, ch), if i < on { lit_c } else { t.surface_hi.lerp(t.border, 0.45) });
     }
-    ui.cv.icon(icon, r.x + r.w / 2 - 7, r.bottom() - 46, 2, if off { t.text_faint } else { t.red });
+    ui.cv.icon(icon, r.x + r.w / 2 - 7, r.bottom() - 46, 2, if off { t.text_faint } else if over { t.ember } else { t.red });
     let pct = if off { "—".to_string() } else { format!("{}%", (v * 100.0).round()) };
     ui.text_center(PX, R::new(r.x, r.bottom() - 26, r.w, 20), &pct, if off { t.text_faint } else { t.text });
     // без звука ползунок тянуть можно; без подсветки (Act::Block) — нечего
@@ -156,7 +162,7 @@ pub fn draw(ui: &mut Ui, st: &State, b: R) {
     ui.zone(card, Act::SWall("browse"), Cur::Pointer);
     let tm = local_now();
     let face = font::px(48);
-    let time = if st.set.clock_seconds { format!("{:02}:{:02}:{:02}", tm.hour, tm.min, tm.sec) } else { format!("{:02}:{:02}", tm.hour, tm.min) };
+    let time = crate::bar::format_time(tm.hour, tm.min, tm.sec, st.set.clock_seconds, st.set.clock_12);
     let (lx, ty) = (card.x + 16, card.y + 14);
     ui.text(face, lx, ty, &time, t.text_hi);
     let date = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]));
@@ -181,9 +187,10 @@ pub fn draw(ui: &mut Ui, st: &State, b: R) {
     // ползунки во всю высоту часов
     let sx = card.right() + 12;
     let a = &st.audio;
-    vslider(ui, R::new(sx, b.y, sw, top_h), if a.muted { "mute" } else { "speaker" }, a.volume as f32, a.muted, Act::CtlVol, "sound");
+    let vmax = if st.set.vol_boost { 1.5f32 } else { 1.0f32 };
+    vslider(ui, R::new(sx, b.y, sw, top_h), if a.muted { "mute" } else { "speaker" }, (a.volume as f32, vmax), a.muted, Act::CtlVol, "sound");
     let lv = crate::ddc::level(st, "");
-    vslider(ui, R::new(sx + sw + GAP, b.y, sw, top_h), "sun", lv.unwrap_or(0.0), lv.is_none(), if lv.is_some() { Act::CtlBright } else { Act::Block }, "bright");
+    vslider(ui, R::new(sx + sw + GAP, b.y, sw, top_h), "sun", (lv.unwrap_or(0.0), 1.0), lv.is_none(), if lv.is_some() { Act::CtlBright } else { Act::Block }, "bright");
     // плитки: квадраты по центру ряда, одни значки
     for (i, (k, _, icon)) in tiles.into_iter().enumerate() {
         let rr = at(i);
@@ -321,8 +328,10 @@ impl App {
     pub fn control_drag(&mut self, act: &Act, frac: f32) {
         match act {
             Act::CtlVol => {
-                self.st.audio.volume = frac as f64;
-                crate::audio::set_volume(frac as f64);
+                let max = if self.st.set.vol_boost { 1.5 } else { 1.0 };
+                let v = frac as f64 * max;
+                self.st.audio.volume = v;
+                crate::audio::set_volume(v);
             }
             Act::CtlBright if self.st.bright.is_some() => {
                 self.st.bright = Some(frac.max(0.01));

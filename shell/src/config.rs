@@ -241,6 +241,10 @@ pub struct Settings {
     pub theme_apps: Vec<String>,
     pub clock_seconds: bool,
     pub clock_date: bool,
+    /// 12-часовой формат времени (AM/PM) в баре, часах и центре управления
+    pub clock_12: bool,
+    /// усиление громкости выше 100% (до 150% с предупреждающим цветом)
+    pub vol_boost: bool,
     pub task_width: i32,
     /// разделитель-модуль "sep": dots | line | blocks | gap
     pub bar_sep: String,
@@ -480,7 +484,7 @@ fn group(m: &str) -> i32 {
         "workspaces" => 1,
         "mode" => 2,
         "tray" => 3,
-        "net" | "netspeed" | "bt" | "phone" | "kb" | "cpu" | "ram" | "swap" | "temp" | "bat" | "profile" | "night" | "privacy" => 4,
+        "net" | "netspeed" | "bt" | "phone" | "kb" | "cpu" | "ram" | "swap" | "temp" | "bat" | "profile" | "night" | "caffeine" | "privacy" => 4,
         "vol" | "media" => 5,
         "clock" | "notif" | "settings" | "power" => 6,
         _ => 7,
@@ -511,6 +515,7 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("bat", "батарея"),
     ("profile", "профиль питания"),
     ("night", "ночной свет"),
+    ("caffeine", "не засыпать"),
     ("privacy", "приватность"),
     ("clock", "часы"),
     ("notif", "уведомления"),
@@ -644,6 +649,8 @@ impl Default for Settings {
             theme_apps: THEME_APPS.iter().map(|a| a.0.to_string()).collect(),
             clock_seconds: false,
             clock_date: true,
+            clock_12: false,
+            vol_boost: false,
             task_width: 190,
             bar_sep: "dots".into(),
             bar_sep_w: 10,

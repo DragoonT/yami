@@ -451,9 +451,18 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             let pad = if w.frame { 14 } else { 4 };
             let inner_w = r.w - 2 * pad;
             let y = pad;
-            let hour = format!("{:02}", tm.hour);
+            let h_val = if st.set.clock_12 {
+                match tm.hour % 12 {
+                    0 => 12,
+                    x => x,
+                }
+            } else {
+                tm.hour
+            };
+            let hour = if st.set.clock_12 { format!("{h_val}") } else { format!("{h_val:02}") };
             let min = format!("{:02}", tm.min);
-            let time_w = ui.w(face, &hour) + ui.w(face, ":") + ui.w(face, &min);
+            let suf = if st.set.clock_12 { if tm.hour < 12 { " AM" } else { " PM" } } else { "" };
+            let time_w = ui.w(face, &hour) + ui.w(face, ":") + ui.w(face, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
             let x0 = match w.align.as_str() {
                 "center" => pad + (inner_w - time_w) / 2,
                 "right" => pad + inner_w - time_w,
@@ -463,7 +472,10 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             x += ui.text(face, x, y, &hour, t.text);
             let colon = if w.seconds && tm.sec % 2 == 1 { t.dim } else { c };
             x += ui.text(face, x, y, ":", colon);
-            ui.text(face, x, y, &min, t.text);
+            x += ui.text(face, x, y, &min, t.text);
+            if !suf.is_empty() {
+                ui.text(PX, x, y + ui.f.line(face) - ui.f.line(PX) - 2, suf, t.text_dim);
+            }
             let mut yy = y + ui.f.line(face) + 6;
             if w.date {
                 let s = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]));

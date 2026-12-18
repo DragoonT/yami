@@ -108,6 +108,7 @@ impl App {
             self.need_tick();
             self.welcome_tick();
             self.skwd_tick();
+            self.caffeine_tick();
             // ночной свет упал сам — значок в баре гаснет
             let n = self.st.night.running();
             if n != self.st.night.on {
@@ -158,8 +159,8 @@ impl App {
 
     // ── простой: замок и гашение экрана ─────────────────────────────────────
     pub(crate) fn setup_idle(&mut self) {
-        let cfg = (self.st.set.lock_after, self.st.set.screen_off_after);
-        if cfg == self.idle_cfg && !self.idle_notes.is_empty() {
+        let cfg = if self.st.caffeine { (0, 0) } else { (self.st.set.lock_after, self.st.set.screen_off_after) };
+        if cfg == self.idle_cfg && (cfg == (0, 0) || !self.idle_notes.is_empty()) {
             return;
         }
         self.idle_cfg = cfg;

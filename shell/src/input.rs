@@ -202,7 +202,10 @@ impl App {
                 let f = (frac * seg as f32).ceil() / seg as f32;
                 self.slider_set(key, from + f * (to - from));
             }
-            Act::VolSlider => audio::set_volume(frac as f64 * 1.0),
+            Act::VolSlider => {
+                let max = if self.st.set.vol_boost { 1.5 } else { 1.0 };
+                audio::set_volume(frac as f64 * max);
+            }
             Act::Bright(-1) => self.control_drag(&Act::CtlBright, frac),
             Act::Bright(i) => self.ddc_drag(i as usize, frac),
             // панель управления: ползунки стоят, клетки снизу вверх

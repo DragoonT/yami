@@ -91,6 +91,7 @@ pub enum Act {
     /// щелчок по модулю-скрипту: его команда
     Plug(String),
     NightToggle,
+    Caffeine,
     ReplySend,
     SModDel(usize, usize),
     /// свои темы: применить, удалить (themetab.rs)

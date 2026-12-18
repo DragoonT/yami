@@ -157,6 +157,8 @@ impl App {
                     "blur_shell" => s.blur_shell = !s.blur_shell,
                     "blur_term" => s.blur_term = !s.blur_term,
                     "clock_seconds" => s.clock_seconds = !s.clock_seconds,
+                    "clock_12" => s.clock_12 = !s.clock_12,
+                    "vol_boost" => s.vol_boost = !s.vol_boost,
                     "tray_pixel" => s.tray_pixel = !s.tray_pixel,
                     "bat_hide_full" => s.bat_hide_full = !s.bat_hide_full,
                     "privacy_mic" => s.privacy_mic = !s.privacy_mic,
@@ -315,6 +317,11 @@ impl App {
                 "templates_open" => {
                     let d = crate::config::config_dir().join("yami/templates");
                     crate::prefs::templates_example(&d);
+                    App::open_dir(d.display().to_string());
+                }
+                "scripts_open" => {
+                    let d = crate::config::config_dir().join("yami/scripts");
+                    let _ = std::fs::create_dir_all(&d);
                     App::open_dir(d.display().to_string());
                 }
                 "theme_save" => self.theme_do("save", 0),

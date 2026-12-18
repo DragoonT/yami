@@ -256,9 +256,10 @@ fn sound(ui: &mut Ui, st: &State, b: R) {
     let sink = a.sinks.iter().find(|s| s.name == a.sink).map(|s| crate::audio::label(&st.set, s)).unwrap_or_default();
     let mut y = head(ui, b, "speaker", "звук", &sink);
     // выход
+    let vmax = if st.set.vol_boost { 1.5 } else { 1.0 };
     ui.button(R::new(b.x, y + 18, 26, 22), "", if a.muted { "mute" } else { "speaker" }, Tone::Ghost, a.muted, true, Act::VolMute);
     let v = if a.muted { "тишина".to_string() } else { format!("{:.0}%", a.volume * 100.0) };
-    ui.slider(R::new(b.x + 34, y, b.w - 34, 40), "громкость", a.volume.min(1.0) as f32, &v, 20, Act::VolSlider);
+    ui.slider(R::new(b.x + 34, y, b.w - 34, 40), "громкость", (a.volume / vmax).clamp(0.0, 1.0) as f32, &v, 20, Act::VolSlider);
     y += 50;
     y = devices(ui, st, b, y, "выход", &a.sinks, &a.sink, Act::Sink);
     // разъём того же выхода: колонки сзади или наушники спереди

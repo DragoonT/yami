@@ -180,8 +180,10 @@ pub(crate) fn tab_bar(ui: &mut Ui, st: &State, b: R) {
     ed.areas.set(areas);
     // добавить: всё, чего нет в баре, и разделитель (их можно сколько угодно)
     y += 4;
-    ui.text_in(PX, R::new(b.x, y, b.w, 20), "добавить — тащи в бар или кликни:", t.text_dim);
-    y += 22;
+    ui.text_in(PX, R::new(b.x, y, b.w - 190, 20), "добавить — тащи в бар или кликни:", t.text_dim);
+    // заметный вход для своих скрипт-модулей (#52)
+    ui.button(R::new(b.right() - 180, y - 4, 180, 24), "папка скриптов", "folder", Tone::Ghost, false, true, Act::SCycle("scripts_open"));
+    y += 24;
     let all: Vec<&String> = s.bar_left.iter().chain(&s.bar_center).chain(&s.bar_right).collect();
     // и модули-скрипты из ~/.config/yami/scripts
     let plugs = crate::plugins::available();
@@ -293,7 +295,7 @@ fn tab_bar_look(ui: &mut Ui, st: &State, b: R, tw: i32) {
         ("приватность: микрофон", s.privacy_mic, "privacy_mic"),
         ("камера", s.privacy_cam, "privacy_cam"),
         ("показ экрана", s.privacy_screen, "privacy_screen"),
-        ("", false, ""),
+        ("12-часовой формат", s.clock_12, "clock_12"),
     ];
     for (j, (label, on, k)) in toggles.into_iter().enumerate() {
         if !k.is_empty() {

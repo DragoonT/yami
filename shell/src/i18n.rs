@@ -1293,4 +1293,9 @@ const PAIRS: &[(&str, &str)] = &[
     ("настройки звука", "sound settings"),
     ("выходов звука нет (pipewire не запущен?)", "no audio outputs (pipewire not running?)"),
     ("сейчас ничего не звучит", "nothing playing right now"),
+    ("не засыпать", "stay awake"),
+    ("12-часовой формат", "12-hour clock"),
+    ("усиление звука до 150%", "volume boost up to 150%"),
+    ("выше 100% — оранжевым", "warning colour above 100%"),
+    ("папка скриптов", "scripts folder"),
 ];

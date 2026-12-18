@@ -84,4 +84,80 @@ impl App {
             let _ = a.send(());
         }
     }
+
+    // ── «не засыпать» (caffeine, #52) ───────────────────────────────────────
+
+    fn caffeine_mark() -> std::path::PathBuf {
+        crate::config::state_dir().join("caffeine")
+    }
+
+    /// восстановить состояние caffeine после перезапуска шелла
+    pub fn caffeine_init(&mut self) {
+        if Self::caffeine_mark().exists() {
+            self.caffeine_set(true, None);
+        }
+    }
+
+    pub fn caffeine_set(&mut self, on: bool, mins: Option<u32>) {
+        self.st.caffeine = on;
+        self.st.caffeine_until = if on { mins.map(|m| std::time::Instant::now() + Duration::from_secs(m as u64 * 60)) } else { None };
+        self.st.caffeine_gen = self.st.caffeine_gen.wrapping_add(1);
+        let gen = self.st.caffeine_gen;
+        let mark = Self::caffeine_mark();
+        if on {
+            let _ = std::fs::create_dir_all(crate::config::state_dir());
+            let _ = std::fs::write(mark, "1\n");
+            let tx = self.tx.clone();
+            std::thread::Builder::new()
+                .name("caffeine".into())
+                .spawn(move || {
+                    let fd = crate::net::system().and_then(|c| {
+                        let p = Proxy::new(&c, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").ok()?;
+                        let m = p.call_method("Inhibit", &("idle:sleep", "yami", "caffeine", "block")).ok()?;
+                        m.body().deserialize::<zbus::zvariant::OwnedFd>().ok()
+                    });
+                    let _ = tx.send(Msg::CaffeineFd(gen, fd));
+                })
+                .ok();
+        } else {
+            let _ = std::fs::remove_file(mark);
+            self.caffeine_fd = None;
+        }
+        self.setup_idle();
+        self.dirty(&crate::app::SKind::Bar);
+        self.dirty(&crate::app::SKind::Popup);
+    }
+
+    pub fn on_caffeine_fd(&mut self, gen: u64, fd: Option<zbus::zvariant::OwnedFd>) {
+        if self.st.caffeine && self.st.caffeine_gen == gen {
+            self.caffeine_fd = fd;
+        }
+    }
+
+    pub fn caffeine_toggle(&mut self) {
+        self.caffeine_set(!self.st.caffeine, None);
+    }
+
+    /// ПКМ по модулю caffeine: цикл выкл → 30 мин → 60 мин → без таймера → выкл
+    pub fn caffeine_cycle(&mut self) {
+        if !self.st.caffeine {
+            self.caffeine_set(true, Some(30));
+        } else if let Some(u) = self.st.caffeine_until {
+            let left = u.saturating_duration_since(std::time::Instant::now()).as_secs();
+            if left <= 35 * 60 {
+                self.caffeine_set(true, Some(60));
+            } else {
+                self.caffeine_set(true, None);
+            }
+        } else {
+            self.caffeine_set(false, None);
+        }
+    }
+
+    /// проверка истечения таймера caffeine (раз в секунду из tick.rs)
+    pub fn caffeine_tick(&mut self) {
+        if self.st.caffeine && self.st.caffeine_until.is_some_and(|u| std::time::Instant::now() >= u) {
+            self.caffeine_set(false, None);
+        }
+    }
 }

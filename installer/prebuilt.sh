@@ -42,8 +42,10 @@ prebuilt_init() {
   [[ -n $PREBUILT_FROM ]] && asked=1
   # checkouts of the modules next to this tree are built from what is in them
   ((asked)) || [[ -z ${YAMI_MODULES_DIR:-} ]] || return 0
-  if [[ "$(uname -m)" != x86_64 ]] || ! glibc_ok; then
-    ((asked)) && { echo "--prebuilt: needs x86_64 and glibc $GLIBC_NEED or newer" >&2; exit 2; }
+  local arch
+  arch="$(uname -m)"
+  if [[ $arch != x86_64 && $arch != aarch64 ]] || ! glibc_ok; then
+    ((asked)) && { echo "--prebuilt: needs x86_64 or aarch64 and glibc $GLIBC_NEED or newer" >&2; exit 2; }
     return 0
   fi
   local ver
@@ -52,7 +54,7 @@ prebuilt_init() {
   if ((!asked)); then
     [[ "$(git -C "$ROOT" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null)" == "v$ver" && -n "$(src_rev "$ROOT")" ]] || return 0
   fi
-  PREBUILT_ASSET="yami-$ver-x86_64-linux.tar.gz"
+  PREBUILT_ASSET="yami-$ver-$arch-linux.tar.gz"
   if ! prebuilt_has "$PREBUILT_ASSET"; then
     ((asked)) && { echo "--prebuilt: no $PREBUILT_ASSET at $(prebuilt_where)" >&2; exit 2; }
     return 0

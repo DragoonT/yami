@@ -24,12 +24,13 @@ https://github.com/user-attachments/assets/d5cbbf36-4591-4cba-adb6-3eda963a2db0
 **yami** (闇, "darkness") is a complete desktop shell for Wayland compositors, the kind the big desktops
 have, only drawn in whole pixels: dark graphite, one accent colour, crisp pixel fonts. Its shell,
 **yami-shell**, draws the bar, launcher, dock, notifications, lock screen, widgets and settings itself, in
-Rust with no toolkit, and idles at **about 15 MB of RAM**. It runs on [niri](https://github.com/YaLTeR/niri)
+Rust with no toolkit, and idles at **about 15–18 MB PSS** (**~30–37 MB PSS** for the full yami stack
+including `yami-agents` and background services). It runs on [niri](https://github.com/YaLTeR/niri)
 (its home, where it goes furthest), on [Hyprland](https://hypr.land) (keys, window rules, look and screens
 join your config with one line) and on sway and other wlroots compositors. The file manager, image viewer,
 player, screenshots, phone link and login screen are modules of their own: take the whole desktop, or only
 the pieces your own setup needs. Every app follows the same palette, and updates arrive signed (as ready
-binaries on x86_64).
+binaries on x86_64 and aarch64).
 
 | Compositor | What yami does there |
 |---|---|
@@ -52,10 +53,9 @@ Everything it does and its flags: [Installation](#installation).
 - **Native and lightweight.** Software rendering into shared memory through layer-shell; no
   GPU context, no toolkit, no JavaScript. Fonts are memory-mapped, and redraws only happen when
   something changes.
-- **Complete desktop shell.** Bar, app launcher with clipboard history, power menu, lock screen
-  (PAM), notification server with history and do-not-disturb, OSD, system tray (StatusNotifierItem
-  with DBusMenu), calendar, sound/music/network/Bluetooth/system popups, a power profile switch
-  (power-profiles-daemon), Bluetooth devices paired, connected and forgotten right in settings, and its
+- **Complete desktop shell.** Bar, app launcher with clipboard history (skipping password managers), power menu, lock screen
+  (PAM + native `fprintd` fingerprint unlock with a pixel Hand-Map in settings → fingerprint and brute-force backoff), notification server with history and do-not-disturb, per-event OSD, system tray (StatusNotifierItem
+  with DBusMenu), calendar, sound (with optional 150% boost)/music/network/Bluetooth/system (`swap`/zram, battery health & charge limits)/power-profile popups, Bluetooth devices paired, connected and forgotten right in settings, a dedicated **Input** tab for mouse/touchpad libinput options, **Caffeine** (`caffeine` bar module, Control Center tile & `yami msg caffeine` to inhibit idle/sleep), 12-hour clock option, and its
   own **polkit password window** instead of a Qt/GTK agent. A privacy light on the bar says which
   program records the microphone, holds the camera or shares the screen. A control center (`Mod+A`, the
   `control` bar module or a right click on the bar): clock, volume and brightness sliders, what is
@@ -134,8 +134,9 @@ Everything it does and its flags: [Installation](#installation).
 - **Your bar, any edge.** Top, bottom, left or right: click an edge on the screen map in settings →
   bar → look. A side bar is a column with every module drawn narrow (the clock as hours over
   minutes, icons instead of labels, windows as icons), and popups, menus, the dock and the widgets
-  open beside it. Full-width strip, a centred panel of any length, or a floating pill with a gap and
-  a shadow; the centre modules sit dead centre. Windows can get rounded corners and any border
+  open beside it. Full-width strip, a centred panel of any length, a floating pill with a gap and
+  a shadow, or **Bar Islands** (every module in its own blurred floating pill) plus a collapsible
+  `drawer` module with pixel sparks; the centre modules sit dead centre. Windows can get rounded corners and any border
   width (games stay square).
 - **Crisp on any screen.** The shell, yami-files and yami-view render at the monitor's real scale
   (fractional-scale + viewporter) and upscale their pixels by nearest neighbour, so a 4K screen at
@@ -148,8 +149,9 @@ Everything it does and its flags: [Installation](#installation).
   blocks), the cell size, an instant close and CRT scanlines over the panels.
 - **Light or dark.** One switch (settings → color, or `install.sh --theme light`) turns the whole
   rice light: the shell, GTK/Qt/KDE, kitty, the cursor, the lock and login screens.
-- **A launcher that does more.** Type `2+2*3` for an answer, an app or a window title, `vrr` to land
-  on that setting, `>cmd` to run a command, `/name` to find a file at home.
+- **A launcher that does more.** Frecency-ranked apps and windows, inline math (`2+2*3`) and unit
+  conversion (`10 km in mi`, `72 f in c`, `512 mib in gb`), `vrr` to land on that setting, `>cmd` to
+  run a command, `/name` to find a file at home.
 - **Your own bar modules.** Any script in `~/.config/yami/scripts/` that prints text or JSON
   becomes a module or a desktop widget (crypto, GitHub, anything); weather is built in (Open-Meteo,
   bar module and widget); see [docs/CONFIG.md](docs/CONFIG.md).

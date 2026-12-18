@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Ready binaries that run on every glibc distribution: the shell and the modules linked against an old
 # glibc, one archive with everything the installer and the packages need, SHA256SUMS over it.
-#   tools/dist.sh                  x86_64 archive into dist/ (the sysroot below when this system is newer)
+#   tools/dist.sh                  archive for host arch (x86_64 or aarch64) into dist/ (sysroot when newer)
+#   tools/dist.sh --arch ARCH      target architecture: x86_64 or aarch64 (default: host uname -m)
 #   tools/dist.sh --deb            also one .deb per program
 #   tools/dist.sh --loose          also each module as one file: `yami-files install` from the binary alone
 #   tools/dist.sh --sign KEY       also SHA256SUMS.sig, checked by the installer against keys/allowed_signers
@@ -18,7 +19,7 @@ MODS="${YAMI_MODULES_DIR:-$([[ -d $ROOT/../yami-modules ]] && printf '%s' "$ROOT
 # the newest glibc the binaries may ask for. Linked against Debian 12 they ask for 2.34 at most: Ubuntu 22.04,
 # Debian 12, Fedora 35, openSUSE Leap 16 and everything newer. installer/prebuilt.sh checks the same number
 GLIBC_MAX=2.34
-OUT="$ROOT/dist" KEY="" DEB=0 LOOSE=0 SYSROOT=1 STRICT=0
+OUT="$ROOT/dist" KEY="" DEB=0 LOOSE=0 SYSROOT=1 STRICT=0 ARCH="$(uname -m)"
 while (($#)); do
   case $1 in
     --deb) DEB=1 ;;
@@ -26,8 +27,9 @@ while (($#)); do
     --sign) KEY="${2:?--sign KEY}"; shift ;;
     --no-sysroot) SYSROOT=0 ;;
     --strict) STRICT=1 ;;
+    --arch) ARCH="${2:?--arch x86_64|aarch64}"; shift ;;
     --out) OUT="${2:?--out DIR}"; shift ;;
-    *) echo "usage: tools/dist.sh [--deb] [--loose] [--sign KEY] [--strict] [--no-sysroot] [--out DIR]" >&2; exit 2 ;;
+    *) echo "usage: tools/dist.sh [--arch x86_64|aarch64] [--deb] [--loose] [--sign KEY] [--strict] [--no-sysroot] [--out DIR]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -40,8 +42,22 @@ trap cleanup EXIT
 # the time stamped on every file of the archives: SOURCE_DATE_EPOCH (tools/release.sh builds them before
 # the release commit and gives that commit the same time), else the last commit. Same tree, same bytes
 EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}"
-ARCH=x86_64
-[[ "$(uname -m)" == "$ARCH" ]] || { echo "dist: only $ARCH for now" >&2; exit 1; }
+HOST_ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64)
+    DEB_ARCH=amd64
+    GNU_TRIPLE=x86_64-linux-gnu
+    RUST_TARGET=x86_64-unknown-linux-gnu
+    ;;
+  aarch64)
+    DEB_ARCH=arm64
+    GNU_TRIPLE=aarch64-linux-gnu
+    RUST_TARGET=aarch64-unknown-linux-gnu
+    ;;
+  *) echo "dist: unsupported arch $ARCH (supported: x86_64, aarch64)" >&2; exit 1 ;;
+esac
+CROSS=0
+[[ $ARCH != "$HOST_ARCH" ]] && CROSS=1
 NAME="yami-$VER-$ARCH-linux"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/yami"
 TARGET="$CACHE/dist-target"
@@ -56,9 +72,10 @@ ver_gt() { [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" && $
 # debian-archive-keyring on Arch, Fedora and Debian), the index's checksum of the package list, the list's
 # checksum of each package. Without those keys the index rests on HTTPS alone: said out loud, and the
 # sysroot remembers it (.done), so a release build repeats the warning until it is rebuilt checked.
-DEBS=(libc6 libc6-dev linux-libc-dev libgcc-12-dev libgcc-s1 libgomp1 libitm1 libatomic1 libasan8 liblsan0 libtsan2 libubsan1 libquadmath0
+DEBS=(libc6 libc6-dev linux-libc-dev libgcc-12-dev libgcc-s1 libgomp1 libitm1 libatomic1 libasan8 liblsan0 libtsan2 libubsan1
   libcrypt1 libcrypt-dev libxkbcommon0 libxkbcommon-dev libpam0g libpam0g-dev libaudit1 libcap-ng0)
-SYS="$CACHE/sysroot/debian-12-amd64"
+[[ $DEB_ARCH == amd64 ]] && DEBS+=(libquadmath0)
+SYS="$CACHE/sysroot/debian-12-$DEB_ARCH"
 debian_keyring() {
   local k
   for k in /usr/share/keyrings/debian-archive-keyring.gpg /usr/share/keyrings/debian-archive-keyring.pgp; do
@@ -83,12 +100,12 @@ make_sysroot() {
     return 0
   fi
   command -v clang >/dev/null && command -v ld.lld >/dev/null && command -v bsdtar >/dev/null || { echo "dist: the sysroot build needs clang, lld and bsdtar" >&2; return 1; }
-  say "sysroot: Debian 12"
+  say "sysroot: Debian 12 ($DEB_ARCH)"
   local mirror=https://deb.debian.org/debian tmp idx p want f ring state=unverified
   tmp="$(mktemp -d)"
   TMP_SYSROOT="$tmp"
   curl -fsSL --proto '=https' -o "$tmp/InRelease" "$mirror/dists/bookworm/InRelease"
-  curl -fsSL --proto '=https' -o "$tmp/Packages.xz" "$mirror/dists/bookworm/main/binary-amd64/Packages.xz"
+  curl -fsSL --proto '=https' -o "$tmp/Packages.xz" "$mirror/dists/bookworm/main/binary-$DEB_ARCH/Packages.xz"
   # only the text Debian signed is read: gpgv writes it out, lines put around the signed block never count
   if ring="$(debian_keyring)" && command -v gpgv >/dev/null; then
     gpgv -q --keyring "$ring" --output "$tmp/Release" "$tmp/InRelease" 2>"$tmp/gpgv.log" ||
@@ -102,7 +119,7 @@ make_sysroot() {
     fi
     cp "$tmp/InRelease" "$tmp/Release"
   fi
-  want="$(awk '/^SHA256:/ { on = 1; next } /^[A-Z]/ { on = 0 } on && $3 == "main/binary-amd64/Packages.xz" { print $1 }' "$tmp/Release")"
+  want="$(awk -v path="main/binary-$DEB_ARCH/Packages.xz" '/^SHA256:/ { on = 1; next } /^[A-Z]/ { on = 0 } on && $3 == path { print $1 }' "$tmp/Release")"
   [[ -n $want && "$(sha256sum "$tmp/Packages.xz" | cut -d' ' -f1)" == "$want" ]] || { echo "dist: the package index does not match" >&2; return 1; }
   idx="$tmp/Packages"
   xz -dc "$tmp/Packages.xz" >"$idx"
@@ -133,19 +150,19 @@ host_glibc="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
 # /cargo, so the binaries name no home folder and come out the same on any machine
 flags=("--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo")
 ENVS=()
-if ((SYSROOT)) && ver_gt "$host_glibc" "$GLIBC_MAX"; then
+if ((CROSS)) || { ((SYSROOT)) && ver_gt "$host_glibc" "$GLIBC_MAX"; }; then
   make_sysroot
-  flags+=(-C linker=clang -C "link-arg=--target=x86_64-linux-gnu" -C "link-arg=--sysroot=$SYS" -C link-arg=-fuse-ld=lld)
-  ENVS=("CC=clang" "CFLAGS=--target=x86_64-linux-gnu --sysroot=$SYS"
-    "PKG_CONFIG_SYSROOT_DIR=$SYS" "PKG_CONFIG_LIBDIR=$SYS/usr/lib/x86_64-linux-gnu/pkgconfig:$SYS/usr/share/pkgconfig" "PKG_CONFIG_ALLOW_CROSS=1")
+  flags+=(-C linker=clang -C "link-arg=--target=$GNU_TRIPLE" -C "link-arg=--sysroot=$SYS" -C link-arg=-fuse-ld=lld)
+  ENVS=("CC=clang" "CFLAGS=--target=$GNU_TRIPLE --sysroot=$SYS"
+    "PKG_CONFIG_SYSROOT_DIR=$SYS" "PKG_CONFIG_LIBDIR=$SYS/usr/lib/$GNU_TRIPLE/pkgconfig:$SYS/usr/share/pkgconfig" "PKG_CONFIG_ALLOW_CROSS=1")
 fi
 # one flag per field (\x1f): a path may hold spaces. With --target they reach only what goes into the result
 ENVS+=("CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\x1f'; printf '%s' "${flags[*]}")")
 # --target: build scripts and proc-macros stay on the host's own libraries, only the result uses the sysroot
 build() { # the crate's Cargo.toml, cargo arguments
-  env ${ENVS[@]+"${ENVS[@]}"} cargo build --release --locked --target x86_64-unknown-linux-gnu --target-dir "$TARGET" --manifest-path "$@"
+  env ${ENVS[@]+"${ENVS[@]}"} cargo build --release --locked --target "$RUST_TARGET" --target-dir "$TARGET" --manifest-path "$@"
 }
-BUILT="$TARGET/x86_64-unknown-linux-gnu/release"
+BUILT="$TARGET/$RUST_TARGET/release"
 say "yami-shell $VER"
 build "$ROOT/shell/Cargo.toml" -p yami-shell -p yami-agents
 locked() { awk -v r="$1" '$1 == r { print $2 }' "$ROOT/modules.lock"; }
@@ -202,7 +219,7 @@ make_deb() { # package, stage.sh target
   "$T/stage.sh" --prefix /usr --destdir "$dir" --managed --only "$pkg" >/dev/null || rc=$?
   if ((rc == 0)); then
     {
-      printf 'Package: %s\nVersion: %s\nArchitecture: amd64\nMaintainer: Trendorin <193045225+Trendorin@users.noreply.github.com>\n' "$pkg" "$VER"
+      printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: Trendorin <193045225+Trendorin@users.noreply.github.com>\n' "$pkg" "$VER" "$DEB_ARCH"
       printf 'Installed-Size: %s\nDepends: %s\n' "$(du -sk "$dir" | cut -f1)" "$deps"
       [[ -n $recommends ]] && printf 'Recommends: %s\n' "$recommends"
       printf 'Section: x11\nPriority: optional\nHomepage: https://github.com/Trendorin/yami\nDescription: %s, part of the yami desktop shell for Wayland\n' "$pkg"
@@ -217,10 +234,10 @@ make_deb() { # package, stage.sh target
     tar "${tars[@]}" -C "$ctl" -cJf "$ctl/control.tar.xz" "${ctl_files[@]}"
     tar "${tars[@]}" -C "$dir" -cJf "$ctl/data.tar.xz" .
     printf '2.0\n' >"$ctl/debian-binary"
-    local to="$OUT/${pkg}_${VER}_amd64.deb"
+    local to="$OUT/${pkg}_${VER}_${DEB_ARCH}.deb"
     rm -f -- "$to"
     (cd "$ctl" && ar rcD "$to" debian-binary control.tar.xz data.tar.xz) || rc=$?
-    ((rc == 0)) && DEB_FILES+=("${pkg}_${VER}_amd64.deb")
+    ((rc == 0)) && DEB_FILES+=("${pkg}_${VER}_${DEB_ARCH}.deb")
   fi
   rm -rf -- "$dir" "$ctl"
   return "$rc"

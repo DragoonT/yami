@@ -9,7 +9,15 @@ permissions:
   contents: read
 jobs:
   dist:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     container: debian:12
     steps:
       - name: build tools

@@ -171,6 +171,8 @@ pub enum Msg {
     BatLimit(Option<u8>),
     /// дескриптор logind Inhibit для режима «не засыпать» (caffeine, #52)
     CaffeineFd(u64, Option<zbus::zvariant::OwnedFd>),
+    /// события сканера отпечатков (fprintd, #55)
+    Finger(crate::finger::FEv),
     Clip(u64, Option<Vec<String>>, HashMap<String, String>),
     /// миниатюра картинки из буфера (launcher.rs thumbs_start)
     ClipThumb(String, Option<crate::gfx::Img>),
@@ -337,6 +339,8 @@ pub struct State {
     pub lock_shake: Option<Instant>,
     /// задержка после серии неверных паролей (защита от перебора)
     pub lock_until: Option<Instant>,
+    /// сканер отпечатков пальцев (finger.rs, #55)
+    pub finger: crate::finger::FState,
     pub cal_month: i32,
     pub blink: bool,
     pub wall: Option<std::rc::Rc<crate::gfx::Img>>,
@@ -442,6 +446,10 @@ pub struct App {
     pub(crate) sleep_ack: Option<std::sync::mpsc::Sender<()>>,
     /// открытый fd блокировки сна/простоя logind для caffeine (#52)
     pub(crate) caffeine_fd: Option<zbus::zvariant::OwnedFd>,
+    /// отмена текущей записи/проверки отпечатка (finger.rs, #55)
+    pub(crate) finger_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub(crate) finger_lock_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub(crate) finger_lock_gen: u64,
     pub(crate) lock_state: SessionLockState,
     pub lock: Option<SessionLock>,
     pub lock_surfs: Vec<LockSurf>,
@@ -579,6 +587,7 @@ impl State {
             lock_fails: 0,
             lock_shake: None,
             lock_until: None,
+            finger: Default::default(),
             cal_month: 0,
             blink: true,
             wall: None,
@@ -712,6 +721,9 @@ pub fn run() {
         shed_at: Some(Instant::now() + Duration::from_secs(30)),
         sleep_ack: None,
         caffeine_fd: None,
+        finger_cancel: None,
+        finger_lock_cancel: None,
+        finger_lock_gen: 0,
         lock_state: SessionLockState::new(&globals, &qh),
         lock: None,
         lock_surfs: vec![],

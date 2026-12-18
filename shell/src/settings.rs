@@ -72,6 +72,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
         &[
             tab("system", "система", "gear", "система язык сон блокировка ожидание ночной свет system language idle sleep lock night light sistema idioma língua português brasileiro brasil suspender bloqueio inatividade luz noturna", tab_system), // i18n-ok
             tab("login", "экран входа", "lock", "экран входа вход логин greetd пользователи пароль numlock вуаль менеджер входа login screen greeter display manager users password numlock veil tela de login entrada greetd usuários senha numlock véu gerenciador de login", crate::login::tab), // i18n-ok
+            tab("finger", "отпечаток", "finger", "отпечаток пальца сканер fprintd замок блокировка fingerprint reader touch lock impressao digital leitor bloqueio", crate::finger::tab), // i18n-ok
             tab("phone", "телефон", "phone", "телефон kde connect kdeconnect смартфон сопряжение уведомления буфер файлы найти пульт phone smartphone pair notifications clipboard files find remote celular telefone parear notificações área de transferência arquivos encontrar controle", crate::phonetab::tab), // i18n-ok
             tab("sound", "звук", "speaker", "звук громкость микрофон наушники колонки микшер программы выход вход разъём sound audio volume microphone headphones speaker mixer apps output input port som áudio volume microfone fones caixa misturador", crate::soundtab::tab), // i18n-ok
             tab("net", "сеть", "net", "сеть wi-fi wifi интернет vpn кабель подключения пароль забыть network internet ethernet connections password forget rede internet cabo conexões senha esquecer", crate::nettab::tab), // i18n-ok
@@ -284,6 +285,7 @@ impl App {
             "system" => self.st.niri_link = crate::compcfg::status(),
             "wall" => self.st.skwd_here = crate::skwd::installed(),
             "login" => self.st.login_probe = crate::login::probe(),
+            "finger" => self.finger_probe(),
             "look" if self.st.sets.is_none() => self.sets_load(),
             "phone" => self.phone_tab_open(),
             "screens" => self.disp_open(),

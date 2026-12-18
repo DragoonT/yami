@@ -58,6 +58,13 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, main: bool) {
     };
     let sc = if (st.lock_fails > 0 || wait.is_some()) && st.lock_status.is_empty() { t.ember } else { t.text_faint };
     ui.text_center(PX, R::new(fx, fy + 48, fw, 20), &status, sc);
+    // подсказка сканера отпечатков (fprintd, #55), если включён и есть записанные пальцы
+    if !st.finger.lock_hint.is_empty() {
+        let hw = ui.w(PX, &st.finger.lock_hint) + 22;
+        let hx = fx + (fw - hw) / 2;
+        ui.cv.icon("finger", hx, fy + 76, 2, t.red);
+        ui.text_in(PX, R::new(hx + 20, fy + 74, hw - 20, 20), &st.finger.lock_hint, t.text_dim);
+    }
     ui.zone(R::new(0, 0, w, h), Act::Block, Cur::Default);
     ui.zone(fr, Act::LockField, Cur::Text);
 }
@@ -196,6 +203,7 @@ impl App {
             Ok(l) => {
                 self.lock = Some(l);
                 self.sync_lock_surfs();
+                self.finger_lock_start();
             }
             Err(_) => {
                 self.st.locked = false;
@@ -222,6 +230,7 @@ impl App {
         }
     }
     pub fn unlock(&mut self) {
+        self.finger_lock_stop();
         if let Some(l) = self.lock.take() {
             l.unlock();
         }

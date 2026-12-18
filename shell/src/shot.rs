@@ -117,6 +117,7 @@ const TARGETS: &[&str] = &[
     "grid",
     "osd",
     "lock",
+    "lock:finger",
     "curtain",
     "curtain:badge",
     "osd:curtain",
@@ -140,6 +141,7 @@ const TARGETS: &[&str] = &[
     "settings:login",
     "settings:login-fail",
     "settings:login-none",
+    "settings:finger",
     "settings:notif",
     "settings:system-scroll",
     "settings:updates",
@@ -509,6 +511,10 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
                 st.sscroll = (90, "system");
                 st.sscroll_h.set(900);
             }
+            if arg == "finger" {
+                st.stab = "finger";
+                st.finger = crate::finger::mock();
+            }
             if let Some(k) = arg.strip_prefix("login") {
                 // образец: стоит и вошли / не поднялся / не установлен
                 st.stab = "login";
@@ -745,6 +751,9 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
         }
         "lock" => {
             st.locked = true;
+            if arg == "finger" {
+                st.finger = crate::finger::mock();
+            }
             (1280, 720)
         }
         // значки программ во всех видах и размерах: как есть, пиксельные, в тонах палитры

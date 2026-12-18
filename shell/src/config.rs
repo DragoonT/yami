@@ -300,6 +300,9 @@ pub struct Settings {
     pub lock_after: u32,
     /// запирать экран перед любым сном: крышка, systemctl suspend, таймер системы (sleep.rs)
     pub lock_sleep: bool,
+    /// отпирать экран блокировки отпечатком пальца (fprintd, #55) и число попыток до пароля
+    pub finger_lock: bool,
+    pub finger_tries: i32,
     /// OSD при смене яркости подсветки (ноутбук; bright.rs)
     pub osd_bright: bool,
     /// OSD громкости, раскладки и шторки: каждая всплывашка своим флагом (notif.rs show_osd)
@@ -574,6 +577,7 @@ pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("night_off_h", 0, 23, 1),
     ("notif_offset", 0, 400, 2),
     ("osd_offset", 0, 400, 4),
+    ("finger_tries", 1, 10, 1),
 ];
 
 impl Default for Settings {
@@ -684,6 +688,8 @@ impl Default for Settings {
             greet_numlock: true,
             lock_after: 10,
             lock_sleep: true,
+            finger_lock: true,
+            finger_tries: 5,
             osd_bright: true,
             osd_volume: true,
             osd_layout: true,
@@ -1091,6 +1097,7 @@ impl Settings {
             "win_border" => self.win_border,
             "notif_offset" => self.notif_offset,
             "osd_offset" => self.osd_offset,
+            "finger_tries" => self.finger_tries,
             _ => 0,
         };
         NUMS.iter().find(|n| n.0 == k).map(|n| v.clamp(n.1, n.2)).unwrap_or(v)
@@ -1123,6 +1130,7 @@ impl Settings {
             "win_border" => self.win_border = v,
             "notif_offset" => self.notif_offset = v,
             "osd_offset" => self.osd_offset = v,
+            "finger_tries" => self.finger_tries = v,
             _ => {}
         }
     }

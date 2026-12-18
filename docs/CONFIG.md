@@ -304,6 +304,7 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `curtainCell` | `24` | pixel size of `pixels` |
 | `lockAfter`, `screenOffAfter` | `10`, `15` | idle minutes; 0: never |
 | `lockSleep` | `true` | lock the screen before any sleep: the lid, `systemctl suspend`, the system's own timer; the shell holds a logind delay lock and lets the sleep go on once niri confirms the lock (at most 3 s) |
+| `fingerLock`, `fingerTries` | `true`, `5` | unlock the lock screen with a fingerprint via `fprintd` (settings → fingerprint; password keeps working) and how many failed touches are allowed before password-only (1–10) |
 | `sessionRestore` | `false` | at login, start the programs that were open last time and put their first window back on its monitor and workspace (snapshot in `~/.local/state/yami/session.json`; games stay out) |
 | `night` | `false` | night light through wlsunset |
 | `nightTemp` | `4000` | evening colour temperature, K (2500–6000) |

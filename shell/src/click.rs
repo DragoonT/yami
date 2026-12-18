@@ -319,6 +319,7 @@ impl App {
             Act::LockField => {}
             Act::Prof(p) => self.prof_set(p),
             Act::BatLimit(v) => self.bat_limit_set(v),
+            Act::FingerPick(_) | Act::FingerOp(_) => self.finger_click(&a),
             Act::Disp(_) | Act::DispSel(_) | Act::DispDrag(_) => self.disp_click(&a),
             _ => {}
         }

@@ -116,6 +116,7 @@ impl App {
                     "anim_close" => s.anim_close = !s.anim_close,
                     "scanlines" => s.scanlines = !s.scanlines,
                     "lock_sleep" => s.lock_sleep = !s.lock_sleep,
+                    "finger_lock" => s.finger_lock = !s.finger_lock,
                     "osd_bright" => s.osd_bright = !s.osd_bright,
                     "osd_volume" => s.osd_volume = !s.osd_volume,
                     "osd_layout" => s.osd_layout = !s.osd_layout,

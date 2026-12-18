@@ -38,6 +38,7 @@ mod ddc;
 mod dirs;
 mod doctor;
 mod dock;
+mod finger;
 mod fonttab;
 mod gameboost;
 mod games;

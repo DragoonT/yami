@@ -233,6 +233,8 @@ pub enum Act {
     LockField,
     Prof(String),
     BatLimit(u8),
+    FingerPick(&'static str),
+    FingerOp(&'static str),
     Disp(&'static str),
     DispSel(usize),
     DispDrag(usize),

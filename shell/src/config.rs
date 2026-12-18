@@ -475,11 +475,17 @@ pub struct Settings {
     /// проверять сама раз в updateEvery часов (0 — только по кнопке)
     pub update_check: bool,
     pub update_every: u32,
-    /// "release" — выпуски (теги vX.Y.Z), "main" — каждый коммит ветки
+    /// "release" — стабильные выпуски (vX.Y.Z), "beta" — включая пререлизы (-rc/-beta), "main" — каждый коммит
     pub update_channel: String,
+    /// способ установки: "auto" — готовые бинари если есть, иначе сборка; "prebuilt" — только готовые; "source" — всегда из исходников
+    pub update_mode: String,
     /// подписи выпусков: "auto" — проверять, если в установленной версии есть ключи,
     /// "require" — неподписанное не ставить, "off" — не проверять
     pub update_verify: String,
+    /// автоматически откатывать обновление, если новый шелл не поднялся после перезапуска
+    pub update_auto_rollback: bool,
+    /// версия, для которой подавлено уведомление об обновлении
+    pub update_skip: String,
     /// свой адрес репозитория ("" — откуда ставили; публичный и приватный — один и тот же)
     pub update_repo: String,
 }
@@ -788,7 +794,10 @@ impl Default for Settings {
             update_check: true,
             update_every: 6,
             update_channel: "release".into(),
+            update_mode: "auto".into(),
             update_verify: "auto".into(),
+            update_auto_rollback: true,
+            update_skip: String::new(),
             update_repo: String::new(),
         }
     }
@@ -933,6 +942,16 @@ impl Settings {
         self.notif_history = self.notif_history.clamp(10, 500);
         self.backup_keep = self.backup_keep.clamp(1, 100);
         self.update_every = self.update_every.clamp(1, 168);
+        if !matches!(self.update_channel.as_str(), "release" | "beta" | "main") {
+            self.update_channel = "release".into();
+        }
+        if !matches!(self.update_mode.as_str(), "auto" | "prebuilt" | "source") {
+            self.update_mode = "auto".into();
+        }
+        if !matches!(self.update_verify.as_str(), "auto" | "require" | "off") {
+            self.update_verify = "auto".into();
+        }
+        self.update_skip = self.update_skip.trim().chars().filter(|c| !c.is_control()).take(48).collect();
         self.curtain_cell = self.curtain_cell.clamp(4, 128);
         self.wall_pixel = self.wall_pixel.clamp(1, 64);
         let fin = |v: f32, d: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };

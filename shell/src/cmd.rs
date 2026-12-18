@@ -160,16 +160,21 @@ fn help_open(y: &Sty) {
 
 fn help_update(y: &Sty) {
     y.section(&crate::tf!("обновления", "updates", "atualizações"));
-    y.row("update [check]", &crate::tf!("git fetch своего клона (~/.local/share/yami/src), что нового", "git fetch of its own clone (~/.local/share/yami/src), what is new", "git fetch da própria cópia (~/.local/share/yami/src), novidades"));
-    y.row("update apply [-y]", &crate::tf!("проверить подпись, собрать из исходников, поставить", "check the signature, build from source, install", "verificar a assinatura, compilar e instalar"));
-    y.row("update rollback", &crate::tf!("вернуть программы и конфиги, что стояли до последнего обновления (сразу)", "bring back the programs and configs from before the last update (instant)", "traz de volta os programas e configurações anteriores à última atualização (instantâneo)"));
+    y.row("update [check] [--json]", &crate::tf!("проверить обновления и подписи (--json — для скриптов)", "check for updates and signatures (--json for scripts)", "verificar atualizações e assinaturas (--json para scripts)"));
+    y.row("update apply [flags]", &crate::tf!("поставить обновление: --dry-run, --from-source, --prebuilt [DIR|URL], --prebuilt-only, --only LIST", "install update: --dry-run, --from-source, --prebuilt [DIR|URL], --prebuilt-only, --only LIST", "instalar atualização: --dry-run, --from-source, --prebuilt [DIR|URL], --prebuilt-only, --only LIST"));
+    y.row("update diff [X.Y.Z]", &crate::tf!("список коммитов и изменившихся модулей до обновления", "commits and changed modules before updating", "commits e módulos alterados antes de atualizar"));
+    y.row("update verify [--json]", &crate::tf!("проверить ключи, подпись установленной версии, бинари и снимки", "verify signing keys, installed signature, binaries and snapshots", "verificar chaves, assinatura instalada, binários e pontos de restauração"));
+    y.row("update rollback [SNAP]", &crate::tf!("вернуть последнюю или выбранную точку отката (сразу)", "restore the latest or chosen rollback point (instant)", "restaurar o ponto de restauração mais recente ou escolhido (instantâneo)"));
+    y.row("update snapshot [create|prune]", &crate::tf!("снять точку отката вручную или очистить старые", "create a manual rollback point or prune old ones", "criar um ponto de restauração manual ou limpar os antigos"));
     y.row("update snapshots", &crate::tf!("точки отката: хранятся три последние", "the rollback points: the last three are kept", "os pontos de restauração: os três últimos são mantidos"));
     y.row("update list", &crate::tf!("выпуски, на которые можно перейти, и их подписи", "releases you can switch to and their signatures", "versões disponíveis para troca e suas assinaturas"));
-    y.row("update to X.Y.Z", &crate::tf!("собрать и поставить выбранный подписанный выпуск", "build and install the chosen signed release", "compilar e instalar a versão assinada escolhida"));
-    y.row("update status", &crate::tf!("версия, коммит, канал, источник", "version, commit, channel, source", "versão, commit, canal e código-fonte"));
+    y.row("update to X.Y.Z [flags]", &crate::tf!("перейти на выбранный подписанный выпуск (вкл. пререлизы)", "switch to the chosen signed release (incl. prereleases)", "mudar para a versão assinada escolhida (incl. pré-lançamentos)"));
+    y.row("update skip [VER|clear]", &crate::tf!("пропустить уведомление о версии или сбросить пропуск", "skip update notification for a version or clear it", "ignorar notificação de uma versão ou limpar"));
+    y.row("update cancel", &crate::tf!("отменить идущее обновление", "cancel a running update", "cancelar uma atualização em andamento"));
+    y.row("update status [--json]", &crate::tf!("версия, коммит, канал, способ, подписи, автооткат", "version, commit, channel, mode, signatures, auto-rollback", "versão, commit, canal, modo, assinaturas e reversão automática"));
     y.row("update log", &crate::tf!("лог последнего обновления", "the log of the last update", "registro da última atualização"));
     y.row("update need [--run]", &crate::tf!("пакеты, которых не хватает новым функциям: одна команда (--run — поставить)", "packages new features miss: one command (--run installs them)", "pacotes que faltam para as novidades: um comando (--run instala)"));
-    println!("\n   {}", y.dim(&crate::tf!("канал, подписи, расписание: настройки → обновления или yami config set updateChannel main", "channel, signatures, schedule: settings → updates or yami config set updateChannel main", "canal, assinaturas e agendamento: configurações → atualizações ou yami config set updateChannel main")));
+    println!("\n   {}", y.dim(&crate::tf!("канал (release|beta|main), способ (auto|prebuilt|source), подписи: настройки → обновления", "channel (release|beta|main), mode (auto|prebuilt|source), signatures: settings → updates", "canal (release|beta|main), modo (auto|prebuilt|source), assinaturas: configurações → atualizações")));
     println!();
 }
 
@@ -329,6 +334,42 @@ fn restart(y: &Sty, force: bool) -> i32 {
     send(y, "restart")
 }
 
+fn parse_apply_opts(set: &Settings, raw: &[&str]) -> crate::update::ApplyOpts {
+    let mut opts = crate::update::ApplyOpts::from_settings(set);
+    let mut idx = 0;
+    while idx < raw.len() {
+        match raw[idx] {
+            "--from-source" => {
+                opts.from_source = true;
+                opts.prebuilt_only = false;
+            }
+            "--prebuilt-only" => {
+                opts.prebuilt_only = true;
+                opts.from_source = false;
+            }
+            "--dry-run" => opts.dry_run = true,
+            "--prebuilt" => {
+                if let Some(next) = raw.get(idx + 1).filter(|a| !a.starts_with('-')) {
+                    opts.prebuilt = Some((*next).to_string());
+                    idx += 1;
+                } else {
+                    opts.prebuilt_only = true;
+                    opts.from_source = false;
+                }
+            }
+            "--only" => {
+                if let Some(next) = raw.get(idx + 1).filter(|a| !a.starts_with('-')) {
+                    opts.only = Some((*next).to_string());
+                    idx += 1;
+                }
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+    opts
+}
+
 fn update(y: &Sty, args: &[&str]) -> i32 {
     if !crate::update::enabled() {
         eprintln!("{}", crate::update::managed_message());
@@ -336,13 +377,48 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
     }
     let set = Settings::load();
     let notify = args.contains(&"--notify");
+    let json = args.contains(&"--json");
     let raw = args;
-    let args: Vec<&str> = args.iter().copied().filter(|a| !a.starts_with('-')).collect();
+    // собираем позиционные аргументы, пропуская значения флагов --prebuilt / --only / --components
+    let mut pos: Vec<&str> = vec![];
+    let mut skip_next = false;
+    for a in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(*a, "--only" | "--components") {
+            skip_next = true;
+            continue;
+        }
+        if *a == "--prebuilt" {
+            // --prebuilt может быть с аргументом или без; если следующий не флаг, считаем значением
+            continue;
+        }
+        if !a.starts_with('-') {
+            pos.push(*a);
+        }
+    }
+    // если --prebuilt шёл со значением (не флагом), убираем его из pos
+    if let Some(pi) = raw.iter().position(|a| *a == "--prebuilt") {
+        if let Some(val) = raw.get(pi + 1).filter(|a| !a.starts_with('-')) {
+            if let Some(k) = pos.iter().position(|x| x == val) {
+                pos.remove(k);
+            }
+        }
+    }
+    let args = pos;
     match args.first().copied().unwrap_or("check") {
         "check" => {
-            println!(" {} {}", y.acc("▪"), crate::tf!("проверяю {}…", "checking {}…", "verificando {}…", crate::update::short_repo(&crate::update::installed().repo)));
+            if !json {
+                println!(" {} {}", y.acc("▪"), crate::tf!("проверяю {}…", "checking {}…", "verificando {}…", crate::update::short_repo(&crate::update::installed().repo)));
+            }
             let i = crate::update::check(&set);
             let _ = crate::ipc::send("update-reload");
+            if json {
+                println!("{}", serde_json::to_string_pretty(&i).unwrap_or_default());
+                return if i.err.is_empty() { 0 } else { 1 };
+            }
             if !i.err.is_empty() {
                 eprintln!(" {} {}", y.bad("✕"), i.err);
                 return 1;
@@ -356,18 +432,22 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
                 return 0;
             }
             println!(" {} {}  {}", y.head(&crate::tf!("доступно {}", "{} is available", "{} está disponível", i.latest)), y.dim(&i.reference), crate::update::sig_text(&i.sig));
+            if !i.modules_changed.is_empty() {
+                println!("   {} {}: {}", y.dim("▸"), crate::tf!("модули", "modules", "módulos"), i.modules_changed.join(", "));
+            }
             for n in i.notes() {
                 println!("   {} {}", y.acc("·"), n);
             }
             if !i.sig_ok(&set.update_verify) {
                 println!(" {} {}", y.warn("!"), crate::tf!("подпись не проходит правило «{}» — ставить не буду", "the signature fails the «{}» rule: it will not be installed", "a assinatura não atende à regra «{}»: não será instalado", set.update_verify));
             } else {
-                println!("\n   {}", y.dim(&crate::tf!("поставить: yami update apply", "install: yami update apply", "instalar: yami update apply")));
+                println!("\n   {}", y.dim(&crate::tf!("поставить: yami update apply (план: --dry-run, коммиты: yami update diff)", "install: yami update apply (plan: --dry-run, commits: yami update diff)", "instalar: yami update apply (plano: --dry-run, commits: yami update diff)")));
             }
             0
         }
         "apply" => {
-            let r = crate::update::apply(&set);
+            let opts = parse_apply_opts(&set, raw);
+            let r = crate::update::apply_with(&set, opts);
             let (ok, text) = match &r {
                 Ok(t) => (true, t.clone()),
                 Err(e) => (false, e.clone()),
@@ -376,7 +456,6 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
                 let _ = crate::ipc::send(&format!("update-done {} {text}", if ok { "ok" } else { "fail" }));
             }
             if ok {
-                // шелл перезапустил установщик (или подождёт игру)
                 println!(" {} {text}", y.ok("✓"));
                 0
             } else {
@@ -384,7 +463,113 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
                 1
             }
         }
-        "rollback" => match crate::update::rollback() {
+        "diff" => match crate::update::commit_diff(&set, args.get(1).copied()) {
+            Ok((from, to, commits, mods)) => {
+                y.section(&format!("{from} → {to}"));
+                if !mods.is_empty() {
+                    println!("   {} {}: {}\n", y.acc("▸"), crate::tf!("обновятся модули", "modules updated", "módulos atualizados"), mods.join(", "));
+                }
+                if commits.is_empty() {
+                    println!("   {}", y.dim(&crate::tf!("новых коммитов нет", "no new commits", "sem novos commits")));
+                } else {
+                    for c in &commits {
+                        println!("   {c}");
+                    }
+                }
+                println!();
+                0
+            }
+            Err(e) => {
+                eprintln!(" {} {e}", y.bad("✕"));
+                1
+            }
+        },
+        "verify" => {
+            let rep = crate::update::verify_install(&set);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                return if rep.ok { 0 } else { 1 };
+            }
+            y.section(&crate::tf!("проверка целостности", "integrity check", "verificação de integridade"));
+            for c in &rep.checks {
+                let mark = if c.ok { y.ok("✓") } else { y.bad("✕") };
+                println!("   {mark} {:<24} {}", c.name, y.dim(&c.detail));
+            }
+            println!();
+            if rep.ok { 0 } else { 1 }
+        }
+        "cancel" => match crate::update::cancel() {
+            Ok(t) => {
+                let _ = crate::ipc::send(&format!("update-done fail {t}"));
+                println!(" {} {t}", y.ok("✓"));
+                0
+            }
+            Err(e) => {
+                eprintln!(" {} {e}", y.bad("✕"));
+                1
+            }
+        },
+        "skip" => {
+            let mut s = set;
+            let save_set = |s: &Settings| {
+                let j = s.to_json();
+                if crate::config::write_atomic(&crate::config::settings_path(), &j).is_ok() {
+                    Settings::save_last_good(&j);
+                }
+            };
+            match args.get(1).copied() {
+                Some("clear") | Some("none") | Some("off") => {
+                    s.update_skip.clear();
+                    save_set(&s);
+                    let _ = crate::ipc::send("reload");
+                    println!(" {} {}", y.ok("✓"), crate::tf!("пропуск версии сброшен", "skipped version cleared", "versão ignorada limpa"));
+                    0
+                }
+                Some(v) => {
+                    s.update_skip = v.trim_start_matches('v').to_string();
+                    save_set(&s);
+                    let _ = crate::ipc::send("reload");
+                    println!(" {} {}", y.ok("✓"), crate::tf!("уведомления для {} скрыты", "notifications for {} hidden", "notificações para {} ocultas", s.update_skip));
+                    0
+                }
+                None => {
+                    if let Some(i) = crate::update::last().filter(|i| i.available && !i.latest.is_empty()) {
+                        s.update_skip = i.latest;
+                        save_set(&s);
+                        let _ = crate::ipc::send("reload");
+                        println!(" {} {}", y.ok("✓"), crate::tf!("уведомления для {} скрыты", "notifications for {} hidden", "notificações para {} ocultas", s.update_skip));
+                    } else if s.update_skip.is_empty() {
+                        println!("   {}", y.dim(&crate::tf!("пропущенной версии нет", "no version skipped", "nenhuma versão ignorada")));
+                    } else {
+                        println!("   {}: {} (yami update skip clear)", crate::tf!("пропущено", "skipped", "ignorado"), s.update_skip);
+                    }
+                    0
+                }
+            }
+        }
+        "snapshot" => match args.get(1).copied().unwrap_or("create") {
+            "create" | "new" => match crate::update::snapshot_create() {
+                Ok(name) => {
+                    println!(" {} {}", y.ok("✓"), crate::tf!("снимок создан: {}", "snapshot created: {}", "ponto criado: {}", name));
+                    0
+                }
+                Err(e) => {
+                    eprintln!(" {} {e}", y.bad("✕"));
+                    1
+                }
+            },
+            "prune" => {
+                let keep = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(3);
+                let n = crate::update::snapshot_prune(keep);
+                println!(" {} {}", y.ok("✓"), crate::tf!("удалено снимков: {}", "removed snapshots: {}", "pontos removidos: {}", n));
+                0
+            }
+            _ => {
+                eprintln!(" {} yami update snapshot [create|prune [N]]", y.bad("✕"));
+                2
+            }
+        },
+        "rollback" => match crate::update::rollback_to(args.get(1).copied()) {
             Ok(t) => {
                 if notify {
                     let _ = crate::ipc::send(&format!("update-done ok {t}"));
@@ -405,10 +590,11 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
             let list = crate::update::snapshots();
             for (i, (d, v)) in list.iter().enumerate() {
                 let name = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                println!("   {} {}", y.acc(&format!("{name:<18}")), y.dim(&if i == 0 { format!("{v} · yami update rollback") } else { v.clone() }));
+                let hint = if i == 0 { format!("{v} · yami update rollback") } else { format!("{v} · yami update rollback {}", i + 1) };
+                println!("   {} {} {}", y.dim(&format!("#{}", i + 1)), y.acc(&format!("{name:<18}")), y.dim(&hint));
             }
             if list.is_empty() {
-                println!("   {}", y.dim(&crate::tf!("пока нет: точка появляется перед обновлением", "none yet: one is made before an update", "ainda nenhum: um é criado antes de atualizar")));
+                println!("   {}", y.dim(&crate::tf!("пока нет: точка появляется перед обновлением (или: yami update snapshot create)", "none yet: one is made before an update (or: yami update snapshot create)", "ainda nenhum: criado ao atualizar (ou: yami update snapshot create)")));
             }
             println!();
             0
@@ -439,7 +625,8 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
                 eprintln!(" {} {}", y.bad("✕"), crate::tf!("какую версию? yami update list", "which version? yami update list", "qual versão? yami update list"));
                 return 2;
             };
-            let r = crate::update::install_tag(&set, want);
+            let opts = parse_apply_opts(&set, raw);
+            let r = crate::update::install_tag_with(&set, want, opts);
             let (ok, text) = match &r {
                 Ok(t) => (true, t.clone()),
                 Err(e) => (false, e.clone()),
@@ -457,13 +644,32 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
         }
         "status" => {
             let st = crate::update::installed();
+            if json {
+                let v = serde_json::json!({
+                    "stamp": st,
+                    "channel": set.update_channel,
+                    "mode": set.update_mode,
+                    "verify": set.update_verify,
+                    "autoRollback": set.update_auto_rollback,
+                    "skip": set.update_skip,
+                    "prebuiltCapable": crate::update::prebuilt_capable(),
+                    "snapshots": crate::update::snapshots().len(),
+                });
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+                return 0;
+            }
             y.section(&crate::tf!("установлено", "installed", "instalado"));
             let row = |k: &str, v: &str| println!("   {}{}", y.dim(&format!("{k:<14}")), v);
             row(&crate::tf!("версия", "version", "versão"), if st.version.is_empty() { "?" } else { &st.version });
             row(&crate::tf!("коммит", "commit", "commit"), &format!("{}{}", st.commit, if st.dirty { crate::tf!(" (с правками)", " (with local edits)", " (com alterações locais)") } else { String::new() }));
             row(&crate::tf!("источник", "source", "origem"), if st.repo.is_empty() { crate::update::REPO } else { &st.repo });
             row(&crate::tf!("канал", "channel", "canal"), &set.update_channel);
+            row(&crate::tf!("способ", "mode", "modo"), &set.update_mode);
             row(&crate::tf!("подписи", "signatures", "assinaturas"), &set.update_verify);
+            row(&crate::tf!("автооткат", "auto-rollback", "auto-reversão"), if set.update_auto_rollback { "on" } else { "off" });
+            if !set.update_skip.is_empty() {
+                row(&crate::tf!("пропущено", "skipped", "ignorado"), &set.update_skip);
+            }
             row(&crate::tf!("клон", "clone", "clonar"), &crate::update::clone_dir().display().to_string());
             row(&crate::tf!("части", "components", "componentes"), &st.components);
             println!();

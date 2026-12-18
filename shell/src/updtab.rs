@@ -70,7 +70,14 @@ pub(crate) fn picker(ui: &mut Ui, st: &State, r: R) {
     let mut y = title(ui, r.x, r.y, r.w, "на какую версию перейти");
     let foot = r.bottom() - 28;
     let mut rows: Vec<(String, String, String, bool)> = vec![];
-    if let Some(p) = prev_version() {
+    let snaps = snapshots();
+    if !snaps.is_empty() {
+        for (d, v) in snaps {
+            let name = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let note = crate::tf!("{} · сразу, без сборки", "{} · instant, no build", "{} · instantâneo, sem compilar", name);
+            rows.push((format!("snap:{name}"), crate::tf!("снимок  {}", "snapshot  {}", "ponto  {}", v), note, true));
+        }
+    } else if let Some(p) = prev_version() {
         rows.push(("prev".into(), crate::tf!("прошлая сборка  {}", "previous build  {}", "build anterior  {}", p), crate::tf!("сразу, без сборки", "instant, no build", "instantâneo, sem compilar"), true));
     }
     if let Some(i) = &u.info {
@@ -107,8 +114,8 @@ pub(crate) fn picker(ui: &mut Ui, st: &State, r: R) {
     let half = (r.w - 6) / 2;
     let go = if u.sel.is_empty() {
         crate::tf!("выбери версию", "pick a version", "escolher versão")
-    } else if u.sel == "prev" {
-        crate::tf!("вернуть прошлую сборку", "restore the previous build", "restaurar a compilação anterior")
+    } else if u.sel == "prev" || u.sel.starts_with("snap:") {
+        crate::tf!("вернуть снимок", "restore snapshot", "restaurar ponto")
     } else {
         crate::tf!("поставить {}", "install {}", "instalar {}", u.sel)
     };
@@ -170,19 +177,31 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         ui.text_in(px, R::new(b.x, y, b.w, 22), &managed_message(), t.text_dim);
         return;
     }
-    let chan = if s.update_channel == "main" { "каждый коммит" } else { "выпуски" };
+    let chan = match s.update_channel.as_str() {
+        "main" => "каждый коммит",
+        "beta" => "бета",
+        _ => "выпуски",
+    };
     opt_btn(ui, R::new(b.x, y, half, 26), "канал", chan, Act::SCycle("update_channel"));
+    let mode_l = match s.update_mode.as_str() {
+        "prebuilt" => "готовые",
+        "source" => "из исходников",
+        _ => "авто",
+    };
+    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "способ", mode_l, Act::SCycle("update_mode"));
+    y += 32;
     let ver_l = match s.update_verify.as_str() {
         "require" => "всегда",
         "off" => "выкл",
         _ => "по ключам",
     };
-    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "проверка подписей", ver_l, Act::SCycle("update_verify"));
-    y += 34;
+    opt_btn(ui, R::new(b.x, y, half, 26), "проверка подписей", ver_l, Act::SCycle("update_verify"));
     let every = crate::tf!("раз в {} ч", "every {} h", "a cada {} h", s.update_every);
+    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "как часто", &every, Act::SCycle("update_every"));
+    y += 34;
     ui.toggle(R::new(b.x, y, half, 40), "проверять сама", "только проверка: ставишь ты", s.update_check, Act::SBool("update_check"));
-    opt_btn(ui, R::new(b.x + half + 20, y + 7, half, 26), "как часто", &every, Act::SCycle("update_every"));
-    y += 50;
+    ui.toggle(R::new(b.x + half + 20, y, half, 40), "автооткат при сбое", "вернёт прошлую, если не встанет", s.update_auto_rollback, Act::SBool("update_auto_rollback"));
+    y += 46;
     // состояние: идёт установка / проверка / итог
     let (line, col) = if let Some(p) = &u.busy {
         (crate::tf!("ставлю: {}", "installing: {}", "instalando: {}", step_of(p).1), t.red)
@@ -194,7 +213,12 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         if !i.err.is_empty() {
             (crate::tf!("не вышло проверить: {}", "check failed: {}", "falha na verificação: {}", i.err), t.warn)
         } else if i.available {
-            (crate::tf!("доступно {}  ·  {}", "{} is available  ·  {}", "{} está disponível  ·  {}", i.latest, sig_text(&i.sig)), if i.sig_ok(&s.update_verify) { t.ok } else { t.warn })
+            let how = if s.update_mode == "source" || !i.prebuilt {
+                crate::tf!("сборка", "source", "código")
+            } else {
+                crate::tf!("готовые", "prebuilt", "prontos")
+            };
+            (crate::tf!("доступно {} · {} · {}", "{} available · {} · {}", "{} disponível · {} · {}", i.latest, sig_text(&i.sig), how), if i.sig_ok(&s.update_verify) { t.ok } else { t.warn })
         } else if i.reference.is_empty() {
             (crate::tf!("выпусков ещё нет  ·  проверено {}", "no releases yet  ·  checked {}", "ainda sem versões publicadas  ·  verificado {}", ago(i.at)), t.text_dim)
         } else {
@@ -203,9 +227,23 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     } else {
         (crate::tf!("ещё не проверялось", "not checked yet", "ainda não verificado"), t.text_dim)
     };
+    let avail_ver = u.info.as_ref().filter(|i| i.available && i.err.is_empty() && u.busy.is_none()).map(|i| i.latest.as_str());
+    let skip_w = if avail_ver.is_some() { 114 } else { 0 };
     ui.cv.fill(R::new(b.x, y + 7, 6, 6), col);
-    ui.text_in(px, R::new(b.x + 14, y, b.w - 14, 20), &line, col);
+    let line_elided = ui.f.elide(px, &line, (b.w - 14 - skip_w - if skip_w > 0 { 8 } else { 0 }).max(80));
+    ui.cv.text_in(ui.f, px, R::new(b.x + 14, y, b.w - 14 - skip_w, 20), &line_elided, col);
+    if let Some(av) = avail_ver {
+        let skipped = !s.update_skip.is_empty() && s.update_skip == av;
+        let slbl = if skipped { "не скрывать" } else { "пропустить" };
+        ui.button(R::new(b.right() - skip_w, y - 3, skip_w, 24), slbl, "", Tone::Ghost, skipped, true, Act::SCycle("update_skip_cur"));
+    }
     y += 24;
+    if let Some(i) = u.info.as_ref().filter(|i| i.available && i.err.is_empty() && u.busy.is_none() && !i.modules_changed.is_empty()) {
+        let mtxt = crate::tf!("обновятся модули: {}", "modules updated: {}", "módulos atualizados: {}", i.modules_changed.join(", "));
+        let mtxt = ui.f.elide(px, &mtxt, b.w);
+        ui.cv.text_in(ui.f, px, R::new(b.x, y, b.w, 18), &mtxt, t.text_dim);
+        y += 20;
+    }
     // новым функциям не хватает пакетов или экран входа не поставлен: обновление без sudo их не
     // ставит — одна кнопка (терминал, sudo спросит там)
     if let Some(n) = &u.need {
@@ -250,8 +288,12 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let busy = u.busy.is_some() || u.checking;
     let can = u.info.as_ref().map(|i| i.available && i.err.is_empty() && i.sig_ok(&s.update_verify)).unwrap_or(false);
     ui.button(R::new(b.x, by, bw, 28), "проверить", "search", Tone::Plain, false, !busy, Act::SCycle("update_now"));
-    ui.button(R::new(b.x + bw + 6, by, bw, 28), "обновить", "down", Tone::Primary, false, can && !busy, Act::SCycle("update_apply"));
+    if u.busy.is_some() {
+        ui.button(R::new(b.x + bw + 6, by, bw, 28), "отменить", "close", Tone::Danger, false, true, Act::SCycle("update_cancel"));
+    } else {
+        ui.button(R::new(b.x + bw + 6, by, bw, 28), "обновить", "down", Tone::Primary, false, can && !busy, Act::SCycle("update_apply"));
+    }
     let any = u.rollback || u.info.as_ref().map(|i| !i.releases.is_empty()).unwrap_or(true);
     ui.button(R::new(b.x + 2 * (bw + 6), by, bw, 28), "откатить", "redo", Tone::Plain, u.pick, any && !busy, Act::SCycle("update_rollback"));
-    ui.text_in(px, R::new(b.x, by + 36, b.w, 20), "или в терминале: yami update", t.text_faint);
+    ui.text_in(px, R::new(b.x, by + 36, b.w, 20), "yami update · --dry-run · diff · verify", t.text_faint);
 }

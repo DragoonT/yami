@@ -43,6 +43,7 @@ do_snapshot() {
   done <"$d/paths"
   # what was installed, for the list of rollback points
   printf '%s\n' "$(json_field "$STATE/install.json" version 2>/dev/null)" >"$d/version"
+  printf '%s\n' "$(json_field "$STATE/install.json" commit 2>/dev/null)" >"$d/commit"
   printf '%s\n' "$d" >"$CACHE/snapshot-now"
   # the oldest go
   local old

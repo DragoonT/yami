@@ -8,16 +8,127 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 // ── установка и откат (процесс `yami update apply`, отдельно от шелла) ─────
-/// замок: две установки сразу не пойдут
+/// замок: две установки сразу не пойдут; хранит PID процесса для чистой отмены (`yami update cancel`)
 /// файл держится открытым, пока жив замок: закрытие снимает flock
-pub struct Lock(#[allow(dead_code)] std::fs::File);
+pub struct Lock(#[allow(dead_code)] std::fs::File, PathBuf);
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.1);
+    }
+}
+pub(crate) fn pid_path() -> PathBuf {
+    yami_px::paths::cache_dir().join("yami/update.pid")
+}
 pub fn lock() -> Option<Lock> {
     use std::os::unix::io::AsRawFd;
     let p = yami_px::paths::cache_dir().join("yami/update.lock");
     let _ = std::fs::create_dir_all(p.parent()?);
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p).ok()?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&p).ok()?;
     // SAFETY: flock на своём открытом файле; снимается при закрытии
-    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(Lock(f))
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return None;
+    }
+    let pidf = pid_path();
+    let _ = std::fs::write(&pidf, format!("{}\n", std::process::id()));
+    Some(Lock(f, pidf))
+}
+
+/// отменить идущее обновление (`yami update cancel` / кнопка во вкладке):
+/// проверяет, что замок реально занят живым процессом yami-shell, и шлёт SIGTERM его группе
+pub fn cancel() -> Result<String, String> {
+    use std::os::unix::io::AsRawFd;
+    let lp = yami_px::paths::cache_dir().join("yami/update.lock");
+    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(&lp) else {
+        return Err(crate::tf!("обновление сейчас не идёт", "no update is currently running", "nenhuma atualização está em andamento"));
+    };
+    let locked = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0;
+    if !locked {
+        let _ = std::fs::remove_file(pid_path());
+        return Err(crate::tf!("обновление сейчас не идёт", "no update is currently running", "nenhuma atualização está em andamento"));
+    }
+    let pid: i32 = std::fs::read_to_string(pid_path())
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .ok_or_else(|| crate::tf!("не удалось определить PID обновления", "could not determine the update PID", "não foi possível determinar o PID da atualização"))?;
+    let is_shell = pid > 1 && std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "yami-shell").unwrap_or(false);
+    if !is_shell {
+        return Err(crate::tf!("процесс обновления уже завершился", "the update process has already exited", "o processo de atualização já terminou"));
+    }
+    // если запущен через setsid, pid == pgid: SIGTERM всей группе снимает и дочерний install.sh/cargo
+    let pgid = unsafe { libc::getpgid(pid) };
+    if pgid == pid {
+        unsafe { libc::kill(-pgid, libc::SIGTERM) };
+    } else {
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+    Ok(crate::tf!("обновление отменено", "update cancelled", "atualização cancelada"))
+}
+
+/// параметры запуска обновления (`yami update apply` / `to`)
+#[derive(Default, Clone, Debug)]
+pub struct ApplyOpts {
+    pub from_source: bool,
+    pub prebuilt_only: bool,
+    pub prebuilt: Option<String>,
+    pub dry_run: bool,
+    pub only: Option<String>,
+}
+
+impl ApplyOpts {
+    pub fn from_settings(set: &Settings) -> Self {
+        Self {
+            from_source: set.update_mode == "source",
+            prebuilt_only: set.update_mode == "prebuilt",
+            ..Default::default()
+        }
+    }
+}
+
+/// свободное место в МБ на файловой системе каталога path
+pub(crate) fn free_mb(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    let mut probe = path;
+    while !probe.exists() {
+        probe = probe.parent()?;
+    }
+    let c = CString::new(probe.to_string_lossy().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64) / (1024 * 1024))
+}
+
+/// краткое описание плана обновления для `--dry-run`
+fn format_plan(set: &Settings, st: &Stamp, i: &Info, opts: &ApplyOpts) -> String {
+    let from = if st.version.is_empty() { "?" } else { st.version.as_str() };
+    let mode = if opts.from_source {
+        crate::tf!("сборка из исходников", "build from source", "compilar do código-fonte")
+    } else if opts.prebuilt.is_some() || opts.prebuilt_only || i.prebuilt {
+        crate::tf!("готовые подписанные бинари", "signed ready binaries", "binários prontos assinados")
+    } else {
+        crate::tf!("сборка из исходников", "build from source", "compilar do código-fonte")
+    };
+    let mut lines = vec![
+        crate::tf!("план обновления (dry-run, ничего не меняется):", "update plan (dry-run, no changes made):", "plano de atualização (simulação, nada será alterado):"),
+        format!("  {} → {} ({})", from, i.latest, i.reference),
+        format!("  {}: {}", crate::tf!("подпись", "signature", "assinatura"), sig_text(&i.sig)),
+        format!("  {}: {}", crate::tf!("способ", "method", "método"), mode),
+    ];
+    if let Some(only) = &opts.only {
+        lines.push(format!("  {}: {}", crate::tf!("только части", "parts only", "apenas partes"), only));
+    } else if !i.modules_changed.is_empty() {
+        lines.push(format!("  {}: {}", crate::tf!("обновятся модули", "modules updated", "módulos atualizados"), i.modules_changed.join(", ")));
+    }
+    if let Some(mb) = free_mb(&yami_px::paths::cache_dir()) {
+        lines.push(format!("  {}: {} MB", crate::tf!("свободно на диске", "free disk space", "espaço livre em disco"), mb));
+    }
+    lines.push(format!(
+        "  {}: {}",
+        crate::tf!("автооткат при сбое", "auto-rollback on failure", "reversão automática em falha"),
+        if set.update_auto_rollback { crate::tf!("вкл", "on", "ligado") } else { crate::tf!("выкл", "off", "desligado") }
+    ));
+    lines.join("\n")
 }
 
 /// шаг установки: в терминал и в шелл (вкладка показывает, где мы)
@@ -77,36 +188,72 @@ fn reset_log_locked() {
 }
 
 /// поставить найденное обновление; Err — почему нет
+#[cfg(all(test, feature = "package-managed"))]
 pub fn apply(set: &Settings) -> Result<String, String> {
+    apply_with(set, ApplyOpts::from_settings(set))
+}
+
+/// поставить найденное обновление с заданными опциями (`--dry-run`, `--from-source`, `--prebuilt`, `--only`)
+pub fn apply_with(set: &Settings, opts: ApplyOpts) -> Result<String, String> {
     require_enabled()?;
+    if opts.dry_run {
+        let st = installed();
+        let i = check(set);
+        if !i.err.is_empty() {
+            return Err(i.err);
+        }
+        if !i.available {
+            return Ok(crate::tf!("уже свежее: {}", "already up to date: {}", "já está atualizado: {}", st.version));
+        }
+        if !i.sig_ok(&set.update_verify) {
+            return Err(crate::tf!("{} — не ставлю (настройки → обновления → подписи)", "{}: not installing (settings → updates → signatures)", "{}: não será instalado (configurações → atualizações → assinaturas)", sig_text(&i.sig)));
+        }
+        return Ok(format_plan(set, &st, &i, &opts));
+    }
     let Some(_l) = lock() else { return Err(crate::tf!("обновление уже идёт", "an update is already running", "uma atualização já está em andamento")) };
     reset_log_locked();
     progress(&crate::tf!("проверяю, что нового", "checking what is new", "verificando novidades"));
+    let st = installed();
     let i = check(set);
     if !i.err.is_empty() {
         return Err(i.err);
     }
     if !i.available {
-        return Ok(crate::tf!("уже свежее: {}", "already up to date: {}", "já está atualizado: {}", installed().version));
+        return Ok(crate::tf!("уже свежее: {}", "already up to date: {}", "já está atualizado: {}", st.version));
+    }
+    if set.update_channel != "main" && older(&i.latest, &st.version) {
+        return Err(crate::tf!("защита от отката: {} старше установленной {}", "downgrade blocked: {} is older than installed {}", "rebaixamento bloqueado: {} é mais antiga que {}", i.latest, st.version));
     }
     if !i.sig_ok(&set.update_verify) {
         return Err(crate::tf!("{} — не ставлю (настройки → обновления → подписи)", "{}: not installing (settings → updates → signatures)", "{}: não será instalado (configurações → atualizações → assinaturas)", sig_text(&i.sig)));
     }
-    build_install(&i)?;
+    build_install_with(set, &i, &opts)?;
     Ok(crate::tf!("установлено: {}", "installed: {}", "instalado: {}", i.latest))
 }
 
-/// перейти на выбранный выпуск (тег vX.Y.Z или X.Y.Z), старее или новее установленного.
+/// перейти на выбранный выпуск (тег vX.Y.Z или X.Y.Z-rc.1), старее или новее установленного.
 /// Ставится только то, что проходит правило подписей, как и обычное обновление
+#[cfg(all(test, feature = "package-managed"))]
 pub fn install_tag(set: &Settings, want: &str) -> Result<String, String> {
+    install_tag_with(set, want, ApplyOpts::from_settings(set))
+}
+
+pub fn install_tag_with(set: &Settings, want: &str, opts: ApplyOpts) -> Result<String, String> {
     require_enabled()?;
-    let Some(_l) = lock() else { return Err(crate::tf!("обновление уже идёт", "an update is already running", "uma atualização já está em andamento")) };
-    reset_log_locked();
     let tag = format!("v{}", want.trim().trim_start_matches('v'));
-    if ver(&tag).is_empty() || !tag[1..].chars().all(|c| c.is_ascii_digit() || c == '.') {
+    if ver(&tag).is_empty() || !tag[1..].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')) {
         return Err(crate::tf!("нет такой версии: {}", "no such version: {}", "versão inexistente: {}", want));
     }
-    progress(&crate::tf!("ищу {}", "looking for {}", "procurando {}", tag));
+    let _l = if opts.dry_run {
+        None
+    } else {
+        let Some(l) = lock() else { return Err(crate::tf!("обновление уже идёт", "an update is already running", "uma atualização já está em andamento")) };
+        reset_log_locked();
+        Some(l)
+    };
+    if !opts.dry_run {
+        progress(&crate::tf!("ищу {}", "looking for {}", "procurando {}", tag));
+    }
     let st = installed();
     let dir = ensure_clone(set, &st)?;
     git(&dir, &["fetch", "-q", "--tags", "origin"]).map_err(explain)?;
@@ -114,7 +261,8 @@ pub fn install_tag(set: &Settings, want: &str) -> Result<String, String> {
         return Err(crate::tf!("нет такой версии: {}", "no such version: {}", "versão inexistente: {}", tag));
     };
     let known = has_commit(&dir, &st.commit);
-    let mut i = Info { latest: tag[1..].to_string(), reference: tag.clone(), target, available: true, at: now(), ..Default::default() };
+    let mut i = Info { latest: tag[1..].to_string(), reference: tag.clone(), target, available: true, at: now(), prebuilt: prebuilt_capable(), ..Default::default() };
+    i.modules_changed = if known { diff_modules(&dir, &st.commit, &i.target) } else { vec![] };
     i.sig = verify(&dir, &st, known, &set.update_verify, "verify-tag", &tag_ref(&tag));
     if !i.sig_ok(&set.update_verify) {
         return Err(crate::tf!("{} — не ставлю (настройки → обновления → подписи)", "{}: not installing (settings → updates → signatures)", "{}: não será instalado (configurações → atualizações → assinaturas)", sig_text(&i.sig)));
@@ -122,12 +270,21 @@ pub fn install_tag(set: &Settings, want: &str) -> Result<String, String> {
     if st.commit == i.target {
         return Ok(crate::tf!("{} уже стоит", "{} is already installed", "{} já está instalado", tag));
     }
-    build_install(&i)?;
+    if opts.dry_run {
+        return Ok(format_plan(set, &st, &i, &opts));
+    }
+    build_install_with(set, &i, &opts)?;
     Ok(crate::tf!("установлено: {}", "installed: {}", "instalado: {}", i.latest))
 }
 
 /// сборка и установка коммита i.target из своего клона; прежние бинари — в откат
+#[cfg(all(test, feature = "package-managed"))]
 pub(crate) fn build_install(i: &Info) -> Result<(), String> {
+    let set = Settings::load();
+    build_install_with(&set, i, &ApplyOpts::from_settings(&set))
+}
+
+pub(crate) fn build_install_with(set: &Settings, i: &Info, opts: &ApplyOpts) -> Result<(), String> {
     require_enabled()?;
     let dir = clone_dir();
     // прошлый переход оборвался посреди checkout: это не правки, а его остатки
@@ -135,7 +292,16 @@ pub(crate) fn build_install(i: &Info) -> Result<(), String> {
     if !git(&dir, &["status", "--porcelain", "--untracked-files=no"]).unwrap_or_default().is_empty() {
         return Err(crate::tf!("в {} есть правки — убери их, и обновлю", "{} has local edits: remove them and update again", "{} tem alterações locais: remova-as e atualize novamente", dir.display()));
     }
+    // pre-flight проверка свободного места (готовые бинари ~150 МБ, сборка из исходников ~1200 МБ)
+    let will_prebuilt = !opts.from_source && (opts.prebuilt.is_some() || opts.prebuilt_only || i.prebuilt);
+    let need_mb = if will_prebuilt { 150 } else { 1200 };
+    if let Some(mb) = free_mb(&yami_px::paths::cache_dir()) {
+        if mb < need_mb {
+            return Err(crate::tf!("мало места на диске: свободно {} МБ, нужно хотя бы {} МБ", "low disk space: {} MB free, need at least {} MB", "pouco espaço em disco: {} MB livres, mínimo {} MB", mb, need_mb));
+        }
+    }
     let from = installed().version;
+    let prev_snap = snapshots().into_iter().next().map(|(d, _)| d);
     progress(&crate::tf!("перехожу на {}", "switching to {}", "trocando para {}", i.reference));
     checkout(&dir, &i.target).map_err(explain)?;
     // прежние бинари и запись об установке — в сторону; точкой отката станут, только если установщик
@@ -151,16 +317,29 @@ pub(crate) fn build_install(i: &Info) -> Result<(), String> {
     if older(&i.latest, "3.0.0") {
         crate::dirs::back_to_old();
     }
-    progress(&crate::tf!("сборка и установка (несколько минут)", "build and install (a few minutes)", "compilar e instalar (alguns minutos)"));
-    let mut ch = Command::new("bash")
-        .arg(dir.join("install.sh"))
-        .arg("--update")
-        .env("YAMI_UPDATE", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    progress(&if will_prebuilt {
+        crate::tf!("установка готовых бинарей", "installing ready binaries", "instalando binários prontos")
+    } else {
+        crate::tf!("сборка и установка (несколько минут)", "build and install (a few minutes)", "compilar e instalar (alguns minutos)")
+    });
+    let mut cmd = Command::new("bash");
+    cmd.arg(dir.join("install.sh")).arg("--update").env("YAMI_UPDATE", "1");
+    if opts.from_source {
+        cmd.arg("--from-source");
+    } else if opts.prebuilt_only {
+        cmd.arg("--prebuilt-only");
+    }
+    if let Some(pb) = &opts.prebuilt {
+        cmd.arg("--prebuilt").arg(pb);
+    }
+    if let Some(only) = &opts.only {
+        cmd.arg("--only").arg(only);
+    }
+    // передаём доверенный файл ключей установленной версии, чтобы новый клон не мог подменить allowed_signers
+    if let Some(kf) = trusted_keys_file() {
+        cmd.env("YAMI_TRUSTED_SIGNERS", kf);
+    }
+    let mut ch = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().map_err(|e| e.to_string())?;
     if let Some(out) = ch.stdout.take() {
         use std::io::BufRead;
         for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
@@ -176,15 +355,52 @@ pub(crate) fn build_install(i: &Info) -> Result<(), String> {
     }
     let ok = ch.wait().map(|s| s.success()).unwrap_or(false);
     keep_stage(&stage);
-    // установщик выбранной версии мог не поднять шелл (у старых был такой баг): поднимаем сами
-    ensure_shell();
+    // проверка здоровья нового бинаря и автооткат, если новая версия не смогла подняться
+    let healthy = ok && new_binary_healthy() && ensure_shell_ok();
+    if ok && !healthy && set.update_auto_rollback {
+        let new_snap = snapshots().into_iter().next().filter(|(d, _)| prev_snap.as_ref() != Some(d));
+        if let Some((d, old_ver)) = new_snap {
+            progress(&crate::tf!("новый шелл не поднялся — откатываю на {}", "new shell failed to start: rolling back to {}", "o novo shell não iniciou: revertendo para {}", old_ver));
+            let _ = std::fs::remove_dir_all(crate::config::state_dir().join("built"));
+            let _ = snapshot_back(&d);
+            let _ = std::fs::remove_dir_all(&d);
+            restart_shell();
+            reload_after_rollback();
+            return Err(crate::tf!("новая версия не запустилась — автоматически откатил на {}", "new version failed to start: rolled back to {}", "a nova versão falhou ao iniciar: revertido para {}", old_ver));
+        }
+    }
     if !ok {
+        ensure_shell();
         return Err(crate::tf!("установка не удалась — подробности в {}", "install failed: details in {}", "falha na instalação: detalhes em {}", log_path().display()));
     }
     if !older(&i.latest, &from) {
         restore_settings(&i.latest);
     }
     Ok(())
+}
+
+/// новый бинарь yami-shell реально запускается (не битый ELF, нет отсутствующих библиотек)
+fn new_binary_healthy() -> bool {
+    let bin = bin_dir().join("yami-shell");
+    if !bin.is_file() {
+        return false;
+    }
+    Command::new(&bin).arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// убедиться, что шелл жив после обновления (true, если Wayland не запущен, идёт игра, экран заперт или шелл ответил)
+fn ensure_shell_ok() -> bool {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() || crate::niri::game_focused() || crate::lock::is_locked_now() {
+        return true;
+    }
+    let up = || (0..60).any(|_| crate::ipc::send("ping") || { std::thread::sleep(std::time::Duration::from_millis(100)); false });
+    if up() {
+        return true;
+    }
+    let bin = bin_dir().join("yami-shell").to_string_lossy().replace('\'', "'\\''");
+    println!("  {}", crate::tf!("шелл не ответил — запускаю его снова", "the shell did not answer: starting it again", "o shell não respondeu: iniciando novamente"));
+    crate::comp::spawn_sh(&format!("until '{bin}'; do sleep 1; done"));
+    up()
 }
 
 fn stage_dir() -> PathBuf {
@@ -208,18 +424,18 @@ pub(crate) fn keep_stage(stage: &Path) {
     let _ = std::fs::remove_dir_all(stage);
 }
 
-/// строка похожа на номер версии (X.Y или vX.Y.Z), а не на hex-хэш коммита
+/// строка похожа на номер версии (X.Y, vX.Y.Z, vX.Y.Z-rc.1), а не на hex-хэш коммита
 fn is_semver(s: &str) -> bool {
-    let t = s.trim_start_matches('v');
-    let mut parts = t.split('.');
+    let core = s.trim_start_matches('v').split('-').next().unwrap_or("");
+    let mut parts = core.split('.');
     let Some(first) = parts.next() else { return false };
     let Some(second) = parts.next() else { return false };
     !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit()) && !second.is_empty() && second.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// a старее b (по номерам версий; пустое или hex-хэш — не старее)
+/// a старее b (по SemVer; пустое или hex-хэш — не старее)
 pub(crate) fn older(a: &str, b: &str) -> bool {
-    is_semver(a) && is_semver(b) && ver(a) < ver(b)
+    is_semver(a) && is_semver(b) && semver_cmp(a, b) == std::cmp::Ordering::Less
 }
 
 /// шелл отвечает на сокете; если нет за ~6 с — новый цикл автозапуска niri (второй экземпляр
@@ -405,12 +621,89 @@ fn reload_after_rollback() {
     }
 }
 
-/// вернуть бинари, что стояли до последнего обновления
+/// вернуть бинари, что стояли до последнего обновления (или конкретный снимок по имени/номеру)
+#[cfg(all(test, feature = "package-managed"))]
 pub fn rollback() -> Result<String, String> {
+    rollback_to(None)
+}
+
+/// выбрать снимок по имени папки, префиксу или 1-based индексу (None — самый новый)
+fn pick_snapshot(target: Option<&str>) -> Option<(PathBuf, String)> {
+    let list = snapshots();
+    let Some(want) = target.map(str::trim).filter(|s| !s.is_empty()) else {
+        return list.into_iter().next();
+    };
+    if let Ok(idx) = want.parse::<usize>() {
+        if idx >= 1 && idx <= list.len() {
+            return list.into_iter().nth(idx - 1);
+        }
+    }
+    list.into_iter().find(|(d, v)| {
+        let name = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        name == want || name.starts_with(want) || v == want
+    })
+}
+
+/// вручную снять точку отката (бинари и install.json) перед экспериментом (`yami update snapshot create`)
+pub fn snapshot_create() -> Result<String, String> {
+    require_enabled()?;
+    let Some(_l) = lock() else { return Err(crate::tf!("обновление уже идёт", "an update is already running", "uma atualização já está em andamento")) };
+    let st = installed();
+    let tm = crate::clock::local_now();
+    let name = format!("{:04}{:02}{:02}-{:02}{:02}{:02}", tm.year, tm.mon, tm.day, tm.hour, tm.min, tm.sec);
+    let root = crate::config::state_dir().join("snapshots");
+    let d = root.join(&name);
+    std::fs::create_dir_all(d.join("files")).map_err(|e| e.to_string())?;
+    let mut paths = String::new();
+    let bins = bin_dir();
+    let mut list: Vec<PathBuf> = ["yami-shell", "yami", "yami-files", "yami-view", "yami-play", "yami-shot", "yami-connect", "yami-agents"]
+        .into_iter()
+        .map(|b| bins.join(b))
+        .collect();
+    list.push(stamp_path());
+    for p in list {
+        paths.push_str(&format!("G {}\n", p.display()));
+        if let Ok(m) = std::fs::symlink_metadata(&p) {
+            let dst = d.join(format!("files{}", p.display()));
+            if let Some(par) = dst.parent() {
+                let _ = std::fs::create_dir_all(par);
+            }
+            if m.file_type().is_symlink() {
+                if let Ok(link) = std::fs::read_link(&p) {
+                    let _ = std::os::unix::fs::symlink(link, &dst);
+                }
+            } else {
+                let _ = std::fs::copy(&p, &dst);
+            }
+        }
+    }
+    std::fs::write(d.join("paths"), paths).map_err(|e| e.to_string())?;
+    let ver = if st.version.is_empty() { env!("CARGO_PKG_VERSION").to_string() } else { st.version };
+    let _ = std::fs::write(d.join("version"), format!("{ver}\n"));
+    let _ = std::fs::write(d.join("commit"), format!("{}\n", st.commit));
+    Ok(name)
+}
+
+/// удалить лишние снимки, оставив keep последних (`yami update snapshot prune`)
+pub fn snapshot_prune(keep: usize) -> usize {
+    let list = snapshots();
+    let mut removed = 0;
+    for (d, _) in list.into_iter().skip(keep) {
+        if std::fs::remove_dir_all(&d).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+pub fn rollback_to(target: Option<&str>) -> Result<String, String> {
     require_enabled()?;
     let Some(_l) = lock() else { return Err(crate::tf!("обновление уже идёт", "an update is already running", "uma atualização já está em andamento")) };
     reset_log_locked();
-    if let Some((d, ver)) = snapshots().into_iter().next() {
+    if target.is_some() && pick_snapshot(target).is_none() {
+        return Err(crate::tf!("снимок не найден: {} (список: yami update snapshots)", "snapshot not found: {} (list: yami update snapshots)", "ponto não encontrado: {} (lista: yami update snapshots)", target.unwrap_or("")));
+    }
+    if let Some((d, ver)) = pick_snapshot(target) {
         // бинари станут старыми: сбрасываем built только когда точка отката реально найдена
         let _ = std::fs::remove_dir_all(crate::config::state_dir().join("built"));
         let from = installed().version;

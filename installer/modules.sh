@@ -89,7 +89,7 @@ m_fetch() {
   [[ -n $tag ]] || { echo "modules.lock: no version for $repo" >&2; return 1; }
   dir="${XDG_DATA_HOME:-$HOME/.local/share}/yami/modules/$repo"
   if [[ -d $dir/.git ]]; then
-    GIT_TERMINAL_PROMPT=0 git -C "$dir" fetch --quiet --tags origin >&2 || {
+    GIT_TERMINAL_PROMPT=0 git -C "$dir" -c core.hooksPath=/dev/null -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 fetch --quiet --tags origin >&2 || {
       echo "$repo: repository not found or unreachable ($YAMI_MODULES_URL/$repo.git)" >&2
       return 1
     }
@@ -98,7 +98,7 @@ m_fetch() {
     # the clone goes next to it and takes its place only when it is complete
     mkdir -p "${dir%/*}"
     rm -rf -- "$dir.new"
-    GIT_TERMINAL_PROMPT=0 git clone --quiet --no-checkout --filter=blob:none "$YAMI_MODULES_URL/$repo.git" "$dir.new" >&2 || {
+    GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 clone --quiet --no-checkout --filter=blob:none "$YAMI_MODULES_URL/$repo.git" "$dir.new" >&2 || {
       rm -rf -- "$dir.new"
       echo "$repo: repository not found or unreachable ($YAMI_MODULES_URL/$repo.git)" >&2
       return 1
@@ -113,9 +113,11 @@ m_fetch() {
     echo "$repo $tag: no such version in its repository" >&2
     return 1
   fi
-  # подпись проверяется ключами из этой копии шелла: подмена модуля не пройдёт вместе с ним. Засчитывается
+  # подпись проверяется доверенными ключами установленной версии (или этой копии шелла). Засчитывается
   # только подпись ключом из списка («for ИМЯ»): как в обновлениях шелла (update.rs, verify)
-  if ! out="$(LC_ALL=C git -C "$dir" -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$ROOT/keys/allowed_signers" -c gpg.minTrustLevel=fully verify-tag "$obj" 2>&1)" ||
+  local keys
+  keys="$(trusted_signers_file)"
+  if ! out="$(LC_ALL=C git -C "$dir" -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$keys" -c gpg.minTrustLevel=fully verify-tag "$obj" 2>&1)" ||
     [[ $out != *'Good "git" signature for '* || $out == *'No principal matched'* ]]; then
     echo "$repo $tag: the signature does not check out" >&2
     return 1

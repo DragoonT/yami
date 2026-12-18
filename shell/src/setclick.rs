@@ -201,6 +201,7 @@ impl App {
                     "niri_screens" => s.niri_screens = !s.niri_screens,
                     "session_restore" => s.session_restore = !s.session_restore,
                     "update_check" => s.update_check = !s.update_check,
+                    "update_auto_rollback" => s.update_auto_rollback = !s.update_auto_rollback,
                     k if crate::login::toggle(s, k) => {}
                     k if crate::agents::toggle(s, k) => {
                         // тексты из сети включили: «не нашлось» для текущего трека — искать заново

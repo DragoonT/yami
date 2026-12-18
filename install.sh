@@ -14,6 +14,8 @@
 #   ./install.sh --dry-run        show the plan, change nothing
 #   ./install.sh --uninstall      remove yami, restore what it replaced
 #   ./install.sh --update         rebuild from this tree, keep every setting, no sudo (`yami update`)
+#   ./install.sh --update --only LIST     update only the named parts (shell, files, view, play, shot, connect, login, fork)
+#   ./install.sh --prebuilt-only          require signed ready binaries, fail instead of compiling from source
 #   ./install.sh --apply "files view …"   install exactly these modules (what the first-run setup runs)
 #
 # Choices: --lang en|ru|pt-BR|es|de|fr|uk|pl  --palette blood|ash|sakura|amber|venom|ice|dusk  --theme dark|light
@@ -108,7 +110,7 @@ MONOCRAFT_SHA256="67f88ff9e7c6560f6cf60fb062fd353a72f62dc2654462950c65b63ed53d97
 
 # ── flags ───────────────────────────────────────────────────────────────────
 need_arg() { (($2 >= 2)) || { echo "$1: missing value (see --help)" >&2; exit 2; }; }
-FROM_SOURCE=0 PREBUILT_FROM="" YES=0 SUDO=1 SHELL_ONLY=0 FULL=0 APPLY=0 REPAIR=0 APPLY_LIST="" RESTYLE="" COMP_FLAGS=() PALETTE="" LOOK_OPT="" THEME_OPT="" LANG_OPT="" FONT_OPT="" FETCH_OPT="" ANIM=1 DRY=0 UNINSTALL=0 UPDATE=0 COUNT=1 KEEP_BUILD=0 MONO="" PRINT_PKGS=0 FORCE=0
+FROM_SOURCE=0 PREBUILT_ONLY=0 PREBUILT_FROM="" ONLY_LIST="" YES=0 SUDO=1 SHELL_ONLY=0 FULL=0 APPLY=0 REPAIR=0 APPLY_LIST="" RESTYLE="" COMP_FLAGS=() PALETTE="" LOOK_OPT="" THEME_OPT="" LANG_OPT="" FONT_OPT="" FETCH_OPT="" ANIM=1 DRY=0 UNINSTALL=0 UPDATE=0 COUNT=1 KEEP_BUILD=0 MONO="" PRINT_PKGS=0 FORCE=0
 while (($#)); do
   case "$1" in
     -y | --yes) YES=1 ;;
@@ -128,7 +130,9 @@ while (($#)); do
     --dry-run) DRY=1 ;;
     --print-packages) PRINT_PKGS=1 ;;
     --from-source | --main) FROM_SOURCE=1 ;;
+    --prebuilt-only) PREBUILT_ONLY=1 ;;
     --prebuilt) need_arg "$1" $#; PREBUILT_FROM="$2"; shift ;;
+    --only) need_arg "$1" $#; ONLY_LIST="$2"; shift ;;
     --no-count) COUNT=0 ;;
     --keep-build) KEEP_BUILD=1 ;;
     --no-monocraft) MONO=0 ;;

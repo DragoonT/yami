@@ -396,8 +396,11 @@ installer writes them to `~/.local/state/yami/packages-needed`; `yami update nee
 | Key | Default | Meaning |
 |---|---|---|
 | `updateCheck`, `updateEvery` | `true`, `6` | check by itself at login and every N hours (only a check and a card: installing is your click) |
-| `updateChannel` | `"release"` | `release` (tags) or `main` (every commit) |
+| `updateChannel` | `"release"` | `release` (stable SemVer tags only), `beta` (includes `-rc`/`-beta` prereleases) or `main` (every commit) |
+| `updateMode` | `"auto"` | `auto` (signed ready binaries when available, else build from source), `prebuilt` (ready binaries only) or `source` (always compile from source) |
 | `updateVerify` | `"auto"` | `auto`: once the installed version has keys in `keys/allowed_signers`, only tags signed by them install; `require`: never unsigned; `off`: no check |
+| `updateAutoRollback` | `true` | automatically roll back to the fresh snapshot if the new `yami-shell` fails its startup health check |
+| `updateSkip` | `""` | version string whose update notification is silenced (`yami update skip [VER\|clear]`) |
 | `updateRepo` | `""` | another repository URL; empty: where the install came from |
 
 ### Keys

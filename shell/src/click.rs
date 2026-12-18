@@ -267,7 +267,7 @@ impl App {
             }
             Act::NotifAct(id, key) if key == "inline-reply" => self.reply_open(id),
             Act::NotifAct(id, key) => {
-                if !self.update_note_action(id) {
+                if !self.update_note_action(id, &key) {
                     crate::dbus::notif_action(id, &key);
                 }
                 self.st.notifs.remove(id, false);

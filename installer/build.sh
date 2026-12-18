@@ -11,7 +11,7 @@ plan_build() {
     add "$(t "ставлю собранное" "installing what was built" "instalando o que foi compilado")" do_install_bins
     return 0
   fi
-  ((APPLY)) || add "$(t "шелл: сборка из исходников" "shell: build from source" "shell: compilar do código-fonte")" do_build_shell
+  ((!APPLY)) && on core && add "$(t "шелл: сборка из исходников" "shell: build from source" "shell: compilar do código-fonte")" do_build_shell
   # каждый модуль — своя строка: видно, что сейчас собирается
   local id
   for id in files view play shot connect; do

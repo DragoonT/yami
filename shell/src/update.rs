@@ -97,6 +97,12 @@ pub struct Info {
     pub at: u64,
     /// последние выпуски (новые первыми) — на что можно перейти из вкладки и `yami update to`
     pub releases: Vec<Rel>,
+    /// канал, по которому проверяли: release | beta | main
+    pub channel: String,
+    /// на этой машине и канале доступны готовые подписанные бинари
+    pub prebuilt: bool,
+    /// какие модули изменились в modules.lock по сравнению с установленным коммитом
+    pub modules_changed: Vec<String>,
 }
 
 impl Info {
@@ -168,6 +174,8 @@ impl Upd {
             i.latest = "2.1.0".into();
             i.reference = "v2.1.0".into();
             i.available = true;
+            i.prebuilt = true;
+            i.modules_changed = vec!["files".into(), "view".into()];
             i.notes = vec!["yami: one command for the whole desktop".into(), "settings: updates and services tabs".into(), "shell: notification images are size-checked".into()];
         }
         if what == "updates-busy" {
@@ -330,9 +338,260 @@ pub(crate) fn has_commit(dir: &Path, c: &str) -> bool {
     !c.is_empty() && git(dir, &["cat-file", "-e", &format!("{c}^{{commit}}")]).is_ok()
 }
 
-/// «2.10.0» > «2.9.1»: по числам
+/// «2.10.0» > «2.9.1»: числовая часть до «-»
 pub(crate) fn ver(s: &str) -> Vec<u64> {
-    s.trim_start_matches('v').split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).map(|x| x.parse().unwrap_or(0)).collect()
+    let core = s.trim_start_matches('v').split('-').next().unwrap_or("");
+    core.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).map(|x| x.parse().unwrap_or(0)).collect()
+}
+
+/// пререлиз ли тег/версия (например v3.2.0-rc.1, 3.2.0-beta.2)
+pub fn is_prerelease(s: &str) -> bool {
+    let t = s.trim_start_matches('v');
+    t.split_once('-').is_some_and(|(core, pre)| !core.is_empty() && !pre.is_empty())
+}
+
+/// честное сравнение SemVer: стабильный релиз (3.2.0) новее своего пререлиза (3.2.0-rc.2 > 3.2.0-rc.1)
+pub fn semver_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let va = ver(a);
+    let vb = ver(b);
+    let n = va.len().max(vb.len());
+    for idx in 0..n {
+        let ca = va.get(idx).copied().unwrap_or(0);
+        let cb = vb.get(idx).copied().unwrap_or(0);
+        if ca != cb {
+            return ca.cmp(&cb);
+        }
+    }
+    let pa = a.trim_start_matches('v').split_once('-').map(|(_, p)| p);
+    let pb = b.trim_start_matches('v').split_once('-').map(|(_, p)| p);
+    match (pa, pb) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(sa), Some(sb)) => {
+            let ta: Vec<&str> = sa.split(['.', '-']).filter(|x| !x.is_empty()).collect();
+            let tb: Vec<&str> = sb.split(['.', '-']).filter(|x| !x.is_empty()).collect();
+            for idx in 0..ta.len().max(tb.len()) {
+                match (ta.get(idx), tb.get(idx)) {
+                    (None, None) => break,
+                    (None, Some(_)) => return Ordering::Less,
+                    (Some(_), None) => return Ordering::Greater,
+                    (Some(x), Some(y)) if x == y => continue,
+                    (Some(x), Some(y)) => match (x.parse::<u64>(), y.parse::<u64>()) {
+                        (Ok(nx), Ok(ny)) => return nx.cmp(&ny),
+                        _ => return x.cmp(y),
+                    },
+                }
+            }
+            Ordering::Equal
+        }
+    }
+}
+
+/// выбрать лучший тег из списка по каналу: release игнорирует пререлизы, beta включает их
+pub(crate) fn pick_tag<'a>(tags: &[&'a str], channel: &str) -> Option<&'a str> {
+    let allow_pre = channel == "beta";
+    tags.iter()
+        .copied()
+        .filter(|t| !ver(t).is_empty() && (allow_pre || !is_prerelease(t)))
+        .max_by(|a, b| semver_cmp(a, b))
+}
+
+/// машина поддерживает готовые подписанные бинари (x86_64 или aarch64 и glibc >= 2.34)
+pub fn prebuilt_capable() -> bool {
+    if !matches!(std::env::consts::ARCH, "x86_64" | "aarch64") {
+        return false;
+    }
+    let Ok(out) = Command::new("getconf").arg("GNU_LIBC_VERSION").stdin(Stdio::null()).output() else { return false };
+    let s = String::from_utf8_lossy(&out.stdout);
+    let Some(v) = s.split_whitespace().nth(1) else { return false };
+    semver_cmp(v, "2.34") != std::cmp::Ordering::Less
+}
+
+/// какие модули поменялись в modules.lock между коммитами from и to
+pub(crate) fn diff_modules(dir: &Path, from: &str, to: &str) -> Vec<String> {
+    let parse = |rev: &str| -> std::collections::BTreeMap<String, String> {
+        let mut m = std::collections::BTreeMap::new();
+        if rev.is_empty() {
+            return m;
+        }
+        if let Ok(txt) = git(dir, &["show", &format!("{rev}:modules.lock")]) {
+            for l in txt.lines() {
+                let mut w = l.split_whitespace();
+                if let (Some(repo), Some(tag)) = (w.next(), w.next()) {
+                    if !repo.starts_with('#') {
+                        m.insert(repo.to_string(), tag.to_string());
+                    }
+                }
+            }
+        }
+        m
+    };
+    let old = parse(from);
+    let new = parse(to);
+    let mut changed = vec![];
+    for (repo, tag) in &new {
+        if old.get(repo) != Some(tag) {
+            let short = repo.strip_prefix("yami-").unwrap_or(repo);
+            changed.push(short.to_string());
+        }
+    }
+    changed
+}
+
+/// краткий список коммитов и изменённых модулей между текущей версией и target (`yami update diff`)
+pub fn commit_diff(set: &Settings, want: Option<&str>) -> Result<(String, String, Vec<String>, Vec<String>), String> {
+    require_enabled()?;
+    let st = installed();
+    let dir = ensure_clone(set, &st)?;
+    git(&dir, &["fetch", "-q", "--tags", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main"]).map_err(explain)?;
+    let (label, target) = if let Some(w) = want {
+        let tag = format!("v{}", w.trim().trim_start_matches('v'));
+        let t = git(&dir, &["rev-parse", "-q", "--verify", &format!("refs/tags/{tag}^{{commit}}")]).map_err(|_| crate::tf!("нет такой версии: {}", "no such version: {}", "versão inexistente: {}", w))?;
+        (tag, t)
+    } else {
+        let mut i = Info::default();
+        check_into(set, &mut i)?;
+        if i.target.is_empty() {
+            return Err(crate::tf!("выпусков ещё нет", "no releases yet", "ainda sem versões publicadas"));
+        }
+        (i.reference, i.target)
+    };
+    let known = has_commit(&dir, &st.commit);
+    let range = if known { format!("{}..{target}", st.commit) } else { target.clone() };
+    let commits = git(&dir, &["log", "--no-merges", "--format=%h  %s", "-n", "30", &range]).map(|s| s.lines().map(String::from).collect()).unwrap_or_default();
+    let mods = if known { diff_modules(&dir, &st.commit, &target) } else { vec![] };
+    let from_lbl = if st.version.is_empty() { "?".into() } else { st.version };
+    Ok((from_lbl, label, commits, mods))
+}
+
+/// результат полной проверки целостности установки (`yami update verify`)
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyCheck {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyReport {
+    pub ok: bool,
+    pub checks: Vec<VerifyCheck>,
+}
+
+/// проверить подпись установленной версии, доверенные ключи, бинари и целостность снимков отката
+pub fn verify_install(set: &Settings) -> VerifyReport {
+    let mut checks = vec![];
+    let st = installed();
+    let has_built = has_keys(BUILT_KEYS);
+    checks.push(VerifyCheck {
+        name: crate::tf!("вшитые ключи", "embedded keys", "chaves embutidas"),
+        ok: has_built,
+        detail: if has_built {
+            let n = BUILT_KEYS.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).count();
+            crate::tf!("{} ключ(ей) в бинаре", "{} key(s) in binary", "{} chave(s) no binário", n)
+        } else {
+            crate::tf!("ключей нет (сборка без keys/allowed_signers)", "no keys (built without keys/allowed_signers)", "sem chaves (compilado sem keys/allowed_signers)")
+        },
+    });
+    let dir = clone_dir();
+    if dir.join(".git").exists() {
+        let dirty = !git(&dir, &["status", "--porcelain", "--untracked-files=no"]).unwrap_or_default().is_empty();
+        checks.push(VerifyCheck {
+            name: crate::tf!("клон обновлений", "update clone", "cópia de atualização"),
+            ok: !dirty,
+            detail: if dirty {
+                crate::tf!("есть локальные правки в {}", "local edits in {}", "alterações locais em {}", dir.display())
+            } else {
+                crate::tf!("чист ({})", "clean ({})", "limpo ({})", dir.display())
+            },
+        });
+        if !st.commit.is_empty() && has_commit(&dir, &st.commit) {
+            // проверить подпись тега (если есть v<version> на этом коммите) или самого коммита
+            let tag = format!("v{}", st.version.trim_start_matches('v'));
+            let tag_matches = !st.version.is_empty() && git(&dir, &["rev-parse", "-q", "--verify", &format!("refs/tags/{tag}^{{commit}}")]).ok().as_deref() == Some(st.commit.as_str());
+            let (what, obj) = if tag_matches { ("verify-tag", tag_ref(&tag)) } else { ("verify-commit", st.commit.clone()) };
+            let sig = verify(&dir, &st, true, if set.update_verify == "off" { "auto" } else { &set.update_verify }, what, &obj);
+            checks.push(VerifyCheck {
+                name: crate::tf!("подпись установленного", "installed signature", "assinatura instalada"),
+                ok: sig.starts_with("good:") || sig == "nokeys",
+                detail: sig_text(&sig),
+            });
+        }
+    }
+    let bins = bin_dir();
+    let mut missing = vec![];
+    let mut ok_bins = 0usize;
+    for b in ["yami-shell", "yami-agents"] {
+        let p = bins.join(b);
+        if p.is_file() {
+            ok_bins += 1;
+        } else {
+            missing.push(b);
+        }
+    }
+    for (comp, bin) in [("files", "yami-files"), ("view", "yami-view"), ("play", "yami-play"), ("shot", "yami-shot"), ("connect", "yami-connect")] {
+        if st.components.split_whitespace().any(|c| c == comp) {
+            if bins.join(bin).is_file() {
+                ok_bins += 1;
+            } else {
+                missing.push(bin);
+            }
+        }
+    }
+    checks.push(VerifyCheck {
+        name: crate::tf!("бинари", "binaries", "binários"),
+        ok: missing.is_empty(),
+        detail: if missing.is_empty() {
+            crate::tf!("все {} на месте", "all {} present", "todos os {} presentes", ok_bins)
+        } else {
+            crate::tf!("не хватает: {}", "missing: {}", "faltando: {}", missing.join(", "))
+        },
+    });
+    let snaps = snapshots();
+    let mut bad_snaps = vec![];
+    for (d, v) in &snaps {
+        let sh = d.join(format!("files{}", bins.join("yami-shell").display()));
+        if !sh.exists() {
+            bad_snaps.push(v.clone());
+        }
+    }
+    checks.push(VerifyCheck {
+        name: crate::tf!("точки отката", "rollback points", "pontos de restauração"),
+        ok: bad_snaps.is_empty(),
+        detail: if snaps.is_empty() {
+            crate::tf!("пока нет (появятся при обновлении)", "none yet (created on update)", "ainda nenhum (criado ao atualizar)")
+        } else if bad_snaps.is_empty() {
+            crate::tf!("{} целых снимков", "{} intact snapshot(s)", "{} ponto(s) íntegro(s)", snaps.len())
+        } else {
+            crate::tf!("битые снимки: {}", "incomplete snapshots: {}", "pontos incompletos: {}", bad_snaps.join(", "))
+        },
+    });
+    let ok = checks.iter().all(|c| c.ok);
+    VerifyReport { ok, checks }
+}
+
+/// записать доверенные ключи установленной версии в файл с правами 0600 (для git и install.sh)
+pub(crate) fn write_trusted_keys(keys: &str) -> Option<PathBuf> {
+    if !has_keys(keys) {
+        return None;
+    }
+    let kf = crate::config::state_dir().join("update-keys");
+    crate::config::write_atomic(&kf, &(keys.to_string() + "\n")).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&kf, std::fs::Permissions::from_mode(0o600));
+    }
+    Some(kf)
+}
+
+/// файл доверенных ключей текущего установленного бинаря (для передачи в YAMI_TRUSTED_SIGNERS)
+pub(crate) fn trusted_keys_file() -> Option<PathBuf> {
+    write_trusted_keys(BUILT_KEYS)
 }
 
 /// проверить, что нового (сеть, git): из нити или из терминала
@@ -355,11 +614,14 @@ pub(crate) fn check_into(set: &Settings, i: &mut Info) -> Result<(), String> {
     // теги без --force: тег, переписанный на сервере, не заменит уже виденный
     git(&dir, &["fetch", "-q", "--tags", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main"]).map_err(explain)?;
     let main = set.update_channel == "main";
+    i.channel = set.update_channel.clone();
+    let raw_tags = git(&dir, &["tag", "-l", "v[0-9]*"])?;
+    let all_tags: Vec<&str> = raw_tags.lines().filter(|l| !l.trim().is_empty()).collect();
     let reference = if main {
         "origin/main".to_string()
     } else {
         // выпусков ещё нет — не ошибка: ставить нечего (reference пустой)
-        match git(&dir, &["tag", "-l", "v[0-9]*", "--sort=-v:refname"])?.lines().next() {
+        match pick_tag(&all_tags, &set.update_channel) {
             Some(t) => t.to_string(),
             None => return Ok(()),
         }
@@ -377,21 +639,26 @@ pub(crate) fn check_into(set: &Settings, i: &mut Info) -> Result<(), String> {
     } else if main {
         true
     } else {
-        st.version.is_empty() || ver(&i.latest) > ver(&st.version)
+        st.version.is_empty() || semver_cmp(&i.latest, &st.version) == std::cmp::Ordering::Greater
     };
+    i.prebuilt = !main && prebuilt_capable();
+    i.modules_changed = if known && i.available { diff_modules(&dir, &st.commit, &i.target) } else { vec![] };
     i.notes = notes(&dir, &st, i, known, main);
     // по-русски — только CHANGELOG.ru.md: нет там выпуска — пусто, Info::notes() покажет английское
     let ru = if main { Err(String::new()) } else { git(&dir, &["show", &format!("{}:CHANGELOG.ru.md", i.target)]) };
     i.notes_ru = ru.map(|log| section(&log, &i.latest)).unwrap_or_default();
     i.sig = signature(&dir, &st, i, known, main, &set.update_verify);
-    i.releases = releases(&dir, &st, known, &set.update_verify);
+    i.releases = releases(&dir, &st, known, &set.update_verify, &set.update_channel);
     Ok(())
 }
 
 /// последние восемь выпусков с подписями (их проверяют ключи установленной версии)
-pub(crate) fn releases(dir: &Path, st: &Stamp, known: bool, policy: &str) -> Vec<Rel> {
-    let Ok(tags) = git(dir, &["tag", "-l", "v[0-9]*", "--sort=-v:refname"]) else { return vec![] };
-    tags.lines()
+pub(crate) fn releases(dir: &Path, st: &Stamp, known: bool, policy: &str, channel: &str) -> Vec<Rel> {
+    let Ok(tags) = git(dir, &["tag", "-l", "v[0-9]*"]) else { return vec![] };
+    let allow_pre = channel == "beta";
+    let mut list: Vec<&str> = tags.lines().filter(|t| !ver(t).is_empty() && (allow_pre || !is_prerelease(t))).collect();
+    list.sort_by(|a, b| semver_cmp(b, a));
+    list.into_iter()
         .take(8)
         .map(|t| Rel {
             tag: t.to_string(),
@@ -472,10 +739,9 @@ pub(crate) fn verify(dir: &Path, st: &Stamp, known: bool, policy: &str, what: &s
     if !has_keys(&keys) {
         return "nokeys".into();
     }
-    let kf = crate::config::state_dir().join("update-keys");
-    if crate::config::write_atomic(&kf, &(keys + "\n")).is_err() {
+    let Some(kf) = write_trusted_keys(&keys) else {
         return "bad".into();
-    }
+    };
     let kfs = kf.to_string_lossy().to_string();
     let o = Command::new("git")
         .arg("-C")
@@ -557,16 +823,22 @@ impl App {
         let was = self.st.upd.info.as_ref().filter(|x| x.available).map(|x| x.target.clone()).unwrap_or_default();
         self.st.upd.checking = false;
         self.st.upd.stamp = installed();
-        // новое — карточкой, один раз на версию
-        if i.available && i.target != was && i.err.is_empty() {
+        // новое — карточкой, один раз на версию (если версия не в updateSkip)
+        let skipped = !self.st.set.update_skip.is_empty() && self.st.set.update_skip == i.latest;
+        if i.available && i.target != was && i.err.is_empty() && !skipped {
             let body = i.notes().first().cloned().unwrap_or_default();
+            let mut actions = vec![("default".into(), crate::i18n::tr("подробнее").to_string())];
+            if i.sig_ok(&self.st.set.update_verify) {
+                actions.push(("apply".into(), crate::i18n::tr("обновить").to_string()));
+            }
+            actions.push(("skip".into(), crate::i18n::tr("пропустить").to_string()));
             let n = crate::dbus::Incoming {
                 id: NOTE_ID,
                 app: "yami-update".into(),
                 icon: String::new(),
                 summary: crate::tf!("доступно обновление yami {}", "yami {} is available", "yami {} está disponível", i.latest),
                 body,
-                actions: vec![("default".into(), crate::i18n::tr("подробнее").to_string())],
+                actions,
                 urgency: 1,
                 image: None,
                 timeout: -1,
@@ -577,12 +849,24 @@ impl App {
         self.dirty(&SKind::Modal);
     }
 
-    /// действие карточки «доступно обновление»: открыть вкладку
-    pub fn update_note_action(&mut self, id: u32) -> bool {
+    /// действие карточки «доступно обновление»: подробнее / обновить / пропустить
+    pub fn update_note_action(&mut self, id: u32, key: &str) -> bool {
         if id != NOTE_ID {
             return false;
         }
-        self.open_settings_tab("updates");
+        match key {
+            "apply" => {
+                self.open_settings_tab("updates");
+                self.update_cycle("update_apply");
+            }
+            "skip" => {
+                if let Some(ver) = self.st.upd.info.as_ref().map(|i| i.latest.clone()).filter(|v| !v.is_empty()) {
+                    self.st.set.update_skip = ver;
+                    self.save_now();
+                }
+            }
+            _ => self.open_settings_tab("updates"),
+        }
         true
     }
 
@@ -635,9 +919,20 @@ impl App {
         let s = &mut self.st.set;
         match k {
             "update_channel" => {
-                s.update_channel = if s.update_channel == "main" { "release".into() } else { "main".into() };
+                s.update_channel = match s.update_channel.as_str() {
+                    "release" => "beta".into(),
+                    "beta" => "main".into(),
+                    _ => "release".into(),
+                };
                 self.st.upd.info = None;
                 self.update_check();
+            }
+            "update_mode" => {
+                s.update_mode = match s.update_mode.as_str() {
+                    "auto" => "prebuilt".into(),
+                    "prebuilt" => "source".into(),
+                    _ => "auto".into(),
+                };
             }
             "update_verify" => {
                 s.update_verify = match s.update_verify.as_str() {
@@ -648,6 +943,23 @@ impl App {
             }
             "update_every" => {
                 s.update_every = crate::settings::step_in(&[6, 12, 24, 72, 168], s.update_every as i32) as u32;
+            }
+            "update_skip_cur" => {
+                let cur = self.st.upd.info.as_ref().map(|i| i.latest.clone()).unwrap_or_default();
+                if !cur.is_empty() {
+                    if self.st.set.update_skip == cur {
+                        self.st.set.update_skip.clear();
+                    } else {
+                        self.st.set.update_skip = cur;
+                    }
+                    self.save_now();
+                }
+            }
+            "update_cancel" => {
+                if cancel().is_ok() {
+                    self.st.upd.busy = None;
+                    self.st.upd.done = Some((false, crate::tf!("обновление отменено", "update cancelled", "atualização cancelada")));
+                }
             }
             "update_now" => self.update_check(),
             "update_rollback" => {
@@ -686,6 +998,8 @@ impl App {
                     spawn_detached(&["apply"]);
                 } else if sel == "prev" {
                     spawn_detached(&["rollback"]);
+                } else if let Some(snap) = sel.strip_prefix("snap:") {
+                    spawn_detached(&["rollback", snap]);
                 } else {
                     spawn_detached(&["to", &sel]);
                 }
@@ -785,5 +1099,43 @@ mod tests {
         let log = "# x\n\n## 2.5.10\n\n- ten\n\n## 2.5.1\n\n### Fixes\n\n- `one`\n- two\n\n## 2.5.0\n\n- old\n";
         assert_eq!(super::section(log, "2.5.1"), vec!["one", "two"]);
         assert!(super::section(log, "2.6.0").is_empty());
+    }
+
+    #[test]
+    fn semver_and_channels() {
+        use std::cmp::Ordering;
+        use super::{is_prerelease, pick_tag, semver_cmp};
+        assert!(!is_prerelease("v3.2.0"));
+        assert!(is_prerelease("v3.2.0-rc.1"));
+        assert!(is_prerelease("3.2.0-beta.2"));
+        assert_eq!(semver_cmp("3.2.0", "3.2.0-rc.2"), Ordering::Greater);
+        assert_eq!(semver_cmp("3.2.0-rc.2", "3.2.0-rc.1"), Ordering::Greater);
+        assert_eq!(semver_cmp("3.2.0-rc.10", "3.2.0-rc.2"), Ordering::Greater);
+        assert_eq!(semver_cmp("3.2.0-rc.1", "3.1.9"), Ordering::Greater);
+        assert_eq!(semver_cmp("2.10.0", "2.9.9"), Ordering::Greater);
+        let tags = ["v3.1.0", "v3.2.0-beta.1", "v3.2.0-rc.1", "v3.2.0-rc.2"];
+        assert_eq!(pick_tag(&tags, "release"), Some("v3.1.0"));
+        assert_eq!(pick_tag(&tags, "beta"), Some("v3.2.0-rc.2"));
+        let tags_final = ["v3.1.0", "v3.2.0-rc.2", "v3.2.0"];
+        assert_eq!(pick_tag(&tags_final, "release"), Some("v3.2.0"));
+        assert_eq!(pick_tag(&tags_final, "beta"), Some("v3.2.0"));
+    }
+
+    #[test]
+    fn modules_lock_diff_detects_changed_modules() {
+        use super::{diff_modules, git};
+        let d = yami_px::paths::private_tmp("yami-moddiff").unwrap();
+        git(&d, &["init", "-q", "-b", "main"]).unwrap();
+        let commit = |m: &str| git(&d, &["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", m]).unwrap();
+        std::fs::write(d.join("modules.lock"), "yami-files v3.1.0\nyami-view v3.1.0\nyami-play v3.1.0\n").unwrap();
+        git(&d, &["add", "."]).unwrap();
+        commit("1");
+        let c1 = git(&d, &["rev-parse", "HEAD"]).unwrap();
+        std::fs::write(d.join("modules.lock"), "yami-files v3.2.0\nyami-view v3.1.0\nyami-play v3.2.0\n").unwrap();
+        git(&d, &["add", "."]).unwrap();
+        commit("2");
+        let c2 = git(&d, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(diff_modules(&d, &c1, &c2), vec!["files".to_string(), "play".to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

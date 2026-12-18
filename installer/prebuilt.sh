@@ -20,18 +20,30 @@ prebuilt_has() { # file
   local from
   from="$(prebuilt_where)"
   if [[ $from == *://* ]]; then
-    curl -fsSIL --proto '=https,file' --proto-redir '=https' --connect-timeout 5 --max-time 10 -o /dev/null "$from/$1" 2>/dev/null
+    curl -fsSIL --proto '=https,file' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 10 -o /dev/null "$from/$1" 2>/dev/null
   else
     [[ -f $from/$1 ]]
   fi
 }
-prebuilt_get() { # file, where to put it
-  local from
+prebuilt_get() { # file, where to put it, [max bytes]
+  local from max="${3:-268435456}"
   from="$(prebuilt_where)"
   if [[ $from == *://* ]]; then
-    curl -fsSL --proto '=https,file' --proto-redir '=https' --connect-timeout 10 --retry 2 -o "$2" "$from/$1"
+    curl -fsSL --proto '=https,file' --proto-redir '=https' --tlsv1.2 --max-filesize "$max" --connect-timeout 10 --max-time 180 --retry 2 -o "$2" "$from/$1"
   else
+    [[ -f $from/$1 ]] || return 1
+    local sz
+    sz="$(stat -c %s "$from/$1" 2>/dev/null || echo 0)"
+    ((sz <= max)) || { echo "$1 exceeds size limit ($sz > $max)"; return 1; }
     cp -- "$from/$1" "$2"
+  fi
+}
+# trusted signers: prefer the installed shell's embedded keys (YAMI_TRUSTED_SIGNERS) over the new tree's copy
+trusted_signers_file() {
+  if [[ -n ${YAMI_TRUSTED_SIGNERS:-} && -f $YAMI_TRUSTED_SIGNERS && ! -L $YAMI_TRUSTED_SIGNERS ]] && grep -qvE '^[[:space:]]*(#|$)' "$YAMI_TRUSTED_SIGNERS" 2>/dev/null; then
+    printf '%s' "$YAMI_TRUSTED_SIGNERS"
+  else
+    printf '%s' "$ROOT/keys/allowed_signers"
   fi
 }
 # decided before anything else: the package list depends on it (no compiler when nothing is compiled)
@@ -39,7 +51,7 @@ prebuilt_init() {
   PREBUILT=0
   ((FROM_SOURCE || UNINSTALL)) && return 0
   local asked=0
-  [[ -n $PREBUILT_FROM ]] && asked=1
+  [[ -n $PREBUILT_FROM || ${PREBUILT_ONLY:-0} -eq 1 || ${YAMI_PREBUILT_ONLY:-0} -eq 1 ]] && asked=1
   # checkouts of the modules next to this tree are built from what is in them
   ((asked)) || [[ -z ${YAMI_MODULES_DIR:-} ]] || return 0
   local arch
@@ -68,7 +80,8 @@ needs_compiler() { ((!PREBUILT)) || on fork || { [[ ${WM:-niri} == niri ]] && ((
 
 # the checksum file signed by a release key, then the archive against it. Fail closed: no keys or no signature, no install
 prebuilt_verify() { # folder
-  local d=$1 keys="$ROOT/keys/allowed_signers" who
+  local d=$1 keys who
+  keys="$(trusted_signers_file)"
   if ! grep -qvE '^[[:space:]]*(#|$)' "$keys" 2>/dev/null; then
     echo "release signing keys are missing ($keys)"
     return 1
@@ -86,18 +99,37 @@ prebuilt_verify() { # folder
   got="$(sha256sum "$d/$PREBUILT_ASSET" 2>/dev/null | cut -d' ' -f1)"
   [[ -n $want && $want == "$got" ]] || { echo "the ready binaries do not match their checksum"; return 1; }
 }
+# reject tar entries that escape the archive root (absolute paths, `..`, or stray prefixes)
+prebuilt_tar_safe() { # archive, expected root folder name
+  local arc=$1 root=$2 p
+  while IFS= read -r p; do
+    [[ -z $p ]] && continue
+    p="${p#./}"
+    if [[ $p == /* || $p == .. || $p == ../* || $p == */.. || $p == */../* || ( $p != "$root" && $p != "$root/"* ) ]]; then
+      echo "unsafe path in archive: $p"
+      return 1
+    fi
+  done < <(tar -tzf "$arc" 2>/dev/null)
+}
 prebuilt_fetch() {
-  local dl="$CACHE/prebuilt-dl" ex="$CACHE/prebuilt"
+  local dl="$CACHE/prebuilt-dl" ex="$CACHE/prebuilt" root="${PREBUILT_ASSET%.tar.gz}" want_ver got_ver
   rm -rf -- "$dl" "$ex"
   mkdir -p "$dl" "$ex"
   echo "$PREBUILT_ASSET"
-  prebuilt_get "$PREBUILT_ASSET" "$dl/$PREBUILT_ASSET" || { echo "could not download $PREBUILT_ASSET"; return 1; }
-  prebuilt_get SHA256SUMS "$dl/SHA256SUMS" || { echo "could not download SHA256SUMS"; return 1; }
-  prebuilt_get SHA256SUMS.sig "$dl/SHA256SUMS.sig" 2>/dev/null || rm -f -- "$dl/SHA256SUMS.sig"
+  prebuilt_get "$PREBUILT_ASSET" "$dl/$PREBUILT_ASSET" 268435456 || { echo "could not download $PREBUILT_ASSET"; return 1; }
+  prebuilt_get SHA256SUMS "$dl/SHA256SUMS" 65536 || { echo "could not download SHA256SUMS"; return 1; }
+  prebuilt_get SHA256SUMS.sig "$dl/SHA256SUMS.sig" 65536 2>/dev/null || rm -f -- "$dl/SHA256SUMS.sig"
   prebuilt_verify "$dl" || return 1
+  prebuilt_tar_safe "$dl/$PREBUILT_ASSET" "$root" || return 1
   tar -xzf "$dl/$PREBUILT_ASSET" --no-same-owner -C "$ex" || return 1
   rm -rf -- "$dl"
-  [[ -x $PREBUILT_DIR/bin/yami-shell ]] || { echo "the archive holds no yami-shell"; return 1; }
+  [[ -f $PREBUILT_DIR/bin/yami-shell && -x $PREBUILT_DIR/bin/yami-shell && ! -L $PREBUILT_DIR/bin/yami-shell ]] || { echo "the archive holds no yami-shell"; return 1; }
+  want_ver="$(cat "$ROOT/VERSION" 2>/dev/null)"
+  got_ver="$(cat "$PREBUILT_DIR/VERSION" 2>/dev/null)"
+  if [[ -n $want_ver && -n $got_ver && $want_ver != "$got_ver" ]]; then
+    echo "archive version mismatch: expected $want_ver, got $got_ver"
+    return 1
+  fi
 }
 # a module's files (.desktop, portals, the login screen's scripts) stay where a git checkout of it would:
 # settings → updates runs the login screen's script later from there
@@ -117,7 +149,7 @@ prebuilt_take() { # binary
 do_prebuilt_bins() {
   local id repo
   # the services come with the shell
-  ((APPLY)) || { prebuilt_take yami-shell && prebuilt_take yami-agents; } || return 1
+  ((!APPLY)) && on core && { prebuilt_take yami-shell && prebuilt_take yami-agents || return 1; }
   for id in files view play shot connect; do
     on "$id" || continue
     repo="$(m_repo "$id")" && prebuilt_take "$repo" || return 1

@@ -81,5 +81,20 @@ components_limit() {
   # yami-niri needs clang and the compositor's libraries: without root they must already be there
   ((SUDO)) || command -v clang >/dev/null || off fork
   [[ ${WM:-niri} != niri ]] && off fork
+  # partial update (--only shell,files,...): narrow only this run's C_ON; C_WANT keeps the user's full choice
+  if ((UPDATE)) && [[ -n ${ONLY_LIST:-} ]]; then
+    local tok norm list=" "
+    for tok in ${ONLY_LIST//,/ }; do
+      case $tok in
+        shell | core | agents) norm=core ;;
+        files | view | play | shot | connect | login | fork) norm=$tok ;;
+        *) echo "--only: unknown component $tok (use: shell, files, view, play, shot, connect, login, fork)" >&2; exit 2 ;;
+      esac
+      list+="$norm "
+    done
+    for i in "${!C_ID[@]}"; do
+      [[ $list == *" ${C_ID[$i]} "* ]] || C_ON[i]=0
+    done
+  fi
   return 0
 }

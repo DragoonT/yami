@@ -80,11 +80,15 @@ Please do not post it in public issues: send a [private report on GitHub](https:
   refused even where an old git would exit 0). Releases are cut
   with `tools/release.sh`, which signs every tag it makes (the shell's, each module's, yami-px's) and
   the checksums, and stops when one of the signatures does not check out against that file.
-- Ready binaries: a release's archive is used only when `SHA256SUMS.sig` checks out against
-  `keys/allowed_signers` of the tag being installed (namespace `yami-release`) and the archive
-  matches its own line in `SHA256SUMS`; a missing or foreign signature stops the install before anything changes.
-- Installing: `install.sh --update` from the new tree as the user, no sudo; the previous binaries
-  are kept for `yami update rollback`. A game in focus postpones the shell restart.
+- Ready binaries: a release's archive is downloaded over TLS 1.2+ with size caps, verified against
+  the installed shell's embedded keys (`YAMI_TRUSTED_SIGNERS`, namespace `yami-release`) and
+  `SHA256SUMS`, scanned for unsafe tar paths (`..`, absolute or stray prefixes), and checked against
+  the expected `VERSION` before extraction; a missing or foreign signature stops the install before anything changes.
+- Installing: `install.sh --update` runs as the user without sudo, checks free disk space and blocks
+  downgrades on `release`/`beta` channels; the previous binaries and configs are snapshotted for
+  `yami update rollback [SNAP]`, and if the new `yami-shell` fails its post-install health check,
+  `updateAutoRollback` automatically restores the fresh snapshot. A game in focus or locked screen
+  postpones the shell restart. `yami update verify` audits embedded keys, signatures, binaries and snapshots.
 - Private or public repository: the same HTTPS URL. While it is private, git uses the user's
   credential helper (`gh auth login`); publishing the repository needs no change on clients.
 

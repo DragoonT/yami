@@ -17,11 +17,12 @@ use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, La
 use smithay_client_toolkit::shell::WaylandSurface;
 
 pub const KINDS: &[(&str, &str)] = &[("clock", "часы"), ("graph", "график"), ("net", "сеть"), ("media", "музыка"), ("cal", "календарь"), ("weather", "погода"), ("bt", "bluetooth"), ("phone", "телефон"), ("script", "скрипт")];
-pub const SOURCES: &[(&str, &str)] = &[("cpu", "процессор"), ("ram", "память"), ("temp", "температура"), ("gpu", "видеокарта")];
+pub const SOURCES: &[(&str, &str)] = &[("cpu", "процессор"), ("ram", "память"), ("swap", "подкачка"), ("temp", "температура"), ("gpu", "видеокарта")];
 pub const STYLES: &[(&str, &str)] = &[("bars", "столбики"), ("line", "линия"), ("blocks", "клетки"), ("wave", "волна"), ("dots", "точки")];
 pub const ANIMS: &[(&str, &str)] = &[("scroll", "бегущий"), ("rise", "рост"), ("flicker", "мерцание"), ("none", "без анимации")];
 pub const SIZES: &[(&str, &str)] = &[("s", "маленький"), ("m", "средний"), ("l", "большой")];
 pub const COLORS: &[(&str, &str)] = &[("accent", "акцент"), ("bright", "яркий"), ("ok", "зелёный"), ("warn", "жёлтый"), ("text", "белый")];
+pub const ALIGNS: &[(&str, &str)] = &[("left", "слева"), ("center", "по центру"), ("right", "справа")];
 
 pub fn name_of(list: &[(&'static str, &'static str)], id: &str) -> &'static str {
     list.iter().find(|x| x.0 == id).map(|x| x.1).unwrap_or("?")
@@ -65,6 +66,7 @@ pub fn set_opt(w: &mut Widget, key: &str, val: &str) {
         "anim" => w.anim = val.into(),
         "size" => w.size = val.into(),
         "color" => w.color = val.into(),
+        "align" => w.align = val.into(),
         "frame" => w.frame = !w.frame,
         "label" => w.label = !w.label,
         "seconds" => w.seconds = !w.seconds,
@@ -102,6 +104,11 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
             }
         }
         "clock" => {
+            items.push(MItem::sub(
+                &crate::tf!("выравнивание: {}", "align: {}", "alinhamento: {}", crate::i18n::tr(name_of(ALIGNS, &w.align))),
+                "left",
+                pick("align", ALIGNS, &w.align),
+            ));
             items.push(MItem::new("секунды", "", MAct::Widget(id, "seconds", String::new())).check(w.seconds));
             items.push(MItem::new("дата", "", MAct::Widget(id, "date", String::new())).check(w.date));
         }
@@ -442,24 +449,49 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             };
             let face = font::px(big);
             let pad = if w.frame { 14 } else { 4 };
-            let mut x = pad;
+            let inner_w = r.w - 2 * pad;
             let y = pad;
-            x += ui.text(face, x, y, &format!("{:02}", tm.hour), t.text);
+            let hour = format!("{:02}", tm.hour);
+            let min = format!("{:02}", tm.min);
+            let time_w = ui.w(face, &hour) + ui.w(face, ":") + ui.w(face, &min);
+            let x0 = match w.align.as_str() {
+                "center" => pad + (inner_w - time_w) / 2,
+                "right" => pad + inner_w - time_w,
+                _ => pad,
+            };
+            let mut x = x0;
+            x += ui.text(face, x, y, &hour, t.text);
             let colon = if w.seconds && tm.sec % 2 == 1 { t.dim } else { c };
             x += ui.text(face, x, y, ":", colon);
-            ui.text(face, x, y, &format!("{:02}", tm.min), t.text);
+            ui.text(face, x, y, &min, t.text);
             let mut yy = y + ui.f.line(face) + 6;
             if w.date {
                 let s = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]));
-                ui.text(PX, pad, yy, &s, t.text_dim);
+                match w.align.as_str() {
+                    "center" => {
+                        ui.text_center(PX, R::new(pad, yy, inner_w, 18), &s, t.text_dim);
+                    }
+                    "right" => {
+                        ui.text_right(PX, R::new(pad, yy, inner_w, 18), &s, t.text_dim);
+                    }
+                    _ => {
+                        ui.text(PX, pad, yy, &s, t.text_dim);
+                    }
+                }
                 yy += 24;
             }
             if w.seconds {
                 // секунды: 12 клеток по 5 секунд
-                let cw = ((r.w - 2 * pad) / 12 - 2).clamp(6, 22);
+                let cw = (inner_w / 12 - 2).clamp(6, 22);
+                let total_w = 12 * cw + 11 * 2;
+                let sx = match w.align.as_str() {
+                    "center" => pad + (inner_w - total_w) / 2,
+                    "right" => pad + inner_w - total_w,
+                    _ => pad,
+                };
                 for i in 0..12 {
                     let on = i < (tm.sec / 5) as i32 + 1;
-                    ui.cv.fill(R::new(pad + i * (cw + 2), yy, cw, 4), if on { c } else { t.border.fade(0.7) });
+                    ui.cv.fill(R::new(sx + i * (cw + 2), yy, cw, 4), if on { c } else { t.border.fade(0.7) });
                 }
             }
         }
@@ -468,7 +500,20 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             let (ser, full) = st.sys.series(&w.source);
             let data: Vec<f32> = ser.tail(160).iter().map(|v| v / full).collect();
             let (label, val) = match w.source.as_str() {
-                "ram" => ("память", crate::tf!("{:.0}%  {:.1}/{:.0} ГБ", "{:.0}%  {:.1}/{:.0} GB", "{:.0}%  {:.1}/{:.0} GB", st.sys.mem * 100.0, st.sys.mem_used, st.sys.mem_total)),
+                "ram" => {
+                    let mut val = crate::tf!("{:.0}%  {:.1}/{:.0} ГБ", "{:.0}%  {:.1}/{:.0} GB", "{:.0}%  {:.1}/{:.0} GB", st.sys.mem * 100.0, st.sys.mem_used, st.sys.mem_total);
+                    // на маленьком виджете длинная строка залезет на подпись — там только основное
+                    if w.size != "s" {
+                        if st.sys.zram_total > 0.0 {
+                            val += &crate::tf!(" · zram {:.0}%", " · zram {:.0}%", " · zram {:.0}%", st.sys.zram_used / st.sys.zram_total * 100.0);
+                        } else if st.sys.swap_total > 0.0 {
+                            val += &crate::tf!(" · swap {:.0}%", " · swap {:.0}%", " · swap {:.0}%", st.sys.swap * 100.0);
+                        }
+                    }
+                    ("память", val)
+                }
+                "swap" if st.sys.zram_total > 0.0 => ("zram", crate::tf!("{:.0}%  {:.1}/{:.0} ГБ", "{:.0}%  {:.1}/{:.0} GB", "{:.0}%  {:.1}/{:.0} GB", st.sys.zram_used / st.sys.zram_total * 100.0, st.sys.zram_used, st.sys.zram_total)),
+                "swap" => ("подкачка", crate::tf!("{:.0}%  {:.1}/{:.0} ГБ", "{:.0}%  {:.1}/{:.0} GB", "{:.0}%  {:.1}/{:.0} GB", st.sys.swap * 100.0, st.sys.swap_used, st.sys.swap_total)),
                 "temp" => ("температура", format!("{:.0}°C", st.sys.temp)),
                 "gpu" if st.sys.gpu_sleep => ("видеокарта", "сон".into()),
                 "gpu" => ("видеокарта", format!("{:.0}°C  {:.0}%", st.sys.gpu_temp, st.sys.gpu_load * 100.0)),
@@ -478,7 +523,7 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             let mut gy = pad;
             if w.label {
                 ui.cv.icon(match w.source.as_str() {
-                    "ram" => "ram",
+                    "ram" | "swap" => "ram",
                     "temp" | "gpu" => "temp",
                     _ => "cpu",
                 }, pad, pad + 1, 2, c);

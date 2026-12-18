@@ -230,6 +230,7 @@ pub enum Act {
     DockPin(String, i32),
     LockField,
     Prof(String),
+    BatLimit(u8),
     Disp(&'static str),
     DispSel(usize),
     DispDrag(usize),

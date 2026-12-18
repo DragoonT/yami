@@ -68,6 +68,8 @@ pub struct Widget {
     pub seconds: bool,
     pub date: bool,
     pub text: String,
+    /// часы: выравнивание текста (left | center | right)
+    pub align: String,
 }
 
 impl Default for Widget {
@@ -88,6 +90,7 @@ impl Default for Widget {
             seconds: true,
             date: true,
             text: String::new(),
+            align: "left".into(),
         }
     }
 }
@@ -101,6 +104,11 @@ impl Widget {
         w
     }
 }
+
+/// методы клика тачпада: ключ — в конфиг niri/hyprland, подпись — для настроек
+pub const TOUCHPAD_CLICK_METHODS: &[(&str, &str)] = &[("clickfinger", "пальцами"), ("button-areas", "кнопкой снизу")];
+/// методы прокрутки тачпада: ключ — в конфиг niri, подпись — для настроек
+pub const TOUCHPAD_SCROLL_METHODS: &[(&str, &str)] = &[("two-finger", "двумя пальцами"), ("edge", "по краю"), ("on-button-down", "кнопкой")];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -161,9 +169,23 @@ pub struct Settings {
     pub stacking: bool,
     /// фокус за мышью в ленте (у niri флаг из include своим конфигом не выключить — потому настройка)
     pub focus_follows_mouse: bool,
+    /// фокус за мышью листает ленту: мышь у края экрана доводит соседнюю колонку в вид (niri: без max-scroll-amount)
+    pub edge_scroll: bool,
     /// тачпад: касание = щелчок, «естественная» прокрутка (флаги niri из include тоже не снять)
     pub touchpad_tap: bool,
     pub touchpad_natural: bool,
+    /// тачпад: отключать при печати, тащить касанием, средняя кнопка тремя пальцами
+    pub touchpad_dwt: bool,
+    pub touchpad_drag: bool,
+    pub touchpad_middle: bool,
+    /// тачпад: clickfinger | button-areas; two-finger | edge | on-button-down; скорость -1..1
+    pub touchpad_click_method: String,
+    pub touchpad_scroll_method: String,
+    pub touchpad_accel: f32,
+    /// мышь: естественная прокрутка, для левши, скорость -1..1
+    pub pointer_natural: bool,
+    pub pointer_left: bool,
+    pub pointer_accel: f32,
     pub titlebars: bool,
     pub icon_theme: String,
     /// значки программ пиксельными: чистая сетка 16–30 клеток (yami-px pixelate)
@@ -272,6 +294,10 @@ pub struct Settings {
     pub lock_sleep: bool,
     /// OSD при смене яркости подсветки (ноутбук; bright.rs)
     pub osd_bright: bool,
+    /// OSD громкости, раскладки и шторки: каждая всплывашка своим флагом (notif.rs show_osd)
+    pub osd_volume: bool,
+    pub osd_layout: bool,
+    pub osd_curtain: bool,
     /// плитки панели управления (control.rs TILES), по порядку
     pub control_tiles: Vec<String>,
     /// кубики рабочих столов в баре, свои у каждого композитора: ключ niri, hyprland, sway, wlr (workspaces.rs)
@@ -454,7 +480,7 @@ fn group(m: &str) -> i32 {
         "workspaces" => 1,
         "mode" => 2,
         "tray" => 3,
-        "net" | "netspeed" | "bt" | "phone" | "kb" | "cpu" | "ram" | "temp" | "bat" | "profile" | "night" | "privacy" => 4,
+        "net" | "netspeed" | "bt" | "phone" | "kb" | "cpu" | "ram" | "swap" | "temp" | "bat" | "profile" | "night" | "privacy" => 4,
         "vol" | "media" => 5,
         "clock" | "notif" | "settings" | "power" => 6,
         _ => 7,
@@ -475,6 +501,7 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("kb", "раскладка"),
     ("cpu", "процессор"),
     ("ram", "память"),
+    ("swap", "подкачка"),
     ("temp", "температура"),
     ("gpu", "видеокарта"),
     ("disk", "диск"),
@@ -574,8 +601,18 @@ impl Default for Settings {
             niri_screens: true,
             stacking: false,
             focus_follows_mouse: true,
+            edge_scroll: false,
             touchpad_tap: true,
             touchpad_natural: true,
+            touchpad_dwt: false,
+            touchpad_drag: true,
+            touchpad_middle: false,
+            touchpad_click_method: "clickfinger".into(),
+            touchpad_scroll_method: "two-finger".into(),
+            touchpad_accel: 0.0,
+            pointer_natural: false,
+            pointer_left: false,
+            pointer_accel: 0.0,
             titlebars: true,
             icon_theme: String::new(),
             icon_pixel: true,
@@ -634,6 +671,9 @@ impl Default for Settings {
             lock_after: 10,
             lock_sleep: true,
             osd_bright: true,
+            osd_volume: true,
+            osd_layout: true,
+            osd_curtain: true,
             control_tiles: ["wifi", "bt", "dnd", "night", "mic", "theme"].map(String::from).to_vec(),
             workspaces: Default::default(),
             phone_buttons: v(&["send", "clip", "ring", "browse"]),
@@ -855,6 +895,19 @@ impl Settings {
         self.float_w = fin(self.float_w, 0.65, 0.2, 0.98);
         self.float_h = fin(self.float_h, 0.75, 0.2, 0.98);
         self.wall_dim = fin(self.wall_dim, 0.0, 0.0, 0.9);
+        self.touchpad_accel = fin(self.touchpad_accel, 0.0, -1.0, 1.0);
+        self.pointer_accel = fin(self.pointer_accel, 0.0, -1.0, 1.0);
+        if self.touchpad_click_method != "button-areas" {
+            self.touchpad_click_method = "clickfinger".into();
+        }
+        if !matches!(self.touchpad_scroll_method.as_str(), "two-finger" | "edge" | "on-button-down") {
+            self.touchpad_scroll_method = "two-finger".into();
+        }
+        for w in &mut self.widgets {
+            if !matches!(w.align.as_str(), "left" | "center" | "right") {
+                w.align = "left".into();
+            }
+        }
         self.font_pt = self.font_pt.clamp(0, 48);
         self.binds.retain(|_, k| k.is_empty() || crate::keys::key_ok(k));
         self.custom_binds.retain(|c| c.key.is_empty() || crate::keys::key_ok(&c.key));

@@ -6,7 +6,7 @@ use crate::config::Widget;
 use crate::settings::cycle;
 use crate::theme::{parse_hex, PRESETS};
 use crate::ui::Act;
-use crate::widgets::{self, ANIMS, COLORS, SIZES, SOURCES, STYLES};
+use crate::widgets::{self, ALIGNS, ANIMS, COLORS, SIZES, SOURCES, STYLES};
 
 impl App {
     /// клики внутри настроек; true — обработано
@@ -117,6 +117,9 @@ impl App {
                     "scanlines" => s.scanlines = !s.scanlines,
                     "lock_sleep" => s.lock_sleep = !s.lock_sleep,
                     "osd_bright" => s.osd_bright = !s.osd_bright,
+                    "osd_volume" => s.osd_volume = !s.osd_volume,
+                    "osd_layout" => s.osd_layout = !s.osd_layout,
+                    "osd_curtain" => s.osd_curtain = !s.osd_curtain,
                     "icon_pixel" => s.icon_pixel = !s.icon_pixel,
                     "icon_tint" => s.icon_tint = !s.icon_tint,
                     "stacking" => {
@@ -163,8 +166,14 @@ impl App {
                     "dnd" => s.dnd = !s.dnd,
                     "float_media" => s.float_media = !s.float_media,
                     "focus_follows_mouse" => s.focus_follows_mouse = !s.focus_follows_mouse,
+                    "edge_scroll" => s.edge_scroll = !s.edge_scroll,
                     "touchpad_tap" => s.touchpad_tap = !s.touchpad_tap,
                     "touchpad_natural" => s.touchpad_natural = !s.touchpad_natural,
+                    "touchpad_dwt" => s.touchpad_dwt = !s.touchpad_dwt,
+                    "touchpad_drag" => s.touchpad_drag = !s.touchpad_drag,
+                    "touchpad_middle" => s.touchpad_middle = !s.touchpad_middle,
+                    "pointer_natural" => s.pointer_natural = !s.pointer_natural,
+                    "pointer_left" => s.pointer_left = !s.pointer_left,
                     "dock" => s.dock = !s.dock,
                     "dock_bounce" => s.dock_bounce = !s.dock_bounce,
                     "dock_running" => s.dock_running = !s.dock_running,
@@ -349,6 +358,14 @@ impl App {
                 }
                 "corners" => {
                     s.corners = cycle(&[("", ""), ("notch", ""), ("round", ""), ("square", "")], &s.corners).into();
+                    self.settings_changed();
+                }
+                "touchpad_click_method" => {
+                    s.touchpad_click_method = cycle(crate::config::TOUCHPAD_CLICK_METHODS, &s.touchpad_click_method).into();
+                    self.settings_changed();
+                }
+                "touchpad_scroll_method" => {
+                    s.touchpad_scroll_method = cycle(crate::config::TOUCHPAD_SCROLL_METHODS, &s.touchpad_scroll_method).into();
                     self.settings_changed();
                 }
                 "shadow" => {
@@ -620,6 +637,7 @@ impl App {
                         "anim" => cycle(ANIMS, &w.anim).to_string(),
                         "size" => cycle(SIZES, &w.size).to_string(),
                         "color" => cycle(COLORS, &w.color).to_string(),
+                        "align" => cycle(ALIGNS, &w.align).to_string(),
                         _ => String::new(),
                     };
                     widgets::set_opt(w, key, &v);

@@ -167,7 +167,9 @@ pub enum Msg {
     CastPicked(String),
     Pam(bool),
     Prof(crate::profile::Prof),
-    Clip(Vec<String>),
+    /// предел заряда батареи после фоновой записи (sys.rs): фактическое значение из sysfs
+    BatLimit(Option<u8>),
+    Clip(u64, Option<Vec<String>>, HashMap<String, String>),
     /// миниатюра картинки из буфера (launcher.rs thumbs_start)
     ClipThumb(String, Option<crate::gfx::Img>),
     /// строка модуля-скрипта бара (plugins.rs)

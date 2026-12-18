@@ -1,6 +1,8 @@
 // Датчики: ЦП, память, температура, сеть, диск, батарея — раз в секунду прямо из /proc и /sys
 // (никаких процессов; только видеокарта NVIDIA — через nvidia-smi, у AMD всё есть в /sys). История по 120 точек — для графиков бара, всплывашек и виджетов.
 
+use crate::app::Msg;
+use calloop::channel::Sender;
 use std::collections::VecDeque;
 use std::fs;
 
@@ -39,6 +41,12 @@ pub struct Sys {
     pub mem_used: f64,
     pub mem_total: f64,
     pub swap: f32,
+    /// подкачка целиком (SwapTotal/SwapFree из meminfo), ГБ
+    pub swap_used: f64,
+    pub swap_total: f64,
+    /// zram-подкачка (/dev/zram* в /proc/swaps), ГБ; ноль — zram нет
+    pub zram_used: f64,
+    pub zram_total: f64,
     pub temp: f32,
     pub gpu_temp: f32,
     pub gpu_load: f32,
@@ -49,6 +57,8 @@ pub struct Sys {
     pub ip: String,
     pub h_cpu: Series,
     pub h_mem: Series,
+    /// доля использованной подкачки (zram, если есть, иначе всей) — источник `swap` графиков
+    pub h_swap: Series,
     pub h_temp: Series,
     pub h_gpu: Series,
     /// загрузка видеокарты (модуль `gpu` в баре со стилем «график»)
@@ -98,6 +108,93 @@ pub struct Bat {
     /// от сети, но не заряжается: полная или держит порог (Full, Not charging)
     pub plugged: bool,
     pub mins: Option<u32>,
+    /// предел заряда в процентах (charge_control_end_threshold), если поддерживается
+    pub charge_limit: Option<u8>,
+    /// здоровье батареи в процентах: полная ёмкость к проектной (energy_full/design)
+    pub health: Option<u8>,
+}
+
+/// путь к порогу заряда батареи (если поддерживается ядром/прошивкой)
+pub fn charge_limit_path() -> Option<std::path::PathBuf> {
+    for e in fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
+        let p = e.path();
+        let rd = |k: &str| fs::read_to_string(p.join(k)).map(|s| s.trim().to_string()).unwrap_or_default();
+        if rd("type") != "Battery" || rd("scope") == "Device" || rd("present") == "0" {
+            continue;
+        }
+        for k in ["charge_control_end_threshold", "charge_stop_threshold"] {
+            let f = p.join(k);
+            if fs::read_to_string(&f).ok().and_then(|s| s.trim().parse::<u8>().ok()).is_some() {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+/// проверка, что путь к порогу заряда действительно обычный файл внутри /sys/devices
+fn safe_charge_limit_path(p: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = p.file_name()?.to_str()?;
+    if !matches!(name, "charge_control_end_threshold" | "charge_stop_threshold") {
+        return None;
+    }
+    let meta = fs::symlink_metadata(p).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let canon = fs::canonicalize(p).ok()?;
+    if !canon.starts_with("/sys/devices/") {
+        return None;
+    }
+    Some(canon)
+}
+
+fn write_charge_limit(v: u8) -> Result<(), String> {
+    let raw = charge_limit_path().ok_or_else(|| "charge limit not supported".to_string())?;
+    let p = safe_charge_limit_path(&raw).ok_or_else(|| "unsafe charge limit path".to_string())?;
+    let v = v.clamp(50, 100);
+    match fs::write(&p, format!("{v}\n")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            // порог в sysfs обычно только для root: просим через polkit. Только из рабочей нити:
+            // ожидание пароля здесь заморозило бы сам шелл, а он же рисует окно polkit
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            let mut cmd = Command::new("pkexec");
+            cmd.arg("tee").arg("--").arg(&p).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+            let mut child = crate::proc::owned(&mut cmd).spawn().map_err(|e| e.to_string())?;
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = writeln!(stdin, "{v}");
+            }
+            let st = child.wait().map_err(|e| e.to_string())?;
+            if st.success() {
+                Ok(())
+            } else {
+                Err(format!("pkexec: {}", st.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into())))
+            }
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// поставить предел заряда в фоновой нити и сообщить фактическое значение в главный цикл
+pub fn set_charge_limit_async(v: u8, tx: Sender<Msg>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    // второй клик, пока открыт запрос polkit, не плодит лишние окна пароля
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Err(e) = write_charge_limit(v) {
+            eprintln!("charge limit: {e}");
+        }
+        let actual = charge_limit_path()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|s| s.trim().parse::<u8>().ok());
+        BUSY.store(false, Ordering::Release);
+        let _ = tx.send(Msg::BatLimit(actual));
+    });
 }
 
 /// заряд батарей системы (не мышек и наушников: у них scope=Device); несколько — по энергии,
@@ -107,13 +204,44 @@ fn read_bat() -> Option<Bat> {
     let (mut c_now, mut c_full, mut c_rate, mut c_cnt) = (0.0f64, 0.0f64, 0.0f64, 0usize);
     let (mut p_sum, mut p_cnt) = (0.0f64, 0usize);
     let (mut charging, mut plugged, mut discharging) = (false, false, false);
+    let mut charge_limit = None;
+    let (mut h_full, mut h_design) = (0.0f64, 0.0f64);
+    let (mut ac_seen, mut ac_online) = (false, false);
     for e in fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
         let p = e.path();
         let rd = |k: &str| fs::read_to_string(p.join(k)).map(|s| s.trim().to_string()).unwrap_or_default();
-        if rd("type") != "Battery" || rd("scope") == "Device" || rd("present") == "0" {
+        if rd("type") != "Battery" {
+            // адаптер (Mains/USB…): есть ли он вообще и подаёт ли питание сейчас
+            if p.join("online").exists() {
+                ac_seen = true;
+                ac_online |= rd("online") == "1";
+            }
             continue;
         }
+        if rd("scope") == "Device" || rd("present") == "0" {
+            continue;
+        }
+        if charge_limit.is_none() {
+            for k in ["charge_control_end_threshold", "charge_stop_threshold"] {
+                if let Some(v) = fs::read_to_string(p.join(k)).ok().and_then(|s| s.trim().parse::<u8>().ok()) {
+                    charge_limit = Some(v);
+                    break;
+                }
+            }
+        }
         let num = |k: &str| rd(k).parse::<f64>().ok().filter(|v| v.is_finite());
+        // здоровье: полная ёмкость к проектной, сначала в µWh, иначе в µAh
+        let health_pair = match (num("energy_full"), num("energy_full_design")) {
+            (Some(f), Some(d)) if f > 0.0 && d > 0.0 => Some((f, d)),
+            _ => match (num("charge_full"), num("charge_full_design")) {
+                (Some(f), Some(d)) if f > 0.0 && d > 0.0 => Some((f, d)),
+                _ => None,
+            },
+        };
+        if let Some((f, d)) = health_pair {
+            h_full += f;
+            h_design += d;
+        }
         let pct_one = if let (Some(n), Some(f)) = (num("energy_now"), num("energy_full")) {
             if f <= 0.0 {
                 continue;
@@ -149,8 +277,10 @@ fn read_bat() -> Option<Bat> {
     if p_cnt == 0 {
         return None;
     }
-    // одна батарея разряжается, другая полная — значит, от батареи
-    let plugged = plugged && !discharging && !charging;
+    // от сети — по факту адаптера, когда он виден в sysfs: статус батареи на части драйверов
+    // (macsmc) говорит Discharging и при подключённой сети, если батарея у предела и не заряжается.
+    // Нет адаптеров в sysfs — прежняя логика по статусу (одна батарея разряжается, другая полная — от батареи)
+    let plugged = if ac_seen { ac_online } else { plugged && !discharging && !charging };
     let (pct, mins) = if e_cnt == p_cnt && e_full > 0.0 {
         let left = if charging { (e_full - e_now).max(0.0) } else { e_now };
         let m = (e_rate > 0.0 && (charging || discharging)).then(|| (left / e_rate * 60.0).round() as u32).filter(|m| *m > 0 && *m < 100 * 60);
@@ -162,7 +292,8 @@ fn read_bat() -> Option<Bat> {
     } else {
         ((p_sum / p_cnt as f64).round().clamp(0.0, 100.0) as u8, None)
     };
-    Some(Bat { pct, charging, plugged, mins })
+    let health = (h_design > 0.0).then(|| (h_full / h_design * 100.0).round().clamp(0.0, 100.0) as u8);
+    Some(Bat { pct, charging, plugged, mins, charge_limit, health })
 }
 
 fn find_temp() -> Option<String> {
@@ -290,9 +421,30 @@ impl Sys {
             }
             let st = get("SwapTotal:");
             if st > 0.0 {
-                self.swap = (1.0 - get("SwapFree:") / st) as f32;
+                let free = get("SwapFree:");
+                self.swap = (1.0 - free / st) as f32;
+                self.swap_total = st / 1048576.0;
+                self.swap_used = (st - free) / 1048576.0;
+            } else {
+                self.swap = 0.0;
+                self.swap_total = 0.0;
+                self.swap_used = 0.0;
             }
         }
+        // zram отдельно от файла/раздела подкачки: /proc/swaps (Size/Used в КиБ)
+        let (mut z_used, mut z_total) = (0.0f64, 0.0f64);
+        if let Ok(sw) = fs::read_to_string("/proc/swaps") {
+            for line in sw.lines().skip(1) {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                if f.len() < 4 || !f[0].contains("zram") {
+                    continue;
+                }
+                z_total += f[2].parse::<f64>().unwrap_or(0.0);
+                z_used += f[3].parse::<f64>().unwrap_or(0.0);
+            }
+        }
+        self.zram_total = z_total / 1048576.0;
+        self.zram_used = z_used / 1048576.0;
         if let Some(p) = &self.temp_path {
             if let Ok(v) = fs::read_to_string(p) {
                 self.temp = v.trim().parse::<f32>().unwrap_or(0.0) / 1000.0;
@@ -385,6 +537,7 @@ impl Sys {
         }
         self.h_cpu.push(self.cpu);
         self.h_mem.push(self.mem);
+        self.h_swap.push(if self.zram_total > 0.0 { (self.zram_used / self.zram_total) as f32 } else { self.swap });
         self.h_temp.push(self.temp);
         self.h_gpu.push(self.gpu_temp);
         if self.want_gpu {
@@ -398,6 +551,7 @@ impl Sys {
         // источник и «полная шкала» для графика
         match src {
             "ram" => (&self.h_mem, 1.0),
+            "swap" => (&self.h_swap, 1.0),
             "temp" => (&self.h_temp, 100.0),
             "gpu" => (&self.h_gpu, 100.0),
             "gpu_load" => (&self.h_gpu_load, 1.0),

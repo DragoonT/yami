@@ -242,8 +242,8 @@ text-color={{text}}
 
 | Ключ | По умолчанию | Значение |
 |---|---|---|
-| `barLeft`, `barCenter`, `barRight` | см. `config list` | id модулей по порядку: `launcher` `workspaces` `mode` `tasks` `media` `tray` `net` `netspeed` `bt` `kb` `cpu` `ram` `temp` `gpu` `disk` `weather` `bat` `vol` `bright` `profile` `night` `privacy` `clock` `notif` `control` `settings` `power` `sep` (`bat`: батарея ноутбука, скрыт без неё; `bright`: яркость экрана ноутбука, иначе монитора под баром по DDC/CI (ddcutil), колесо её меняет, щелчок открывает ползунок на каждый экран; скрыт, когда приглушать нечего; `control`: кнопка центра управления; `gpu`: загрузка видеокарты из amdgpu или `nvidia-smi` раз в 3 с, скрыт без обоих, «сон», пока дискретка ноутбука спит; `disk`: заполненность `/`; `privacy`: горит, пока программа пишет микрофон, держит камеру или показывает экран, иначе скрыт; щелчок говорит, кто именно, и может заглушить микрофон или остановить показ) |
-| `cpuStyle` | `"gauge"` | `gauge` `graph` `number` — для `cpu` `ram` `gpu` `disk` (у `disk` нет истории: `graph` рисует шкалу) |
+| `barLeft`, `barCenter`, `barRight` | см. `config list` | id модулей по порядку: `launcher` `workspaces` `mode` `tasks` `media` `tray` `net` `netspeed` `bt` `kb` `cpu` `ram` `swap` `temp` `gpu` `disk` `weather` `bat` `vol` `bright` `profile` `night` `privacy` `clock` `notif` `control` `settings` `power` `sep` (`bat`: батарея ноутбука, скрыт без неё; `bright`: яркость экрана ноутбука, иначе монитора под баром по DDC/CI (ddcutil), колесо её меняет, щелчок открывает ползунок на каждый экран; скрыт, когда приглушать нечего; `control`: кнопка центра управления; `gpu`: загрузка видеокарты из amdgpu или `nvidia-smi` раз в 3 с, скрыт без обоих, «сон», пока дискретка ноутбука спит; `disk`: заполненность `/`; `swap`: занятость zram или подкачки, скрыт без подкачки; `privacy`: горит, пока программа пишет микрофон, держит камеру или показывает экран, иначе скрыт; щелчок говорит, кто именно, и может заглушить микрофон или остановить показ) |
+| `cpuStyle` | `"gauge"` | `gauge` `graph` `number` — для `cpu` `ram` `swap` `gpu` `disk` (у `disk` нет истории: `graph` рисует шкалу) |
 | `tempStyle` | `"full"` | модуль `temp`: `full` — как `cpu` и `ram` (подпись и `cpuStyle`), `compact` — столбик-градусник и число |
 | `trayMode` | `"icons"` | `icons` — все значки трея в баре; `arrow` — одна стрелка, по ней они открываются списком (щелчки — как в баре; точка, когда программа зовёт). Апплет сети (`nm-applet` и подобные) не показывается, пока в баре есть `net` |
 | `trayPixel` | `false` | значки трея (в баре и в списке за стрелкой) перерисованы клетками, как док и лаунчер с `iconPixel`: в своих цветах или в тонах палитры с `iconTint` (#19) |
@@ -273,9 +273,14 @@ text-color={{text}}
 | Ключ | По умолчанию | Значение |
 |---|---|---|
 | `stacking` | `false` | режим «стол»: все окна плавают, шелл рисует заголовки |
-| `focusFollowsMouse` | `true` | окно под курсором получает клавиатуру (настройки → окна): `focus-follows-mouse` niri в ленте (на «столе» — никогда), `follow_mouse` Hyprland. Флаг из части yami своим config.kdl не выключить, потому это настройка |
-| `touchpadTap` | `true` | лёгкое касание тачпада — щелчок (настройки → окна): `tap` niri, `tap-to-click` Hyprland |
+| `focusFollowsMouse` | `true` | окно под курсором получает клавиатуру (настройки → мышь и тачпад): `focus-follows-mouse` niri в ленте (на «столе» — никогда), `follow_mouse` Hyprland. Флаг из части yami своим config.kdl не выключить, потому это настройка |
+| `edgeScroll` | `false` | при фокусе за мышью курсор у края экрана листает ленту до соседней колонки (niri `focus-follows-mouse` без `max-scroll-amount`; выкл. пишет `max-scroll-amount="0%"`) |
+| `touchpadTap` | `true` | лёгкое касание тачпада — щелчок (настройки → мышь и тачпад): `tap` niri, `tap-to-click` Hyprland |
 | `touchpadNatural` | `true` | «естественная» прокрутка тачпадом: `natural-scroll` niri, `natural_scroll` Hyprland |
+| `touchpadDwt`, `touchpadDrag`, `touchpadMiddle` | `false`, `true`, `false` | отключать тачпад при печати, тащить касанием, средняя кнопка тремя пальцами (niri и Hyprland) |
+| `touchpadClickMethod`, `touchpadScrollMethod` | `"clickfinger"`, `"two-finger"` | способ клика тачпада (`clickfinger` или `button-areas`, niri и Hyprland) и прокрутки (`two-finger`, `edge`, `on-button-down`, niri) |
+| `touchpadAccel`, `pointerAccel` | `0.0`, `0.0` | скорость ускорения тачпада и мыши (от `-1.0` до `1.0`, niri) |
+| `pointerNatural`, `pointerLeft` | `false`, `false` | естественная прокрутка колесом и кнопки для левши на мыши (niri) |
 | `titlebars` | `true` | заголовки и уголок размера в режиме «стол». На «столе» окно получает фокус по щелчку (и поднимается); фокус за мышью — только в ленте |
 | `floatMedia`, `floatPip` | `true` | просмотрщики фото и видео и «картинка в картинке» открываются плавающими |
 | `floatApps` | `""` | ещё app-id, которые открываются плавающими, через запятую |
@@ -350,6 +355,7 @@ MangoHud получает конфиг в палитре и пиксельном
 | `notifPos` | `"top-right"` | где появляются карточки: `top-right`, `top-left`, `top`, `bottom-right`, `bottom-left`, `bottom` (настройки → уведомления: щелчок по месту на схеме экрана, там покажется карточка-пример); бар и док они не закрывают |
 | `osdPos` | `"bottom"` | OSD громкости и яркости: `bottom`, `top`, `center`, `left`, `right` или угол (`top-left`, `top-right`, `bottom-left`, `bottom-right`); бар он не закрывает |
 | `osdBright` | `true` | показывать OSD, когда меняется яркость: подсветка ноутбука (клавиши, `brightnessctl`, сама прошивка) или монитор по DDC/CI с клавиш. Яркость настольного монитора идёт через `ddcutil` (его пакет ставит правило udev для `/dev/i2c-*`; модуль ядра `i2c-dev` должен быть загружен): мониторы ищутся один раз, когда это кому-то нужно (модуль `bright`, центр управления, клавиша яркости), и снова, когда экран подключили или отключили |
+| `osdVolume`, `osdLayout`, `osdCurtain` | `true`, `true`, `true` | отдельные переключатели для OSD громкости, раскладки и шторки трансляции (настройки → уведомления) |
 | `notifOffset`, `osdOffset` | `10`, `64` | отступ карточек уведомлений и OSD от их края экрана, px (0–400); у края с баром — от бара |
 | `notifImages` | `true` | картинки в карточках (значки и превью; не больше 1024², файлы ≤ 16 МБ) |
 | `notifCast` | `false` | уведомления видны в записях и трансляциях; выключено — зрители их не видят (yami-niri ≥ `.5` просто не рисует их туда, другой niri закрывает чёрным) |
@@ -433,7 +439,7 @@ printf '{"text":"%s","icon":"temp","color":"accent","click":"xdg-open https://wt
 перемещения или изменения настроек.
 
 `widgets` — список `{"id", "kind", "on", "x", "y", "source", "style", "anim", "size",
-"color", "frame", "label", "seconds", "date", "text"}`: `kind` — `clock` `graph` `net` `media`
+"color", "frame", "label", "seconds", "date", "align", "text"}`: `kind` — `clock` `graph` `net` `media`
 `cal` `weather` `bt` `script` `note` (`bt` — подключённые устройства Bluetooth с зарядом, щелчок открывает настройки → bluetooth); графики берут `source` `cpu` `ram` `temp` `gpu` `swap` и
 `style` `bars` `line` `blocks` `wave` `dots`; виджет `script` берёт имя файла скрипта в `source`. `x`/`y` равные -1 — место по умолчанию. Расставлять проще мышью:
 настройки → виджеты, режим правки.

@@ -242,8 +242,8 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 
 | Key | Default | Meaning |
 |---|---|---|
-| `barLeft`, `barCenter`, `barRight` | see `config list` | module ids in order: `launcher` `workspaces` `mode` `tasks` `media` `tray` `net` `netspeed` `bt` `kb` `cpu` `ram` `temp` `gpu` `disk` `weather` `bat` `vol` `bright` `profile` `night` `privacy` `clock` `notif` `control` `settings` `power` `sep` (`bat`: laptop battery, hidden without one; `bright`: the brightness of the laptop screen, else of the monitor under the bar over DDC/CI (ddcutil), the wheel changes it, a click opens a slider per screen; hidden when nothing can be dimmed; `control`: a button for the control center; `gpu`: graphics load from amdgpu or `nvidia-smi` every 3 s, hidden without either, «sleep» while a laptop's discrete card sleeps; `disk`: how full `/` is; `privacy`: lights up while a program records the microphone, holds the camera or shares the screen, and is hidden otherwise; a click says who and can mute the microphone or stop the sharing) |
-| `cpuStyle` | `"gauge"` | `gauge` `graph` `number`, for `cpu` `ram` `gpu` `disk` (`disk` has no history: `graph` draws a gauge) |
+| `barLeft`, `barCenter`, `barRight` | see `config list` | module ids in order: `launcher` `workspaces` `mode` `tasks` `media` `tray` `net` `netspeed` `bt` `kb` `cpu` `ram` `swap` `temp` `gpu` `disk` `weather` `bat` `vol` `bright` `profile` `night` `privacy` `clock` `notif` `control` `settings` `power` `sep` (`bat`: laptop battery, hidden without one; `bright`: the brightness of the laptop screen, else of the monitor under the bar over DDC/CI (ddcutil), the wheel changes it, a click opens a slider per screen; hidden when nothing can be dimmed; `control`: a button for the control center; `gpu`: graphics load from amdgpu or `nvidia-smi` every 3 s, hidden without either, «sleep» while a laptop's discrete card sleeps; `disk`: how full `/` is; `swap`: zram or swap usage, hidden when the system has no swap; `privacy`: lights up while a program records the microphone, holds the camera or shares the screen, and is hidden otherwise; a click says who and can mute the microphone or stop the sharing) |
+| `cpuStyle` | `"gauge"` | `gauge` `graph` `number`, for `cpu` `ram` `swap` `gpu` `disk` (`disk` has no history: `graph` draws a gauge) |
 | `tempStyle` | `"full"` | the `temp` module: `full` like `cpu` and `ram` (label and `cpuStyle`), `compact` a small thermometer column and the number |
 | `trayMode` | `"icons"` | `icons`: every tray icon on the bar; `arrow`: one arrow that opens them as a list (clicks work as on the bar; a dot when an app asks for attention). A network applet (`nm-applet` and the like) is left out while the bar has `net` |
 | `trayPixel` | `false` | tray icons (on the bar and in the arrow's list) redrawn in pixel cells like the dock and the launcher with `iconPixel`: own colours, or palette tones with `iconTint` (#19) |
@@ -273,9 +273,14 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | Key | Default | Meaning |
 |---|---|---|
 | `stacking` | `false` | «desk» mode: every window floats, the shell draws title bars |
-| `focusFollowsMouse` | `true` | the window under the pointer gets the keyboard (settings → windows): niri's `focus-follows-mouse` in tiling (never in desk mode), Hyprland's `follow_mouse`. A flag set in yami's niri part cannot be switched off in your own config.kdl, so it is a setting |
-| `touchpadTap` | `true` | a light touch on the touchpad clicks (settings → windows): niri's `tap`, Hyprland's `tap-to-click` |
+| `focusFollowsMouse` | `true` | the window under the pointer gets the keyboard (settings → mouse and touchpad): niri's `focus-follows-mouse` in tiling (never in desk mode), Hyprland's `follow_mouse`. A flag set in yami's niri part cannot be switched off in your own config.kdl, so it is a setting |
+| `edgeScroll` | `false` | with focus follows mouse, the pointer at the screen edge scrolls the strip to the neighbouring column (niri `focus-follows-mouse` without `max-scroll-amount`; off writes `max-scroll-amount="0%"`) |
+| `touchpadTap` | `true` | a light touch on the touchpad clicks (settings → mouse and touchpad): niri's `tap`, Hyprland's `tap-to-click` |
 | `touchpadNatural` | `true` | natural scrolling on the touchpad: niri's `natural-scroll`, Hyprland's `natural_scroll` |
+| `touchpadDwt`, `touchpadDrag`, `touchpadMiddle` | `false`, `true`, `false` | disable touchpad while typing, tap-and-drag, three-finger middle click (niri and Hyprland) |
+| `touchpadClickMethod`, `touchpadScrollMethod` | `"clickfinger"`, `"two-finger"` | touchpad click (`clickfinger` or `button-areas`, niri and Hyprland) and scroll (`two-finger`, `edge`, `on-button-down`, niri) |
+| `touchpadAccel`, `pointerAccel` | `0.0`, `0.0` | touchpad and mouse acceleration speed (`-1.0` to `1.0`, niri) |
+| `pointerNatural`, `pointerLeft` | `false`, `false` | natural wheel scrolling and left-handed buttons on the mouse (niri) |
 | `titlebars` | `true` | title bars and the resize corner in desk mode. Desk mode focuses a window on click (and raises it); focus follows the mouse only in tiling |
 | `floatMedia`, `floatPip` | `true` | photo/video viewers and picture-in-picture open floating |
 | `floatApps` | `""` | more app-ids to open floating, comma separated |
@@ -350,6 +355,7 @@ the screen-share picker and automount belong to [yami-agents](#yami-agents).
 | `notifPos` | `"top-right"` | where the cards appear: `top-right`, `top-left`, `top`, `bottom-right`, `bottom-left`, `bottom` (settings → notifications: click a spot on the screen map, a sample card shows there); they keep clear of the bar and the dock |
 | `osdPos` | `"bottom"` | the volume and brightness OSD: `bottom`, `top`, `center`, `left`, `right` or a corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`); it keeps clear of the bar |
 | `osdBright` | `true` | show the OSD when the brightness changes: the laptop backlight (keys, `brightnessctl`, the firmware) or a monitor over DDC/CI from the keys. A desktop monitor's brightness goes through `ddcutil` (its package brings the udev rule for `/dev/i2c-*`; the `i2c-dev` kernel module must be loaded): it is looked for once, when something needs it (the `bright` module, the control center, a brightness key), and again when a screen comes or goes |
+| `osdVolume`, `osdLayout`, `osdCurtain` | `true`, `true`, `true` | toggle the volume, keyboard layout and stream curtain OSD popups individually (settings → notifications) |
 | `notifOffset`, `osdOffset` | `10`, `64` | distance of the notification cards and of the OSD from their screen edge, px (0–400); next to the bar it is counted from the bar |
 | `notifImages` | `true` | pictures in cards (icons and previews; at most 1024², files ≤ 16 MB) |
 | `notifCast` | `false` | notifications show in recordings and streams; off: viewers never see them (yami-niri ≥ `.5` simply leaves them out, other niri blacks them out) |
@@ -431,7 +437,7 @@ clock stays readable on bright or busy wallpapers. Measured on the prepared wall
 new wallpaper, a move, or a settings change.
 
 `widgets` is a list of `{"id", "kind", "on", "x", "y", "source", "style", "anim", "size",
-"color", "frame", "label", "seconds", "date", "text"}`: `kind` is `clock` `graph` `net` `media`
+"color", "frame", "label", "seconds", "date", "align", "text"}`: `kind` is `clock` `graph` `net` `media`
 `cal` `weather` `bt` `script` `note` (`bt`: the connected Bluetooth devices with their battery, a click opens settings → bluetooth); graphs take `source` `cpu` `ram` `temp` `gpu` `swap` and
 `style` `bars` `line` `blocks` `wave` `dots`; a `script` widget takes the script's file name as
 `source`. `x`/`y` of -1 means the default place. Easier to arrange with the

@@ -2,9 +2,126 @@
 // + - * / % ^, скобки, унарный минус, десятичная точка или запятая, 0x/0b, константы pi и e,
 // функции sqrt abs round floor ceil ln log sin cos tan. Ни потоков, ни crate'ов.
 
-/// выражение ли это вообще: «=» в начале или цифры с хотя бы одним оператором. Иначе обычный
+/// перевод единиц измерения: «180 cm to ft», «32 c to f», «512 mb in gb», «2.5 kg -> lb»
+pub fn convert(q: &str) -> Option<(String, String)> {
+    let q = q.trim().trim_start_matches('=').trim();
+    let low = q.to_lowercase();
+    let (lhs, rhs) = low.split_once(" to ").or_else(|| low.split_once(" in ")).or_else(|| low.split_once(" -> ")).or_else(|| low.split_once(" в "))?; // i18n-ok
+    let lhs = lhs.trim();
+    let to = rhs.trim();
+    if lhs.is_empty() || to.is_empty() || to.contains(' ') {
+        return None;
+    }
+    // отделить число (или выражение без пробелов) от исходной единицы: «180 cm» или «180cm»
+    let (num_s, from) = if let Some((a, b)) = lhs.rsplit_once(char::is_whitespace) {
+        (a.trim(), b.trim())
+    } else {
+        let split = lhs.find(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | ',' | '-' | '+'))?;
+        (&lhs[..split], lhs[split..].trim())
+    };
+    if num_s.is_empty() || from.is_empty() {
+        return None;
+    }
+    let val: f64 = num_s.replace(',', ".").parse().ok()?;
+    if !val.is_finite() {
+        return None;
+    }
+    let res = convert_units(val, from, to)?;
+    if !res.is_finite() {
+        return None;
+    }
+    let num = format(res);
+    let label = unit_label(to);
+    Some((format!("{num} {label}"), num))
+}
+
+fn unit_label(u: &str) -> &str {
+    match u {
+        "°c" | "celsius" => "°C",
+        "°f" | "fahrenheit" => "°F",
+        "k" | "kelvin" => "K",
+        "c" => "°C",
+        "f" => "°F",
+        _ => u,
+    }
+}
+
+fn convert_units(v: f64, from: &str, to: &str) -> Option<f64> {
+    // температура (нелинейная)
+    let temp = |u: &str| match u {
+        "c" | "°c" | "celsius" => Some(0u8),
+        "f" | "°f" | "fahrenheit" => Some(1),
+        "k" | "kelvin" => Some(2),
+        _ => None,
+    };
+    if let (Some(a), Some(b)) = (temp(from), temp(to)) {
+        let c = match a {
+            0 => v,
+            1 => (v - 32.0) * 5.0 / 9.0,
+            _ => v - 273.15,
+        };
+        return Some(match b {
+            0 => c,
+            1 => c * 9.0 / 5.0 + 32.0,
+            _ => c + 273.15,
+        });
+    }
+    // линейные группы: (группа, коэффициент к базовой единице)
+    let lin = |u: &str| -> Option<(u8, f64)> {
+        Some(match u {
+            // длина (база: метр)
+            "mm" => (1, 1e-3),
+            "cm" => (1, 1e-2),
+            "m" => (1, 1.0),
+            "km" => (1, 1e3),
+            "in" | "inch" | "inches" => (1, 0.0254),
+            "ft" | "foot" | "feet" => (1, 0.3048),
+            "yd" => (1, 0.9144),
+            "mi" | "mile" | "miles" => (1, 1609.344),
+            // масса (база: грамм)
+            "mg" => (2, 1e-3),
+            "g" => (2, 1.0),
+            "kg" => (2, 1e3),
+            "t" => (2, 1e6),
+            "oz" => (2, 28.349523125),
+            "lb" | "lbs" => (2, 453.59237),
+            // данные (база: байт)
+            "b" | "bytes" => (3, 1.0),
+            "kb" => (3, 1e3),
+            "mb" => (3, 1e6),
+            "gb" => (3, 1e9),
+            "tb" => (3, 1e12),
+            "kib" => (3, 1024.0),
+            "mib" => (3, 1024.0 * 1024.0),
+            "gib" => (3, 1024.0 * 1024.0 * 1024.0),
+            "tib" => (3, 1024.0 * 1024.0 * 1024.0 * 1024.0),
+            // время (база: секунда)
+            "ms" => (4, 1e-3),
+            "s" | "sec" => (4, 1.0),
+            "min" => (4, 60.0),
+            "h" | "hr" | "hrs" => (4, 3600.0),
+            "d" | "day" | "days" => (4, 86400.0),
+            // скорость (база: м/с)
+            "m/s" | "mps" => (5, 1.0),
+            "km/h" | "kmh" | "kph" => (5, 1.0 / 3.6),
+            "mph" => (5, 0.44704),
+            "kn" | "kt" => (5, 1852.0 / 3600.0),
+            // углы (база: градус)
+            "deg" => (6, 1.0),
+            "rad" => (6, 180.0 / std::f64::consts::PI),
+            _ => return None,
+        })
+    };
+    let ((g1, k1), (g2, k2)) = (lin(from)?, lin(to)?);
+    (g1 == g2).then_some(v * k1 / k2)
+}
+
+/// выражение ли это вообще: «=» в начале, конвертер единиц или цифры с оператором. Иначе обычный
 /// поиск программ («7zip», «2048») не превращается в калькулятор.
 pub fn looks_like(q: &str) -> bool {
+    if convert(q).is_some() {
+        return true;
+    }
     let q = q.trim();
     if let Some(r) = q.strip_prefix('=') {
         return !r.trim().is_empty();
@@ -226,5 +343,17 @@ mod tests {
         assert_eq!(format(1.0 / 3.0), "0.333333333333");
         assert_eq!(format(42.0), "42");
         assert_eq!(format(-0.0), "0");
+    }
+
+    #[test]
+    fn unit_converter() {
+        assert_eq!(convert("0 c to f").map(|x| x.0).as_deref(), Some("32 °F"));
+        assert_eq!(convert("212 f -> c").map(|x| x.0).as_deref(), Some("100 °C"));
+        assert_eq!(convert("1 km to m").map(|x| x.0).as_deref(), Some("1000 m"));
+        assert_eq!(convert("1024 mib to gib").map(|x| x.0).as_deref(), Some("1 gib"));
+        assert_eq!(convert("100 kg in lb").map(|x| x.1.starts_with("220.46")), Some(true));
+        assert_eq!(convert("90 min to h").map(|x| x.0).as_deref(), Some("1.5 h"));
+        assert_eq!(convert("10 km to kg"), None);
+        assert!(looks_like("32 c to f"));
     }
 }

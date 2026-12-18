@@ -65,6 +65,51 @@ pub struct Pin {
     pub ts: i64,
 }
 
+/// статистика запусков для frecency (обратная совместимость со старым launch.json: просто число)
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(untagged)]
+pub enum LaunchStat {
+    Full { count: u32, last: u64 },
+    Count(u32),
+}
+
+impl LaunchStat {
+    fn count(&self) -> u32 {
+        match *self {
+            Self::Full { count, .. } | Self::Count(count) => count,
+        }
+    }
+
+    fn frecency(&self, now: u64) -> f32 {
+        let c = self.count().min(60) as f32;
+        let boost = match *self {
+            Self::Full { last, .. } if last > 0 => {
+                let age_h = now.saturating_sub(last) / 3600;
+                if age_h < 24 {
+                    2.0
+                } else if age_h < 24 * 7 {
+                    1.4
+                } else if age_h < 24 * 30 {
+                    1.0
+                } else {
+                    0.6
+                }
+            }
+            _ => 1.0,
+        };
+        (c * boost).min(80.0)
+    }
+
+    fn bump(&mut self, now: u64) {
+        let next = self.count().saturating_add(1);
+        *self = Self::Full { count: next, last: now };
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 #[derive(Default)]
 pub struct LState {
     pub field: Field,
@@ -78,7 +123,7 @@ pub struct LState {
     pub pins: Vec<Pin>,
     pub confirm_wipe: Option<Instant>,
     pub items: Vec<Item>,
-    pub counts: HashMap<String, u32>,
+    pub counts: HashMap<String, LaunchStat>,
     /// найденные файлы для «/»: запрос, на который они найдены, и сами пути
     pub files: (String, Vec<PathBuf>),
     /// номер поиска файлов: старые нити видят, что их запрос устарел, и бросают обход
@@ -129,6 +174,7 @@ const SYS: &[(&str, &str, &str)] = &[
     ("clipboard", "буфер обмена", "copy"),
     ("stacking", "режим стол / лента", "float"),
     ("edit", "расставить виджеты", "grid"),
+    ("caffeine", "не засыпать", "coffee"),
 ];
 
 fn clip_dir() -> std::path::PathBuf {
@@ -149,6 +195,9 @@ fn score(hay: &str, q: &str) -> i32 {
     let hay = hay.to_lowercase();
     if q.is_empty() {
         return 1;
+    }
+    if hay == q {
+        return 140;
     }
     if hay.starts_with(q) {
         return 100;
@@ -314,16 +363,18 @@ impl LState {
                 }
             }
         } else {
+            let now = unix_now();
             let mut scored: Vec<(f32, usize)> = vec![];
             for (i, a) in apps.iter().enumerate() {
+                let id_base = a.id.strip_suffix(".desktop").unwrap_or(&a.id);
                 let s = (score(&a.name, &q) as f32)
+                    .max(score(id_base, &q) as f32 * 0.95)
                     .max(score(&a.generic, &q) as f32 * 0.8)
                     .max(score(&a.keywords, &q) as f32 * 0.6)
-                    .max(score(&a.comment, &q) as f32 * 0.3)
-                    .max(score(&a.id, &q) as f32 * 0.5);
+                    .max(score(&a.comment, &q) as f32 * 0.3);
                 if s > 0.0 {
-                    let used = *self.counts.get(&a.id).unwrap_or(&0) as f32;
-                    scored.push((s + used.min(40.0) * if q.is_empty() { 1.0 } else { 0.25 }, i));
+                    let freq = self.counts.get(&a.id).map_or(0.0, |st| st.frecency(now));
+                    scored.push((s + freq * if q.is_empty() { 1.0 } else { 0.25 }, i));
                 }
             }
             scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(apps[a.1].name.cmp(&apps[b.1].name)));
@@ -337,7 +388,8 @@ impl LState {
                     }
                 }
             }
-            for (_, i) in scored.into_iter().take(80) {
+            // без потолка 80 — можно пролистать весь список установленных программ
+            for (_, i) in scored.into_iter().take(500) {
                 let a = &apps[i];
                 out.push(Item { kind: Kind::App(i), name: a.name.clone(), sub: if a.generic.is_empty() { a.comment.clone() } else { a.generic.clone() }, icon: a.icon.clone() });
             }
@@ -385,6 +437,9 @@ impl LState {
 }
 
 fn calc_item(q: &str) -> Option<Item> {
+    if let Some((shown, copy)) = crate::calc::convert(q) {
+        return Some(Item { kind: Kind::Calc(copy), name: format!("= {shown}"), sub: "Enter — скопировать".into(), icon: "calc".into() });
+    }
     let v = crate::calc::eval(q)?;
     let s = crate::calc::format(v);
     Some(Item { kind: Kind::Calc(s.clone()), name: format!("= {s}"), sub: "Enter — скопировать".into(), icon: "calc".into() })
@@ -622,7 +677,7 @@ impl App {
         match it.kind {
             Kind::App(ai) => {
                 if let Some(a) = self.st.apps.get(ai).cloned() {
-                    *self.st.launcher.counts.entry(a.id.clone()).or_insert(0) += 1;
+                    self.st.launcher.counts.entry(a.id.clone()).or_insert(LaunchStat::Count(0)).bump(unix_now());
                     let _ = config::write_atomic(&config::state_dir().join("launch.json"), &serde_json::to_string(&self.st.launcher.counts).unwrap_or_default());
                     let mut argv = exec_argv(&a.exec);
                     if a.terminal {
@@ -691,6 +746,7 @@ impl App {
             "clipboard" => self.toggle_modal(Modal::Launcher, true),
             "stacking" => self.ipc("stacking"),
             "edit" => self.set_editing(true),
+            "caffeine" => self.caffeine_toggle(),
             _ => {}
         }
     }

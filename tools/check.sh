@@ -68,6 +68,18 @@ DEV="$ROOT/shell/target/release/yami-dev"
 "$DEV" check-docs && ok "docs: English and Russian in step" || bad "docs EN/RU (yami-dev check-docs)"
 # every language in parallel: --fit checks layout overflow, and --lang en / pt-BR also fail on untranslated text
 langs=(ru en pt-BR es de fr uk pl)
+# ensure Tiny5/DotGothic16 from $ROOT/fonts are visible to fontconfig even on machines without them installed
+if [[ -d $ROOT/fonts ]] && [[ "$(fc-match -f '%{family}' Tiny5 2>/dev/null)" != "Tiny5" ]]; then
+  cat >"$TMP/fonts.conf" <<EOF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <dir>$ROOT/fonts</dir>
+</fontconfig>
+EOF
+  export FONTCONFIG_FILE="$TMP/fonts.conf"
+fi
 if [[ -x $BIN ]]; then
   pids=()
   for lang in "${langs[@]}"; do

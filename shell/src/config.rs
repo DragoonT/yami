@@ -266,6 +266,10 @@ pub struct Settings {
     pub bar_v: u32,
     /// бар отдельной плашкой: отступ от краёв экрана, рамка со всех сторон, тень
     pub bar_float: bool,
+    /// режим бара «модули-островки»: каждый модуль — отдельная плавающая панель (#54)
+    pub bar_islands: bool,
+    /// свёрнут ли ящик модулей `drawer` в баре (сохраняется между перезапусками)
+    pub bar_drawer_closed: bool,
     /// ширина бара в процентах ширины монитора (100 — во всю ширину; меньше — по центру)
     pub bar_width_pc: i32,
     /// отступ плавающего бара от краёв экрана, px
@@ -518,6 +522,7 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("caffeine", "не засыпать"),
     ("privacy", "приватность"),
     ("clock", "часы"),
+    ("drawer", "свернуть модули"),
     ("notif", "уведомления"),
     ("control", "панель управления"),
     ("settings", "настройки"),
@@ -662,6 +667,8 @@ impl Default for Settings {
             bar_task_gap: 4,
             bar_v: 1,
             bar_float: false,
+            bar_islands: false,
+            bar_drawer_closed: false,
             bar_width_pc: 100,
             bar_outputs: vec![],
             bar_margin: 6,

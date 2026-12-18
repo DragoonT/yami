@@ -1416,4 +1416,8 @@ const PT_BR: &[(&str, &str)] = &[
     ("warning colour above 100%", "cor de aviso acima de 100%"),
     ("scripts folder", "pasta de scripts"),
     ("stay awake (caffeine)", "manter acordado (cafeína)"),
+    ("collapse modules", "recolher módulos"),
+    ("islands", "ilhas"),
+    ("each module as its own pill", "cada módulo em seu próprio cartão"),
+    ("module islands", "ilhas de módulos"),
 ];

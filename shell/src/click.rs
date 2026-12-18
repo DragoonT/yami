@@ -76,6 +76,11 @@ impl App {
                     self.caffeine_toggle();
                 }
             }
+            Act::BarDrawer => {
+                self.st.set.bar_drawer_closed = !self.st.set.bar_drawer_closed;
+                self.st.bar_drawer_at = Some(std::time::Instant::now());
+                self.dirty(&SKind::Bar);
+            }
             Act::ReplySend => self.reply_send(),
             Act::Power => self.toggle_modal(Modal::Power, false),
             Act::Settings => self.toggle_modal(Modal::Settings, false),

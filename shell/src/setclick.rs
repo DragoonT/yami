@@ -153,6 +153,7 @@ impl App {
                         return true;
                     }
                     "bar_float" => s.bar_float = !s.bar_float,
+                    "bar_islands" => s.bar_islands = !s.bar_islands,
                     "widget_contrast" => s.widget_contrast = !s.widget_contrast,
                     "blur_shell" => s.blur_shell = !s.blur_shell,
                     "blur_term" => s.blur_term = !s.blur_term,

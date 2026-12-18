@@ -263,6 +263,8 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `barPadL`, `barPadR` | `6`, `6` | from the left and right edge of the bar to the outermost modules, px (0–64); on a side bar, from the top and the bottom |
 | `barMid` | `12` | from the side modules to the window list (and the centre modules), px (0–64) |
 | `barFloat` | `false` | the bar as a separate panel: `barMargin` from the screen edges, a border all round, a hard shadow; windows keep clear of it |
+| `barIslands` | `false` | render each bar module as its own floating island pill with `barMargin`, `barGap`, corners, blur and shadow (works on all four edges) |
+| `barDrawerClosed` | `false` | whether the `drawer` bar module starts collapsed |
 | `barWidthPc` | `100` | bar length, % of the monitor (30–100): its width, or its height on a side bar; below 100 the panel is centred (`barFloat` off: it hangs from its edge) |
 | `barMargin` | `6` | gap between a floating bar and the screen edges, px (0–32) |
 | `barOutputs` | `[]` | the screens with a bar, by niri name (`["eDP-1"]`; `niri msg outputs`); empty: every screen. When none of them is connected (a laptop away from its monitor) every screen gets one. Settings → screens → «bar on this screen» |

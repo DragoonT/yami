@@ -331,6 +331,8 @@ pub struct State {
     pub caffeine: bool,
     pub caffeine_until: Option<Instant>,
     pub caffeine_gen: u64,
+    /// момент переключения ящика `drawer` в баре — для короткой анимации искр
+    pub bar_drawer_at: Option<Instant>,
     pub lock_fails: u32,
     pub lock_shake: Option<Instant>,
     /// задержка после серии неверных паролей (защита от перебора)
@@ -573,6 +575,7 @@ impl State {
             caffeine: false,
             caffeine_until: None,
             caffeine_gen: 0,
+            bar_drawer_at: None,
             lock_fails: 0,
             lock_shake: None,
             lock_until: None,

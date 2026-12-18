@@ -22,7 +22,7 @@ pub const SHADE: i32 = 3;
 /// сужается чужими исключёнными зонами. Полоса во всю ширину — вплотную к краю, как раньше;
 /// плашка (плавает или уже экрана) — с тенью, поверхность выше на её размер
 pub fn geo(s: &Settings, ow: i32) -> (i32, i32, i32) {
-    let m = if s.bar_float { s.num("bar_margin") } else { 0 };
+    let m = if s.bar_float || s.bar_islands { s.num("bar_margin") } else { 0 };
     let pc = s.num("bar_width_pc");
     if strip(s) {
         return (0, 0, H);
@@ -52,9 +52,30 @@ pub fn vert(s: &Settings) -> bool {
 /// края экрана для бара по кругу в настройках: значение, подпись
 pub const EDGES: &[(&str, &str)] = &[("top", "сверху"), ("bottom", "снизу"), ("left", "слева"), ("right", "справа")];
 
-/// бар — полоса во всю ширину вплотную к краю (не плашка)
+/// бар — полоса во всю ширину вплотную к краю (не плашка и не островки)
 pub fn strip(s: &Settings) -> bool {
-    !s.bar_float && s.num("bar_width_pc") >= 100
+    !s.bar_float && !s.bar_islands && s.num("bar_width_pc") >= 100
+}
+
+/// внутренний отступ модуля внутри плашки островка (горизонтальный / вертикальный)
+const ISLAND_PAD: i32 = 7;
+const VISLAND_PAD: i32 = 4;
+
+/// отфильтровать группу с учётом свёрнутого ящика `drawer`:
+/// `hide_after = true` (левая группа) — прячет всё после `drawer`;
+/// `hide_after = false` (правая/средняя) — прячет всё до `drawer` (как в yami-coco)
+fn group_visible(list: &[String], closed: bool, hide_after: bool) -> Vec<&String> {
+    if !closed {
+        return list.iter().collect();
+    }
+    let Some(pos) = list.iter().position(|m| m == "drawer") else {
+        return list.iter().collect();
+    };
+    if hide_after {
+        list[..=pos].iter().collect()
+    } else {
+        list[pos..].iter().collect()
+    }
 }
 
 pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
@@ -65,7 +86,10 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     let set = &st.set;
     // пустое место бара (модули — поверх): ПКМ — панель управления
     ui.zone(R::new(0, 0, w, H), Act::BarBg, Cur::Default);
-    let w = if strip(set) {
+    let w = if set.bar_islands {
+        // островки (#54): поверхность прозрачна, каждый модуль рисует свою плавающую плашку с тенью и blur
+        (w - SHADE).max(1)
+    } else if strip(set) {
         ui.cv.blur_rect(R::new(0, 0, w, H), 0);
         ui.cv.fill(R::new(0, 0, w, H), t.glass_panel());
         // линия — со стороны стола: снизу у верхнего бара, сверху у нижнего
@@ -79,35 +103,38 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     };
 
     let mid = set.num("bar_mid");
-    let (pad_l, pad_r) = (set.num("bar_pad_l"), set.num("bar_pad_r"));
+    let (pad_l, pad_r) = if set.bar_islands { (0, 0) } else { (set.num("bar_pad_l"), set.num("bar_pad_r")) };
+    let vl = group_visible(&set.bar_left, set.bar_drawer_closed, true);
+    let vc = group_visible(&set.bar_center, set.bar_drawer_closed, false);
+    let vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
     // окна стола (#28) — модуль как все, в любой группе: своя ширина по числу окон, а когда места
     // не хватает, сжимается он один (кнопки уже, заголовки короче). Достаётся первой группе с ним
-    let has = |l: &[String]| l.iter().any(|m| m == "tasks");
-    let at = if has(&set.bar_left) { 0 } else if has(&set.bar_center) { 1 } else if has(&set.bar_right) { 2 } else { 3 };
+    let has = |l: &[&String]| l.iter().any(|m| m.as_str() == "tasks");
+    let at = if has(&vl) { 0 } else if has(&vc) { 1 } else if has(&vr) { 2 } else { 3 };
     let nat = tasks_width(st, out, i32::MAX);
     let tw = |g: usize, full: i32| if g == at { full } else { 0 };
     let mut grow = |full: i32| {
-        let lw = row(ui, st, out, &mut set.bar_left.iter(), 0, 1, false, tw(0, full));
-        let cw = row(ui, st, out, &mut set.bar_center.iter(), 0, 1, false, tw(1, full));
-        let rw = row(ui, st, out, &mut set.bar_right.iter(), 0, 1, false, tw(2, full));
+        let lw = row(ui, st, out, &mut vl.iter().copied(), 0, 1, false, tw(0, full));
+        let cw = row(ui, st, out, &mut vc.iter().copied(), 0, 1, false, tw(1, full));
+        let rw = row(ui, st, out, &mut vr.iter().copied(), 0, 1, false, tw(2, full));
         let mids = mid * ((lw > 0 && (cw > 0 || rw > 0)) as i32 + (cw > 0 && rw > 0) as i32);
         lw + cw + rw + mids
     };
     let over = if at < 3 && nat > 0 { grow(nat) - (w - pad_l - pad_r) } else { 0 };
     let tw_now = if over > 0 { tasks_width(st, out, nat - over) } else { nat };
-    let left_end = row(ui, st, out, &mut set.bar_left.iter(), pad_l, 1, true, tw(0, tw_now));
-    let right_start = row(ui, st, out, &mut set.bar_right.iter().rev(), w - pad_r, -1, true, tw(2, tw_now));
+    let left_end = row(ui, st, out, &mut vl.iter().copied(), pad_l, 1, true, tw(0, tw_now));
+    let right_start = row(ui, st, out, &mut vr.iter().rev().copied(), w - pad_r, -1, true, tw(2, tw_now));
 
     // середина: между левыми и правыми модулями
     let x0 = if left_end > pad_l { left_end + mid } else { left_end };
     let x1 = if right_start < w - pad_r { right_start - mid } else { right_start };
     let ctw = tw(1, tw_now);
-    let gw = row(ui, st, out, &mut set.bar_center.iter(), 0, 1, false, ctw);
+    let gw = row(ui, st, out, &mut vc.iter().copied(), 0, 1, false, ctw);
     // по центру бара, как часы в большинстве шеллов; длинная левая группа (трек в «музыке»)
     // сдвигает середину ровно настолько, чтобы не наехать; after-left — сразу за левыми
     let cx = if set.bar_center_align == "after-left" { x0 } else { (w / 2 - gw / 2).clamp(x0, (x1 - gw).max(x0)) };
-    ui.cv.push_clip(R::new(x0, 0, (x1 - x0).max(0), H));
-    row(ui, st, out, &mut set.bar_center.iter(), cx, 1, true, ctw);
+    ui.cv.push_clip(R::new(x0, 0, (x1 - x0).max(0), H + if set.bar_islands { SHADE } else { 0 }));
+    row(ui, st, out, &mut vc.iter().copied(), cx, 1, true, ctw);
     ui.cv.pop_clip();
 }
 
@@ -117,6 +144,8 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
 #[allow(clippy::too_many_arguments)]
 fn row(ui: &mut Ui, st: &State, out: &str, list: &mut dyn Iterator<Item = &String>, x0: i32, dir: i32, draw: bool, tw: i32) -> i32 {
     let (gap, sw) = (st.set.num("bar_gap"), st.set.num("bar_sep_w"));
+    let isl = st.set.bar_islands;
+    let ipad = if isl { ISLAND_PAD } else { 0 };
     let mut x = x0;
     let (mut pending, mut any) = (false, false);
     for m in list {
@@ -128,25 +157,31 @@ fn row(ui: &mut Ui, st: &State, out: &str, list: &mut dyn Iterator<Item = &Strin
         if mw == 0 {
             continue;
         }
+        let bw = mw + 2 * ipad;
         if any {
             x += dir * gap;
         }
         if pending {
-            if draw {
+            if draw && !isl {
                 sep(ui, st, if dir > 0 { x } else { x - sw }, sw);
             }
             x += dir * (sw + gap);
             pending = false;
         }
         if draw {
-            let mx = if dir > 0 { x } else { x - mw };
+            let bx = if dir > 0 { x } else { x - bw };
+            if isl {
+                let t = ui.t;
+                ui.cv.pxbox(R::new(bx, 0, bw, H), &BoxStyle::new(t.glass_panel(), t.border).shadow(SHADE));
+            }
+            let mx = bx + ipad;
             if m == "tasks" {
                 tasks(ui, st, out, R::new(mx, 0, mw, H - 1));
             } else {
                 module(ui, st, out, m, mx, false);
             }
         }
-        x += dir * mw;
+        x += dir * bw;
         any = true;
     }
     x
@@ -533,6 +568,32 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             }
             w
         }
+        "drawer" => {
+            // сворачиваемый ящик модулей (из yami-coco): стрелка + короткий шлейф пиксельных искр
+            if !measure {
+                let r = R::new(x - 2, 0, 18, H - 1);
+                let hov = ui.hover(r);
+                let closed = st.set.bar_drawer_closed;
+                let c = if hov { t.text_hi } else if closed { t.red } else { t.text_dim };
+                ui.cv.icon(if closed { "left" } else { "right" }, x, cy - 7, 2, c);
+                if let Some(at) = st.bar_drawer_at {
+                    let ms = at.elapsed().as_millis() as i32;
+                    if ms < 260 && st.set.anim() {
+                        ui.anim = true;
+                        let p = ms as f32 / 260.0;
+                        let dir = if closed { 1.0f32 } else { -1.0f32 };
+                        for (i, (dx, dy)) in [(5.0, -5.0), (8.0, 0.0), (6.0, 5.0), (11.0, -3.0), (10.0, 4.0)].into_iter().enumerate() {
+                            let sx = x + 7 + (dx * dir * (0.4 + p * 1.4)).round() as i32;
+                            let sy = cy + (dy * (0.4 + p * 1.2)).round() as i32;
+                            let col = if i % 2 == 0 { t.ember } else { t.red }.fade(1.0 - p);
+                            ui.cv.fill(R::new(sx, sy, 2, 2), col);
+                        }
+                    }
+                }
+                ui.zone(r, Act::BarDrawer, Cur::Pointer);
+            }
+            14
+        }
         "phone" => crate::phone::bar(ui, st, x, H, measure),
         "weather" => {
             // погода (weather.rs): значок и температура; города нет или ответа ещё нет — «?»
@@ -642,7 +703,9 @@ fn draw_v(ui: &mut Ui, st: &State, out: &str, h: i32) {
     let t = ui.t;
     let set = &st.set;
     ui.zone(R::new(0, 0, H, h), Act::BarBg, Cur::Default);
-    let h = if strip(set) {
+    let h = if set.bar_islands {
+        (h - SHADE).max(1)
+    } else if strip(set) {
         ui.cv.blur_rect(R::new(0, 0, H, h), 0);
         ui.cv.fill(R::new(0, 0, H, h), t.glass_panel());
         ui.cv.fill(R::new(if set.bar_pos == "right" { 0 } else { H - 1 }, 0, 1, h), t.border);
@@ -653,29 +716,32 @@ fn draw_v(ui: &mut Ui, st: &State, out: &str, h: i32) {
         ph
     };
     let mid = set.num("bar_mid");
-    let (pad_t, pad_b) = (set.num("bar_pad_l"), set.num("bar_pad_r"));
+    let (pad_t, pad_b) = if set.bar_islands { (0, 0) } else { (set.num("bar_pad_l"), set.num("bar_pad_r")) };
+    let vl = group_visible(&set.bar_left, set.bar_drawer_closed, true);
+    let vc = group_visible(&set.bar_center, set.bar_drawer_closed, false);
+    let vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
     // окна стола сжимаются, как у верхнего бара: сначала все группы без них, остаток — им
-    let has = |l: &[String]| l.iter().any(|m| m == "tasks");
-    let at = if has(&set.bar_left) { 0 } else if has(&set.bar_center) { 1 } else if has(&set.bar_right) { 2 } else { 3 };
+    let has = |l: &[&String]| l.iter().any(|m| m.as_str() == "tasks");
+    let at = if has(&vl) { 0 } else if has(&vc) { 1 } else if has(&vr) { 2 } else { 3 };
     let th = |g: usize, full: i32| if g == at { full } else { 0 };
     let nat = vtasks_h(st, out, i32::MAX);
     let mut need = |full: i32| {
-        let a = col(ui, st, out, &mut set.bar_left.iter(), 0, 1, false, th(0, full));
-        let b = col(ui, st, out, &mut set.bar_center.iter(), 0, 1, false, th(1, full));
-        let c = col(ui, st, out, &mut set.bar_right.iter(), 0, 1, false, th(2, full));
+        let a = col(ui, st, out, &mut vl.iter().copied(), 0, 1, false, th(0, full));
+        let b = col(ui, st, out, &mut vc.iter().copied(), 0, 1, false, th(1, full));
+        let c = col(ui, st, out, &mut vr.iter().copied(), 0, 1, false, th(2, full));
         a + b + c + mid * ((a > 0 && (b > 0 || c > 0)) as i32 + (b > 0 && c > 0) as i32)
     };
     let over = if at < 3 && nat > 0 { need(nat) - (h - pad_t - pad_b) } else { 0 };
     let th_now = if over > 0 { vtasks_h(st, out, nat - over) } else { nat };
-    let top_end = col(ui, st, out, &mut set.bar_left.iter(), pad_t, 1, true, th(0, th_now));
-    let bot_start = col(ui, st, out, &mut set.bar_right.iter().rev(), h - pad_b, -1, true, th(2, th_now));
+    let top_end = col(ui, st, out, &mut vl.iter().copied(), pad_t, 1, true, th(0, th_now));
+    let bot_start = col(ui, st, out, &mut vr.iter().rev().copied(), h - pad_b, -1, true, th(2, th_now));
     let y0 = if top_end > pad_t { top_end + mid } else { top_end };
     let y1 = if bot_start < h - pad_b { bot_start - mid } else { bot_start };
     let cth = th(1, th_now);
-    let gh = col(ui, st, out, &mut set.bar_center.iter(), 0, 1, false, cth);
+    let gh = col(ui, st, out, &mut vc.iter().copied(), 0, 1, false, cth);
     let cy = if set.bar_center_align == "after-left" { y0 } else { (h / 2 - gh / 2).clamp(y0, (y1 - gh).max(y0)) };
-    ui.cv.push_clip(R::new(0, y0, H, (y1 - y0).max(0)));
-    col(ui, st, out, &mut set.bar_center.iter(), cy, 1, true, cth);
+    ui.cv.push_clip(R::new(0, y0, H + if set.bar_islands { SHADE } else { 0 }, (y1 - y0).max(0)));
+    col(ui, st, out, &mut vc.iter().copied(), cy, 1, true, cth);
     ui.cv.pop_clip();
 }
 
@@ -683,6 +749,8 @@ fn draw_v(ui: &mut Ui, st: &State, out: &str, h: i32) {
 #[allow(clippy::too_many_arguments)]
 fn col(ui: &mut Ui, st: &State, out: &str, list: &mut dyn Iterator<Item = &String>, y0: i32, dir: i32, draw: bool, th: i32) -> i32 {
     let (gap, sw) = (st.set.num("bar_gap"), st.set.num("bar_sep_w"));
+    let isl = st.set.bar_islands;
+    let ipad = if isl { VISLAND_PAD } else { 0 };
     let mut y = y0;
     let (mut pending, mut any) = (false, false);
     for m in list {
@@ -694,25 +762,31 @@ fn col(ui: &mut Ui, st: &State, out: &str, list: &mut dyn Iterator<Item = &Strin
         if mh == 0 {
             continue;
         }
+        let bh = mh + 2 * ipad;
         if any {
             y += dir * gap;
         }
         if pending {
-            if draw {
+            if draw && !isl {
                 vsep(ui, st, if dir > 0 { y } else { y - sw }, sw);
             }
             y += dir * (sw + gap);
             pending = false;
         }
         if draw {
-            let my = if dir > 0 { y } else { y - mh };
+            let by = if dir > 0 { y } else { y - bh };
+            if isl {
+                let t = ui.t;
+                ui.cv.pxbox(R::new(0, by, H, bh), &BoxStyle::new(t.glass_panel(), t.border).shadow(SHADE));
+            }
+            let my = by + ipad;
             if m == "tasks" {
                 vtasks(ui, st, out, R::new(vx(st), my, W, mh));
             } else {
                 vmodule(ui, st, out, m, my, false);
             }
         }
-        y += dir * mh;
+        y += dir * bh;
         any = true;
     }
     y
@@ -1060,6 +1134,12 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             let c = if hov { t.text_hi } else if st.caffeine { t.warn } else { t.text_faint };
             let left = st.caffeine.then(|| st.caffeine_until.and_then(|u| u.checked_duration_since(std::time::Instant::now())).map(|d| format!("{}m", d.as_secs().div_ceil(60)))).flatten().unwrap_or_default();
             vstack(ui, st, y, "coffee", c, &left, c, Act::Caffeine, measure)
+        }
+        "drawer" => {
+            let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
+            let closed = st.set.bar_drawer_closed;
+            let c = if hov { t.text_hi } else if closed { t.red } else { t.text_dim };
+            vstack(ui, st, y, if closed { "up" } else { "down" }, c, "", c, Act::BarDrawer, measure)
         }
         "phone" => {
             let Some((icon, pct, lit)) = crate::phone::bar_narrow(st) else { return 0 };

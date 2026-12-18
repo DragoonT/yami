@@ -1298,4 +1298,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("усиление звука до 150%", "volume boost up to 150%"),
     ("выше 100% — оранжевым", "warning colour above 100%"),
     ("папка скриптов", "scripts folder"),
+    ("свернуть модули", "collapse modules"),
+    ("островки", "islands"),
+    ("каждый модуль — своя плашка", "each module as its own pill"),
+    ("островки модулей", "module islands"),
 ];

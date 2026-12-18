@@ -21,6 +21,7 @@ const TARGETS: &[&str] = &[
     "bar",
     "bar:pill",
     "bar:float",
+    "bar:islands",
     "bar:compact",
     "bar:sys",
     "bar:sys-graph",
@@ -323,6 +324,12 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
                 st.set.bar_center = v(&["tasks"]);
                 st.set.bar_right = v(&["tray", "sep", "cpu", "vol", "net", "sep", "clock", "sep", "power"]);
             }
+        } else if arg == "islands" {
+            st.set.bar_islands = true;
+            st.set.bar_width_pc = 100;
+            st.set.bar_right = v(&["tray", "net", "vol", "caffeine", "drawer", "clock", "settings", "power"]);
+            st.caffeine = true;
+            st.media.title = "Midnight City".into();
         } else if arg == "privacy" {
             // индикатор приватности: микрофон, камера и показ экрана заняты разом
             st.set.bar_width_pc = 100;

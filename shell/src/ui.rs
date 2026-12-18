@@ -92,6 +92,7 @@ pub enum Act {
     Plug(String),
     NightToggle,
     Caffeine,
+    BarDrawer,
     ReplySend,
     SModDel(usize, usize),
     /// свои темы: применить, удалить (themetab.rs)

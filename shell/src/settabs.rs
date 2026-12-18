@@ -550,9 +550,10 @@ pub(crate) fn tab_input(ui: &mut Ui, st: &State, b: R) {
     y += 46;
     ui.toggle(R::new(b.x, y, b.w, 40), "мышь для левши", "кнопки наоборот", s.pointer_left, Act::SBool("pointer_left"));
     y += 46;
-    opt_btn(ui, R::new(b.x, y, half, 26), "клик тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_CLICK_METHODS, &s.touchpad_click_method), Act::SCycle("touchpad_click_method"));
-    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "прокрутка тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_SCROLL_METHODS, &s.touchpad_scroll_method), Act::SCycle("touchpad_scroll_method"));
+    opt_btn(ui, R::new(b.x, y, b.w, 26), "клик тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_CLICK_METHODS, &s.touchpad_click_method), Act::SCycle("touchpad_click_method"));
     y += 32;
+    opt_btn(ui, R::new(b.x, y, b.w, 26), "прокрутка тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_SCROLL_METHODS, &s.touchpad_scroll_method), Act::SCycle("touchpad_scroll_method"));
+    y += 34;
     ui.slider(R::new(b.x, y, half, 40), "скорость мыши", (s.pointer_accel + 1.0) / 2.0, &format!("{:.1}", s.pointer_accel), 20, Act::SSlider("pointer_accel", -1.0, 1.0, 20));
     ui.slider(R::new(b.x + half + 20, y, half, 40), "скорость тачпада", (s.touchpad_accel + 1.0) / 2.0, &format!("{:.1}", s.touchpad_accel), 20, Act::SSlider("touchpad_accel", -1.0, 1.0, 20));
 }

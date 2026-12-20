@@ -605,7 +605,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// скруглённый прямоугольник со сглаженными углами
-    fn rounded(&mut self, r: R, rad: i32, c: C) {
+    pub fn rounded(&mut self, r: R, rad: i32, c: C) {
         if rad <= 0 {
             return self.fill(r, c);
         }
@@ -766,8 +766,15 @@ impl<'a> Canvas<'a> {
         let size = 7 * cell;
         ICONS.with(|m| {
             let mut m = m.borrow_mut();
+            if m.len() > 512 {
+                m.clear();
+            }
             let key = (name.to_string(), cell);
-            let cov = m.entry(key).or_insert_with(|| icon7(name).map(|rows| smooth_glyph(rows, cell)).unwrap_or_default());
+            let cov = m.entry(key).or_insert_with(|| {
+                smooth_vector(name, size)
+                    .or_else(|| icon7(name).map(|rows| smooth_glyph(rows, cell)))
+                    .unwrap_or_default()
+            });
             if cov.len() != (size * size) as usize {
                 return;
             }
@@ -782,10 +789,22 @@ impl<'a> Canvas<'a> {
         });
     }
 
-    /// батарейка клетками, как значки icon7: корпус 10×7 с фасками и «пипкой» (11 клеток в ширину),
-    /// внутри 6 столбиков заряда; погасшие — цветом `empty`. frac > 0 зажигает хотя бы один
+    /// батарейка: в пиксельном виде — клетками 10×7 с фасками и «пипкой», в гладком (#57) — скруглённый корпус
     #[allow(clippy::too_many_arguments)]
     pub fn battery(&mut self, x: i32, y: i32, cell: i32, frac: f32, body: C, fill: C, empty: C) {
+        if crate::style::current().smooth {
+            let (bw, bh) = (10 * cell, 7 * cell);
+            let t = (cell / 2).max(1);
+            self.rounded(R::new(x, y, bw, bh), cell, body);
+            self.rounded(R::new(x + t, y + t, (bw - t * 2).max(1), (bh - t * 2).max(1)), (cell - 1).max(0), empty);
+            self.rounded(R::new(x + bw, y + 2 * cell, cell, 3 * cell), (cell / 2).max(1), body);
+            let inner_w = (bw - t * 4).max(0);
+            let fw = ((inner_w as f32 * frac.clamp(0.0, 1.0)).round() as i32).clamp(0, inner_w);
+            if fw > 0 {
+                self.rounded(R::new(x + t * 2, y + t * 2, fw, (bh - t * 4).max(1)), (cell / 2).max(0), fill);
+            }
+            return;
+        }
         let c = |i: i32, j: i32, w: i32, h: i32| R::new(x + i * cell, y + j * cell, w * cell, h * cell);
         for r in [c(1, 0, 8, 1), c(1, 6, 8, 1), c(0, 1, 1, 5), c(9, 1, 1, 5), c(10, 2, 1, 3)] {
             self.fill(r, body);
@@ -929,14 +948,28 @@ impl<'a> Canvas<'a> {
             if let Some(g) = g {
                 let gx = pen + g.left;
                 let gy = base + g.top;
-                for j in 0..g.h {
-                    for i in 0..g.w {
-                        let cov = g.cov[(j * g.w + i) as usize];
-                        if cov == 0 {
-                            continue;
+                if !g.rgba.is_empty() {
+                    let op = self.opacity;
+                    for j in 0..g.h {
+                        for i in 0..g.w {
+                            let p = g.rgba[(j * g.w + i) as usize];
+                            if (p >> 24) == 0 {
+                                continue;
+                            }
+                            let p = if op < 1.0 { scale_premul(p, op) } else { p };
+                            self.put(gx + i, gy + j, p);
                         }
-                        let p = if cov == 255 { col } else { scale_premul(col, cov as f32 / 255.0) };
-                        self.put(gx + i, gy + j, p);
+                    }
+                } else {
+                    for j in 0..g.h {
+                        for i in 0..g.w {
+                            let cov = g.cov[(j * g.w + i) as usize];
+                            if cov == 0 {
+                                continue;
+                            }
+                            let p = if cov == 255 { col } else { scale_premul(col, cov as f32 / 255.0) };
+                            self.put(gx + i, gy + j, p);
+                        }
                     }
                 }
                 pen += g.adv;
@@ -1135,6 +1168,244 @@ fn smooth_glyph(rows: &[&str; 7], cell: i32) -> Vec<u8> {
     out
 }
 
+type SegFn<'a> = &'a dyn Fn(f32, f32, f32, f32, f32, f32) -> f32;
+type BoxFn<'a> = &'a dyn Fn(f32, f32, f32, f32, f32, f32, f32) -> f32;
+type SdfIcon = fn(f32, f32, SegFn<'_>, BoxFn<'_>) -> f32;
+
+/// гладкие векторные значки для нейтрального вида (#57): 4× суперсэмплинг по SDF, без пиксельной сетки
+fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
+    if !(7..=256).contains(&size) {
+        return None;
+    }
+    let sd_seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| -> f32 {
+        let (pax, pay, bax, bay) = (px - ax, py - ay, bx - ax, by - ay);
+        let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay).max(1e-6)).clamp(0.0, 1.0);
+        (pax - bax * h).hypot(pay - bay * h)
+    };
+    let sd_box = |px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32| -> f32 {
+        let qx = (px - cx).abs() - hx + r;
+        let qy = (py - cy).abs() - hy + r;
+        qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+    };
+    let eval: SdfIcon = match name {
+        "power" => |x, y, seg, _| {
+            let r = (x - 0.5).hypot(y - 0.54);
+            let ring = (r - 0.34).abs() - 0.075;
+            let gap = if y < 0.48 && (x - 0.5).abs() < 0.16 { 1.0 } else { ring };
+            gap.min(seg(x, y, 0.5, 0.12, 0.5, 0.48) - 0.075)
+        },
+        "gear" => |x, y, _, _| {
+            let (dx, dy) = (x - 0.5, y - 0.5);
+            let r = dx.hypot(dy);
+            let ang = dy.atan2(dx);
+            let teeth = 0.055 * (ang * 6.0).cos();
+            let outer = r - (0.37 + teeth);
+            let hole = 0.16 - r;
+            outer.max(hole)
+        },
+        "menu" => |x, y, seg, _| {
+            seg(x, y, 0.14, 0.24, 0.86, 0.24)
+                .min(seg(x, y, 0.14, 0.50, 0.86, 0.50))
+                .min(seg(x, y, 0.14, 0.76, 0.86, 0.76))
+                - 0.068
+        },
+        "search" => |x, y, seg, _| {
+            let ring = ((x - 0.42).hypot(y - 0.42) - 0.24).abs() - 0.07;
+            ring.min(seg(x, y, 0.60, 0.60, 0.86, 0.86) - 0.075)
+        },
+        "close" => |x, y, seg, _| seg(x, y, 0.20, 0.20, 0.80, 0.80).min(seg(x, y, 0.80, 0.20, 0.20, 0.80)) - 0.075,
+        "check" => |x, y, seg, _| seg(x, y, 0.16, 0.54, 0.40, 0.78).min(seg(x, y, 0.40, 0.78, 0.84, 0.24)) - 0.08,
+        "plus" => |x, y, seg, _| seg(x, y, 0.5, 0.16, 0.5, 0.84).min(seg(x, y, 0.16, 0.5, 0.84, 0.5)) - 0.075,
+        "sun" => |x, y, seg, _| {
+            let mut d = (x - 0.5).hypot(y - 0.5) - 0.20;
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                let (c, s) = (a.cos(), a.sin());
+                d = d.min(seg(x, y, 0.5 + c * 0.30, 0.5 + s * 0.30, 0.5 + c * 0.44, 0.5 + s * 0.44) - 0.055);
+            }
+            d
+        },
+        "moon" => |x, y, _, _| {
+            let a = (x - 0.48).hypot(y - 0.50) - 0.34;
+            let b = 0.29 - (x - 0.64).hypot(y - 0.40);
+            a.max(b)
+        },
+        "lock" => |x, y, _, bx| {
+            let body = bx(x, y, 0.5, 0.66, 0.32, 0.22, 0.07);
+            let sh = (((x - 0.5).hypot(y - 0.38) - 0.19).abs() - 0.065).max(y - 0.48);
+            body.min(sh)
+        },
+        "up" => |x, y, seg, _| seg(x, y, 0.20, 0.62, 0.50, 0.30).min(seg(x, y, 0.50, 0.30, 0.80, 0.62)) - 0.075,
+        "down" => |x, y, seg, _| seg(x, y, 0.20, 0.36, 0.50, 0.68).min(seg(x, y, 0.50, 0.68, 0.80, 0.36)) - 0.075,
+        "left" => |x, y, seg, _| seg(x, y, 0.62, 0.20, 0.30, 0.50).min(seg(x, y, 0.30, 0.50, 0.62, 0.80)) - 0.075,
+        "right" => |x, y, seg, _| seg(x, y, 0.36, 0.20, 0.68, 0.50).min(seg(x, y, 0.68, 0.50, 0.36, 0.80)) - 0.075,
+        "speaker" => |x, y, seg, _| {
+            let cone = seg(x, y, 0.22, 0.50, 0.48, 0.26).min(seg(x, y, 0.22, 0.50, 0.48, 0.74)).min(seg(x, y, 0.48, 0.26, 0.48, 0.74)) - 0.075;
+            let fill = if (0.20..=0.50).contains(&x) && (y - 0.5).abs() <= 0.14 + (x - 0.20).max(0.0) * 0.42 { -0.05 } else { cone };
+            let r = (x - 0.54).hypot(y - 0.5);
+            let w1 = if x > 0.58 && (y - 0.5).abs() < (x - 0.52) * 1.1 { (r - 0.17).abs() - 0.055 } else { 1.0 };
+            let w2 = if x > 0.64 && (y - 0.5).abs() < (x - 0.52) * 1.2 { (r - 0.31).abs() - 0.055 } else { 1.0 };
+            fill.min(w1).min(w2)
+        },
+        "mute" => |x, y, seg, _| {
+            let cone: f32 = if (0.18..=0.48).contains(&x) && (y - 0.5).abs() <= 0.13 + (x - 0.18).max(0.0) * 0.42 { -0.05 } else { 1.0 };
+            let cross = seg(x, y, 0.58, 0.34, 0.84, 0.66).min(seg(x, y, 0.84, 0.34, 0.58, 0.66)) - 0.065;
+            cone.min(cross)
+        },
+        "wifi" => |x, y, _, _| {
+            let r = (x - 0.5).hypot(y - 0.78);
+            let dot = r - 0.085;
+            let ang = (x - 0.5).abs() <= (0.78 - y) * 1.15 && y < 0.76;
+            let a1 = if ang { (r - 0.28).abs() - 0.058 } else { 1.0 };
+            let a2 = if ang { (r - 0.49).abs() - 0.058 } else { 1.0 };
+            dot.min(a1).min(a2)
+        },
+        "bell" => |x, y, seg, bx| {
+            let dome = ((x - 0.5).hypot((y - 0.44) * 0.9) - 0.24).max(y - 0.62);
+            let brim = seg(x, y, 0.18, 0.66, 0.82, 0.66) - 0.06;
+            let clapper = (x - 0.5).hypot(y - 0.80) - 0.08;
+            let body = bx(x, y, 0.5, 0.53, 0.24, 0.13, 0.04);
+            dome.min(body).min(brim).min(clapper)
+        },
+        "bellx" => |x, y, seg, bx| {
+            let dome = ((x - 0.5).hypot((y - 0.44) * 0.9) - 0.23).max(y - 0.62);
+            let brim = seg(x, y, 0.20, 0.66, 0.80, 0.66) - 0.055;
+            let body = bx(x, y, 0.5, 0.53, 0.23, 0.12, 0.04);
+            let slash = seg(x, y, 0.16, 0.16, 0.84, 0.84) - 0.07;
+            dome.min(body).min(brim).min(slash)
+        },
+        "clock" => |x, y, seg, _| {
+            let ring = ((x - 0.5).hypot(y - 0.5) - 0.36).abs() - 0.065;
+            let hands = seg(x, y, 0.5, 0.5, 0.5, 0.26).min(seg(x, y, 0.5, 0.5, 0.69, 0.56)) - 0.06;
+            ring.min(hands)
+        },
+        "eye" => |x, y, _, _| {
+            let upper = (x - 0.5).hypot(y - 0.72) - 0.46;
+            let lower = (x - 0.5).hypot(y - 0.28) - 0.46;
+            let almond = upper.max(lower);
+            let ring = almond.abs() - 0.06;
+            let pupil = (x - 0.5).hypot(y - 0.5) - 0.13;
+            ring.min(pupil)
+        },
+        "eye_off" => |x, y, seg, _| {
+            let upper = (x - 0.5).hypot(y - 0.72) - 0.46;
+            let lower = (x - 0.5).hypot(y - 0.28) - 0.46;
+            let ring = upper.max(lower).abs() - 0.06;
+            let slash = seg(x, y, 0.16, 0.82, 0.84, 0.18) - 0.07;
+            ring.min(slash)
+        },
+        "play" => |x, y, _, _| {
+            let in_tri = (0.24..=0.82).contains(&x) && (y - 0.5).abs() <= (0.82 - x) * 0.56;
+            if in_tri { -0.05 } else { 0.05 }
+        },
+        "pause" => |x, y, _, bx| bx(x, y, 0.34, 0.5, 0.10, 0.30, 0.04).min(bx(x, y, 0.66, 0.5, 0.10, 0.30, 0.04)),
+        "folder" => |x, y, _, bx| bx(x, y, 0.5, 0.58, 0.36, 0.24, 0.07).min(bx(x, y, 0.32, 0.32, 0.18, 0.10, 0.05)),
+        "shield" => |x, y, _, bx| {
+            let top = bx(x, y, 0.5, 0.38, 0.30, 0.22, 0.06);
+            let bot = (x - 0.5).hypot((y - 0.50) * 0.85) - 0.32;
+            top.min(bot.max(0.45 - y))
+        },
+        "rotate" => |x, y, seg, _| {
+            let r = (x - 0.5).hypot(y - 0.5);
+            let arc = ((r - 0.33).abs() - 0.065).max(if x > 0.55 && y < 0.45 { 0.1 } else { -1.0 });
+            let arr = seg(x, y, 0.58, 0.18, 0.78, 0.24).min(seg(x, y, 0.78, 0.24, 0.70, 0.42)) - 0.06;
+            arc.min(arr)
+        },
+        "bolt" => |x, y, seg, _| {
+            seg(x, y, 0.58, 0.12, 0.28, 0.52)
+                .min(seg(x, y, 0.28, 0.52, 0.54, 0.52))
+                .min(seg(x, y, 0.54, 0.52, 0.42, 0.88))
+                - 0.08
+        },
+        "bt" => |x, y, seg, _| {
+            seg(x, y, 0.48, 0.14, 0.48, 0.86)
+                .min(seg(x, y, 0.48, 0.14, 0.74, 0.32))
+                .min(seg(x, y, 0.74, 0.32, 0.26, 0.66))
+                .min(seg(x, y, 0.26, 0.34, 0.74, 0.68))
+                .min(seg(x, y, 0.74, 0.68, 0.48, 0.86))
+                - 0.062
+        },
+        "cloud" => |x, y, _, bx| {
+            let b = bx(x, y, 0.52, 0.62, 0.32, 0.16, 0.14);
+            let c1 = (x - 0.36).hypot(y - 0.52) - 0.20;
+            let c2 = (x - 0.56).hypot(y - 0.44) - 0.23;
+            b.min(c1).min(c2)
+        },
+        "music" => |x, y, seg, _| {
+            let n1 = (x - 0.32).hypot(y - 0.74) - 0.12;
+            let n2 = (x - 0.70).hypot(y - 0.66) - 0.12;
+            let s1 = seg(x, y, 0.42, 0.72, 0.42, 0.24) - 0.055;
+            let s2 = seg(x, y, 0.80, 0.64, 0.80, 0.18) - 0.055;
+            let bar = seg(x, y, 0.42, 0.24, 0.80, 0.18) - 0.068;
+            n1.min(n2).min(s1).min(s2).min(bar)
+        },
+        "dots" => |x, y, _, _| {
+            ((x - 0.22).hypot(y - 0.5) - 0.10)
+                .min((x - 0.50).hypot(y - 0.5) - 0.10)
+                .min((x - 0.78).hypot(y - 0.5) - 0.10)
+        },
+        "user" => |x, y, _, _| {
+            let head = (x - 0.5).hypot(y - 0.30) - 0.16;
+            let body = ((x - 0.5).hypot((y - 0.84) * 0.85) - 0.34).max(y - 0.86);
+            head.min(body)
+        },
+        "screen" | "monitor" => |x, y, seg, bx| {
+            let frame = bx(x, y, 0.5, 0.42, 0.38, 0.26, 0.06).abs() - 0.055;
+            let stand = seg(x, y, 0.5, 0.68, 0.5, 0.84).min(seg(x, y, 0.30, 0.84, 0.70, 0.84)) - 0.06;
+            frame.min(stand)
+        },
+        "trash" => |x, y, seg, bx| {
+            let lid = seg(x, y, 0.20, 0.24, 0.80, 0.24).min(seg(x, y, 0.40, 0.16, 0.60, 0.16)) - 0.055;
+            let body = bx(x, y, 0.5, 0.56, 0.26, 0.28, 0.05).abs() - 0.055;
+            lid.min(body)
+        },
+        "grid" => |x, y, _, bx| {
+            bx(x, y, 0.30, 0.30, 0.14, 0.14, 0.04)
+                .min(bx(x, y, 0.70, 0.30, 0.14, 0.14, 0.04))
+                .min(bx(x, y, 0.30, 0.70, 0.14, 0.14, 0.04))
+                .min(bx(x, y, 0.70, 0.70, 0.14, 0.14, 0.04))
+        },
+        "coffee" => |x, y, seg, bx| {
+            let cup = bx(x, y, 0.44, 0.56, 0.24, 0.24, 0.06);
+            let h = ((x - 0.70).hypot(y - 0.54) - 0.12).abs() - 0.05;
+            let saucer = seg(x, y, 0.20, 0.84, 0.72, 0.84) - 0.05;
+            cup.min(h).min(saucer)
+        },
+        "phone" => |x, y, _, bx| {
+            let body = bx(x, y, 0.5, 0.5, 0.24, 0.38, 0.07).abs() - 0.055;
+            let dot = (x - 0.5).hypot(y - 0.76) - 0.055;
+            body.min(dot)
+        },
+        "term" => |x, y, seg, bx| {
+            let frame = bx(x, y, 0.5, 0.5, 0.38, 0.32, 0.06).abs() - 0.05;
+            let gt = seg(x, y, 0.26, 0.38, 0.42, 0.50).min(seg(x, y, 0.42, 0.50, 0.26, 0.62)) - 0.055;
+            let bar = seg(x, y, 0.50, 0.62, 0.72, 0.62) - 0.055;
+            frame.min(gt).min(bar)
+        },
+        "min" => |x, y, seg, _| seg(x, y, 0.20, 0.50, 0.80, 0.50) - 0.075,
+        _ => return None,
+    };
+    const OVER: i32 = 4;
+    let mut out = vec![0u8; (size * size) as usize];
+    let inv = 1.0 / (size as f32 * OVER as f32);
+    for j in 0..size {
+        for i in 0..size {
+            let mut hit = 0u32;
+            for sy in 0..OVER {
+                for sx in 0..OVER {
+                    let px = (i * OVER + sx) as f32 * inv + 0.5 * inv;
+                    let py = (j * OVER + sy) as f32 * inv + 0.5 * inv;
+                    if eval(px, py, &sd_seg, &sd_box) <= 0.0 {
+                        hit += 1;
+                    }
+                }
+            }
+            out[(j * size + i) as usize] = (hit * 255 / (OVER * OVER) as u32) as u8;
+        }
+    }
+    Some(out)
+}
+
 #[derive(Clone, Copy)]
 pub struct BoxStyle {
     pub fill: C,
@@ -1241,6 +1512,16 @@ pub fn icon7(name: &str) -> Option<&'static [&'static str; 7]> {
         "grid" => &["##.##..", "##.##..", ".......", "##.##..", "##.##..", ".......", "......."],
         "drag" => &["#.#.#.#", ".......", "#.#.#.#", ".......", "#.#.#.#", ".......", "#.#.#.#"],
         "eye" => &[".......", "..###..", ".#...#.", "#..#..#", ".#...#.", "..###..", "......."],
+        "eye_off" => &["......#", "..###.#", ".#..##.", "#..##.#", ".##..#.", ".###...", "#......"],
+        "spark" => &["...#...", "...#...", "..###..", "#######", "..###..", "...#...", "...#..."],
+        "emoji" => &[".#####.", "#.....#", "#.#.#.#", "#.....#", "#.#.#.#", "#..#..#", ".#####."],
+        "gamepad" => &[".......", ".#####.", "#.#.#.#", "###.###", "#.....#", "##...##", "......."],
+        "file" => &["#####..", "#...##.", "#....##", "#.####.", "#.#....", "#.####.", "#######"],
+        "rotate" => &["..####.", ".#...##", "#....##", "#......", "#.....#", ".#...#.", "..###.."],
+        "dock" => &[".......", ".......", ".......", "#######", "#.#.#.#", "#######", "......."],
+        "bulb" => &["..###..", ".#...#.", "#.....#", ".#...#.", "..###..", "..###..", "...#..."],
+        "shield" => &["..###..", "#######", "#.....#", "#..#..#", ".#...#.", "..#.#..", "...#..."],
+        "layers" => &["...#...", "..###..", ".#####.", "..###..", ".#...#.", "#.###.#", "..###.."],
         "music" => &["..####.", "..#..#.", "..#..#.", "..#..#.", "###.###", "###.###", "......."],
         "about" => &[".#####.", "#.....#", "#.#.#.#", "#.....#", ".#.#.#.", "..###..", "......."],
         "chart" => &["......#", ".....##", "...#.##", "..##.##", "#.##.##", "#.##.##", "#######"],

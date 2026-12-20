@@ -212,9 +212,14 @@ impl Icons {
 
     /// вид значков программ: тона палитры (ramp), пиксельные ли (iconPixel), в тонах палитры ли (iconTint)
     pub fn set_style(&mut self, ramp: [u32; 5], pixel: bool, tint: bool) {
+        let mode_changed = self.pixel != pixel;
         if (self.ramp, self.pixel, self.tint) != (ramp, pixel, tint) {
             (self.ramp, self.pixel, self.tint) = (ramp, pixel, tint);
-            self.imgs.retain(|k, _| !k.0.starts_with('\0'));
+            if mode_changed {
+                self.imgs.clear();
+            } else {
+                self.imgs.retain(|k, _| !k.0.starts_with('\0'));
+            }
             self.pixeled.clear();
         }
     }
@@ -257,8 +262,25 @@ impl Icons {
     }
 
     /// файл значка программы с запасными вариантами: имя, в нижнем регистре, «программа»
+    /// в непиксельном режиме (#57) приложения yami берут родной значок системной темы, если он есть
     fn app_path(&mut self, name: &str, size: i32) -> Option<PathBuf> {
         let low = name.to_lowercase();
+        if !self.pixel {
+            let sys: &[&str] = match low.as_str() {
+                "yami-files" => &["system-file-manager", "org.gnome.Nautilus", "folder"],
+                "yami-view" => &["image-viewer", "org.gnome.Loupe", "eog", "gwenview", "image-x-generic"],
+                "yami-play" => &["multimedia-video-player", "mpv", "vlc", "video-x-generic"],
+                "yami-shot" => &["applets-screenshooter", "accessories-screenshot", "camera-photo"],
+                "yami-connect" => &["kdeconnect", "phone", "smartphone"],
+                "yami-shell" | "yami" | "yami-greet" => &["preferences-desktop", "preferences-system"],
+                _ => &[],
+            };
+            for alt in sys {
+                if let Some(p) = self.find(alt, size) {
+                    return Some(p);
+                }
+            }
+        }
         self.find(name, size).or_else(|| if low != name { self.find(&low, size) } else { None }).or_else(|| self.find("application-x-executable", size))
     }
 
@@ -272,20 +294,32 @@ impl Icons {
         img
     }
 
-    /// запасной значок: окошко с полосой заголовка, клетками и в тонах палитры
+    /// запасной значок: окошко с полосой заголовка, клетками и в тонах палитры (гладкое при !pixel)
     fn generic(&mut self, size: i32) -> Option<std::rc::Rc<Img>> {
         const ART: [&str; 12] = ["oooooooooooo", "o3333333232o", "o3333333333o", "oooooooooooo", "o1111111111o", "o1222222221o", "o1211111121o", "o1211111121o", "o1222222221o", "o1111111111o", "o1111111111o", "oooooooooooo"];
-        let key = ("\0\0generic".to_string(), size);
+        let key = (if self.pixel { "\0\0generic" } else { "\0\0generic_s" }.to_string(), size);
         if let Some(i) = self.imgs.get(&key) {
             return i.clone();
         }
         if size <= 0 || size > 4096 {
             return None;
         }
-        let cell = (size / 14).max(1);
-        let off = (size - 12 * cell) / 2;
         let len = (size as usize).checked_mul(size as usize)?;
         let mut px = vec![0u32; len];
+        if !self.pixel {
+            let mut cv = crate::gfx::Canvas::new(&mut px, size, size);
+            let pad = (size / 12).max(1);
+            let rad = (size / 6).max(2);
+            let r = crate::gfx::R::new(pad, pad, (size - pad * 2).max(1), (size - pad * 2).max(1));
+            cv.rounded(r, rad, crate::gfx::C(0xff000000 | self.ramp[0]));
+            cv.rounded(crate::gfx::R::new(r.x + 1, r.y + 1, (r.w - 2).max(1), (r.h - 2).max(1)), (rad - 1).max(1), crate::gfx::C(0xff000000 | self.ramp[1]));
+            cv.rounded(crate::gfx::R::new(r.x + 2, r.y + 2, (r.w - 4).max(1), (r.h / 4).max(3)), (rad - 2).max(1), crate::gfx::C(0xff000000 | self.ramp[3]));
+            let img = std::rc::Rc::new(Img { w: size, h: size, px });
+            self.imgs.insert(key, Some(img.clone()));
+            return Some(img);
+        }
+        let cell = (size / 14).max(1);
+        let off = (size - 12 * cell) / 2;
         for (y, row) in ART.iter().enumerate() {
             for (x, ch) in row.bytes().enumerate() {
                 let c = match ch {

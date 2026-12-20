@@ -98,6 +98,7 @@ struct Lib {
     lib: P,
     new_memory_face: unsafe extern "C" fn(P, *const u8, c_long, c_long, *mut *mut FaceRec) -> c_int,
     set_char_size: unsafe extern "C" fn(*mut FaceRec, c_long, c_long, c_uint, c_uint) -> c_int,
+    select_size: Option<unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>,
     get_char_index: unsafe extern "C" fn(*mut FaceRec, c_ulong) -> c_uint,
     load_glyph: unsafe extern "C" fn(*mut FaceRec, c_uint, i32) -> c_int,
 }
@@ -115,7 +116,9 @@ const LOAD_NO_BITMAP: i32 = 1 << 3;
 /// штрихи (у лёгкого — только высоты, штрих так и остаётся двумя серыми столбцами; байткод шрифта
 /// FreeType 2.7+ по горизонтали не слушает). Проверено на Noto, Open Sans, Cantarell, DejaVu
 const HINT: i32 = 1 << 5;
+const LOAD_COLOR: i32 = 1 << 20;
 const PIXEL_MODE_GRAY: u8 = 2;
+const PIXEL_MODE_BGRA: u8 = 7;
 
 fn lib() -> Option<&'static Lib> {
     static L: OnceLock<Option<Lib>> = OnceLock::new();
@@ -141,6 +144,7 @@ fn lib() -> Option<&'static Lib> {
                     lib: std::ptr::null_mut(),
                     new_memory_face: std::mem::transmute::<P, unsafe extern "C" fn(P, *const u8, c_long, c_long, *mut *mut FaceRec) -> c_int>(sym("FT_New_Memory_Face\0")?),
                     set_char_size: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_long, c_long, c_uint, c_uint) -> c_int>(sym("FT_Set_Char_Size\0")?),
+                    select_size: sym("FT_Select_Size\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>(p)),
                     get_char_index: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_ulong) -> c_uint>(sym("FT_Get_Char_Index\0")?),
                     load_glyph: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_uint, i32) -> c_int>(sym("FT_Load_Glyph\0")?),
                 };
@@ -254,11 +258,87 @@ impl Face {
             let (w, h) = (b.width as usize, b.rows as usize);
             if b.pixel_mode == PIXEL_MODE_GRAY && w > 0 && h > 0 {
                 if let (Ok(wi), Ok(hi), Some(cov)) = (i32::try_from(w), i32::try_from(h), copy_bitmap(b.buffer, w, h, b.pitch)) {
-                    return Some(Glyph { w: wi, h: hi, left: s.bitmap_left, top: s.bitmap_top.saturating_neg(), adv, cov });
+                    return Some(Glyph { w: wi, h: hi, left: s.bitmap_left, top: s.bitmap_top.saturating_neg(), adv, cov, rgba: vec![] });
                 }
             }
-            Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![] })
+            Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] })
         }
+    }
+
+    /// цветной растровый глиф (CBDT/CBLC вроде Noto Color Emoji) через FreeType FT_LOAD_COLOR;
+    /// масштабируется до кегля em в предумноженный ARGB (как у Canvas)
+    pub fn color_glyph(&self, em: f32, ch: char) -> Option<Glyph> {
+        let l = lib()?;
+        let _g = LOCK.lock().ok()?;
+        // SAFETY: лицо живое, под замком
+        unsafe {
+            let fixed = (*self.face).num_fixed_sizes;
+            if fixed > 0 {
+                let sel = l.select_size?;
+                if self.size.load(std::sync::atomic::Ordering::Relaxed) != -1 {
+                    if sel(self.face, 0) != 0 {
+                        return None;
+                    }
+                    self.size.store(-1, std::sync::atomic::Ordering::Relaxed);
+                }
+            } else if !self.set(l, em) {
+                return None;
+            }
+            let gi = (l.get_char_index)(self.face, ch as c_ulong);
+            if gi == 0 || (l.load_glyph)(self.face, gi, LOAD_RENDER | LOAD_COLOR) != 0 {
+                return None;
+            }
+            let sp = (*self.face).glyph;
+            if sp.is_null() {
+                return None;
+            }
+            let b = &(*sp).bitmap;
+            let (w, h) = (b.width as usize, b.rows as usize);
+            if b.pixel_mode != PIXEL_MODE_BGRA || b.buffer.is_null() || w == 0 || h == 0 || w > 1024 || h > 1024 {
+                return None;
+            }
+            let stride = b.pitch.unsigned_abs() as usize;
+            if stride < w * 4 || stride > 4096 * 4 {
+                return None;
+            }
+            let th = em.round().clamp(8.0, 128.0) as usize;
+            let tw = ((w * th + h / 2) / h).clamp(1, 128);
+            let mut rgba = vec![0u32; tw * th];
+            // box-уменьшение предумноженного BGRA → предумноженный ARGB
+            for dy in 0..th {
+                let y0 = dy * h / th;
+                let y1 = ((dy + 1) * h / th).max(y0 + 1).min(h);
+                for dx in 0..tw {
+                    let x0 = dx * w / tw;
+                    let x1 = ((dx + 1) * w / tw).max(x0 + 1).min(w);
+                    let (mut sa, mut sr, mut sg, mut sb, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
+                    for sy in y0..y1 {
+                        let src_row = if b.pitch >= 0 { sy } else { h - 1 - sy };
+                        let row = b.buffer.add(src_row * stride);
+                        for sx in x0..x1 {
+                            let p = row.add(sx * 4);
+                            sb += *p as u64;
+                            sg += *p.add(1) as u64;
+                            sr += *p.add(2) as u64;
+                            sa += *p.add(3) as u64;
+                            n += 1;
+                        }
+                    }
+                    let div = n.max(1);
+                    let (a, r, g, bl) = ((sa / div) as u32, (sr / div) as u32, (sg / div) as u32, (sb / div) as u32);
+                    rgba[dy * tw + dx] = (a << 24) | (r << 16) | (g << 8) | bl;
+                }
+            }
+            let (wi, hi) = (tw as i32, th as i32);
+            Some(Glyph { w: wi, h: hi, left: 0, top: -(hi * 4 / 5), adv: wi + 2, cov: vec![], rgba })
+        }
+    }
+
+    pub fn has_char(&self, ch: char) -> bool {
+        let Some(l) = lib() else { return false };
+        let Ok(_g) = LOCK.lock() else { return false };
+        // SAFETY: лицо живое, под замком
+        unsafe { (l.get_char_index)(self.face, ch as c_ulong) != 0 }
     }
 
     /// ширина знака (px, после хинтинга)

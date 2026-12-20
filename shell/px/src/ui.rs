@@ -415,6 +415,36 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         self.button(r, "", icon, Tone::Ghost, false, true, act)
     }
 
+    /// кнопка вкладки боковой панели: значок и подпись выровнены по левому краю в одну вертикаль
+    pub fn tab_button(&mut self, r: R, text: &str, icon: &str, selected: bool, act: A) -> bool {
+        let t = self.t;
+        let hov = self.hover(r);
+        let down = hov && self.down;
+        let h = if hov { 1.0 } else { 0.0 };
+        let fill = if selected {
+            t.blood.lerp(t.surface_hi, h * 0.45)
+        } else {
+            t.selection.alpha(0.6 * h)
+        };
+        let on_deep = if crate::theme::lightness(fill) > 0.6 { crate::gfx::C::hex(0x0b0909) } else { crate::theme::WHITE };
+        let fg = if selected { on_deep } else { t.text_dim.lerp(t.text_hi, h) };
+        let ic = if selected { on_deep } else if hov { t.red } else { t.text_dim };
+        let d = if down { 1 } else { 0 };
+        if selected || hov {
+            let st = BoxStyle::new(fill, CLEAR).shadow(if selected { 2 } else { 0 }).bevel(selected).pressed(down);
+            self.cv.pxbox(R::new(r.x + d, r.y + d, r.w, r.h), &st);
+        }
+        let mut x = r.x + 10 + d;
+        if !icon.is_empty() {
+            self.cv.icon(icon, x, r.y + (r.h - 14) / 2 + d, 2, ic);
+            x += 22;
+        }
+        let avail = (r.right() - x - 6).max(0);
+        self.text_in(font::PX, R::new(x, r.y + d, avail, r.h), text, fg);
+        self.zone(r, act, Cur::Pointer);
+        hov
+    }
+
     /// пиксельный флажок: квадрат с «лампочкой» внутри и подпись
     pub fn toggle(&mut self, r: R, text: &str, hint: &str, on: bool, act: A) {
         let t = self.t;
@@ -435,8 +465,10 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
     #[allow(clippy::too_many_arguments)]
     pub fn slider(&mut self, r: R, text: &str, v: f32, vtext: &str, segments: i32, act: A) {
         let t = self.t;
-        self.text_in(font::PX, R::new(r.x, r.y, r.w - 80, 20), text, t.text);
-        self.text_right(font::PX, R::new(r.x, r.y, r.w, 20), vtext, t.red);
+        let vw = self.w(font::PX, vtext).min(r.w * 2 / 3);
+        let lw = (r.w - vw - 10).max(24);
+        self.text_in(font::PX, R::new(r.x, r.y, lw, 20), text, t.text);
+        self.text_right(font::PX, R::new(r.x + lw + 6, r.y, (r.w - lw - 6).max(0), 20), vtext, t.red);
         let g = R::new(r.x, r.y + 24, r.w, 12);
         let hov = self.hover(R::new(r.x, r.y + 18, r.w, 22));
         self.cv.gauge(g, segments, v, if hov { t.ember } else { t.red }, if hov { t.surface_hi } else { t.surface.lerp(t.border, 0.3) }, 2);

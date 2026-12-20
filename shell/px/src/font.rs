@@ -36,6 +36,8 @@ pub struct Glyph {
     pub top: i32,
     pub adv: i32,
     pub cov: Vec<u8>,
+    /// цветной растр ARGB (предумноженный) для растровых шрифтов эмодзи (CBDT/BGRA); для обычных букв пуст
+    pub rgba: Vec<u32>,
 }
 
 struct Src {
@@ -143,6 +145,9 @@ pub struct Fonts {
     // индексы в srcs: порядок поиска глифа для каждого вида
     chain_px: Vec<usize>,
     chain_jp: Vec<usize>,
+    /// ленивый цветной шрифт эмодзи (Noto Color Emoji и т.п.): открывается во FreeType только при первом эмодзи
+    color_emoji: Option<(String, u32)>,
+    color_emoji_ft: Option<Option<&'static crate::ft::Face>>,
     cache: HashMap<(Face, char), Option<Glyph>>,
     adv_cache: HashMap<(Face, char), i32>,
     pub ellipsis: &'static str,
@@ -167,18 +172,60 @@ fn fc_find(pattern: &str, want: Option<&str>) -> Option<(String, u32)> {
 }
 
 fn fc_match(pattern: &str, want: Option<&str>) -> Option<(String, u32)> {
-    let out = Command::new("fc-match").args(["-f", "%{family}\x1f%{file}\x1f%{index}", "--", pattern]).output().ok()?;
+    let query = fontconfig_pattern(pattern);
+    let out = Command::new("fc-match").args(["-f", "%{family}\x1f%{file}\x1f%{index}", "--", &query]).output().ok()?;
     let s = String::from_utf8_lossy(&out.stdout).to_string();
     let mut it = s.split('\x1f');
     let fam = it.next()?.to_lowercase();
     let file = it.next()?.to_string();
     let idx = it.next().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     if let Some(w) = want {
-        if !fam.contains(&w.to_lowercase()) {
+        // шаблон может содержать `:style=SemiBold` или хвост веса («Inter SemiBold», #53):
+        // fontconfig возвращает в %{family} только имя семейства без стиля
+        let (base, _) = split_font_style(w);
+        let base = base.to_lowercase();
+        if !base.is_empty() && !fam.contains(&base) {
             return None;
         }
     }
     Some((file, idx))
+}
+
+/// разобрать `"Inter SemiBold"` → `("Inter", "SemiBold")`; если уже есть `:` (`Inter:style=SemiBold`),
+/// вернуть семейство до `:` и пустой хвост (шаблон уже валиден для fontconfig)
+pub fn split_font_style(s: &str) -> (String, String) {
+    if let Some((head, _)) = s.split_once(':') {
+        return (head.trim().to_string(), String::new());
+    }
+    let mut words: Vec<&str> = s.split_whitespace().collect();
+    let mut tail: Vec<&str> = Vec::new();
+    while words.len() > 1 {
+        let last = words.last().copied().unwrap_or("");
+        let low = last.to_lowercase();
+        if matches!(
+            low.as_str(),
+            "thin" | "extralight" | "ultralight" | "light" | "regular" | "book" | "medium" | "semibold" | "demibold" | "bold" | "extrabold" | "ultrabold" | "black" | "heavy" | "italic" | "oblique" | "condensed" | "narrow" | "wide"
+        ) {
+            tail.push(words.pop().unwrap_or(""));
+        } else {
+            break;
+        }
+    }
+    tail.reverse();
+    (words.join(" "), tail.join(" "))
+}
+
+/// перевести `"Inter SemiBold"` в шаблон fontconfig `"Inter:style=SemiBold"` (#53)
+fn fontconfig_pattern(pattern: &str) -> String {
+    if pattern.contains(':') {
+        return pattern.to_string();
+    }
+    let (base, style) = split_font_style(pattern);
+    if style.is_empty() {
+        pattern.to_string()
+    } else {
+        format!("{base}:style={style}")
+    }
 }
 
 /// Загруженные файлы живут до конца процесса. Смена шрифта повторно использует те же байты.
@@ -297,6 +344,8 @@ impl Fonts {
             srcs,
             chain_px,
             chain_jp,
+            color_emoji: fc_find("emoji", None),
+            color_emoji_ft: None,
             cache: HashMap::new(),
             adv_cache: HashMap::new(),
             ellipsis: "…",
@@ -322,7 +371,7 @@ impl Fonts {
         }
         let chain_px: Vec<usize> = (0..srcs.len()).collect();
         let chain_jp: Vec<usize> = chain_px.iter().rev().copied().collect();
-        Fonts { srcs, chain_px, chain_jp, cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis }
+        Fonts { srcs, chain_px, chain_jp, color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis }
     }
 
     fn chain(&self, k: Kind) -> &[usize] {
@@ -381,22 +430,41 @@ impl Fonts {
         None
     }
 
+    fn color_ft(&mut self) -> Option<&'static crate::ft::Face> {
+        if let Some(ft) = self.color_emoji_ft {
+            return ft;
+        }
+        let ft = self.color_emoji.clone().and_then(|(f, i)| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i)));
+        self.color_emoji_ft = Some(ft);
+        ft
+    }
+
     pub fn advance(&mut self, face: Face, ch: char) -> i32 {
+        if matches!(ch, '\u{FE0F}' | '\u{FE0E}' | '\u{200D}') {
+            return 0;
+        }
         if let Some(a) = self.adv_cache.get(&(face, ch)) {
             return *a;
         }
-        let a = match self.pick(face, ch) {
-            Some((i, g)) => {
-                let src = &self.srcs[i];
-                if let Some(a) = src.ft.and_then(|f| f.advance(self.em(face) * src.k, ch)) {
-                    a
-                } else if let Some(f) = src.font.as_ref() {
-                    f.as_scaled(Self::scale(f, self.em(face) * src.k)).h_advance(g).round() as i32
-                } else {
-                    (face.px / 2) as i32
+        let a = if (ch as u32) >= 0x1F000 && self.color_ft().is_some_and(|ft| ft.has_char(ch)) {
+            self.em(face).round().clamp(8.0, 128.0) as i32 + 2
+        } else {
+            match self.pick(face, ch) {
+                Some((i, g)) => {
+                    let src = &self.srcs[i];
+                    if let Some(a) = src.ft.and_then(|f| f.advance(self.em(face) * src.k, ch)) {
+                        a
+                    } else if let Some(f) = src.font.as_ref() {
+                        f.as_scaled(Self::scale(f, self.em(face) * src.k)).h_advance(g).round() as i32
+                    } else {
+                        (face.px / 2) as i32
+                    }
                 }
+                None if (ch as u32) >= 0x203C && self.color_ft().is_some_and(|ft| ft.has_char(ch)) => {
+                    self.em(face).round().clamp(8.0, 128.0) as i32 + 2
+                }
+                None => (face.px / 2) as i32,
             }
-            None => (face.px / 2) as i32,
         };
         if self.adv_cache.len() >= 6000 {
             self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);
@@ -424,12 +492,26 @@ impl Fonts {
     }
 
     fn raster(&mut self, face: Face, ch: char) -> Option<Glyph> {
+        if matches!(ch, '\u{FE0F}' | '\u{FE0E}' | '\u{200D}') {
+            return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv: 0, cov: vec![], rgba: vec![] });
+        }
+        let em = self.em(face);
+        if (ch as u32) >= 0x1F000 {
+            if let Some(g) = self.color_ft().and_then(|ft| ft.color_glyph(em, ch)) {
+                return Some(g);
+            }
+        }
         let adv = self.advance(face, ch);
         let (i, gid) = match self.pick(face, ch) {
             Some(x) => x,
             None => {
+                if (ch as u32) >= 0x203C {
+                    if let Some(g) = self.color_ft().and_then(|ft| ft.color_glyph(em, ch)) {
+                        return Some(g);
+                    }
+                }
                 // нет нигде — пустой квадратик нужной ширины
-                return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![] });
+                return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
             }
         };
         let src = &self.srcs[i];
@@ -437,12 +519,12 @@ impl Fonts {
             return Some(Glyph { adv, ..g });
         }
         let Some(font) = src.font.as_ref() else {
-            return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![] });
+            return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
         };
         let scale = Self::scale(font, self.em(face) * src.k);
         let glyph = gid.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
         let Some(og) = font.outline_glyph(glyph) else {
-            return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![] });
+            return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
         };
         let b = og.px_bounds();
         let w = b.width().ceil().clamp(0.0, 4096.0) as i32;
@@ -462,7 +544,7 @@ impl Fonts {
                 }
             }
         });
-        Some(Glyph { w, h, left: b.min.x.round() as i32, top: b.min.y.round() as i32, adv, cov })
+        Some(Glyph { w, h, left: b.min.x.round() as i32, top: b.min.y.round() as i32, adv, cov, rgba: vec![] })
     }
 
     pub fn width(&mut self, face: Face, s: &str) -> i32 {
@@ -588,7 +670,7 @@ mod tests {
 
     #[test]
     fn glyph_cache_keeps_fresh_high_codepoint_on_prune() {
-        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis: ".." };
+        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis: ".." };
         // забиваем кеш 6005 записями < 0x500 в разных кеглях, чтобы простой retain не опустил длину ниже 6000
         for sz in 10..20u16 {
             for cp in 0x20..0x280u32 {
@@ -600,5 +682,14 @@ mod tests {
         assert!(f.cache.len() > 6000);
         assert!(f.glyph(PX, '■').is_some());
         assert!(f.glyph(PX, '…').is_some());
+    }
+
+    #[test]
+    fn split_font_style_parses_weights_and_colon_patterns() {
+        assert_eq!(split_font_style("Inter SemiBold"), ("Inter".into(), "SemiBold".into()));
+        assert_eq!(split_font_style("JetBrains Mono Bold Italic"), ("JetBrains Mono".into(), "Bold Italic".into()));
+        assert_eq!(split_font_style("Inter:style=SemiBold"), ("Inter".into(), String::new()));
+        assert_eq!(fontconfig_pattern("Inter SemiBold"), "Inter:style=SemiBold");
+        assert_eq!(fontconfig_pattern("Inter:style=SemiBold"), "Inter:style=SemiBold");
     }
 }

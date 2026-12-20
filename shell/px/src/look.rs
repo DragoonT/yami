@@ -23,6 +23,9 @@ pub struct Look {
     pub anim_speed: f32,
     pub icon_theme: String,
     pub blur: bool,
+    /// затемнение под модальными окнами (0..0.8) и строки развёртки
+    pub dim: f32,
+    pub scanlines: bool,
     /// значки программ пиксельными в палитре
     pub icon_pixel: bool,
     /// пиксельные значки в тонах палитры, а не в своих цветах
@@ -148,6 +151,8 @@ impl Look {
             anim_speed: f("animSpeed", 1.0).clamp(0.1, 10.0),
             icon_theme: s("iconTheme"),
             blur: b("blur", b("blurShell", !plain)) && !lite,
+            dim: f("dim", 0.45).clamp(0.0, 0.85),
+            scanlines: b("scanlines", false) && !lite,
             icon_pixel: b("iconPixel", !plain),
             icon_tint: b("iconTint", false),
             font_shell: if font.is_empty() { s("fontShell") } else { font },

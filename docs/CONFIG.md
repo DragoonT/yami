@@ -8,7 +8,8 @@ of the file is kept), unknown keys are ignored: `yami-shell config check` lists 
 
 | File | Owner | Edit by hand |
 |---|---|---|
-| `~/.config/yami/shell.json` | the shell; yami-files, yami-view and `yami recolor` read the look from it | yes, live |
+| `~/.config/yami/shell.json` | the shell; yami-files, yami-view and `yami recolor` read the look from it (supports JSONC `//`, `/* */` comments and trailing commas) | yes, live |
+| `~/.config/yami/conf.d/*.json`, `*.jsonc` | **you**: modular drop-in overrides layered alphabetically on top of `shell.json` (`yami config split` / `merge` / `files`) | yes, live |
 | `~/.config/yami/files.json` | yami-files | yes (read at start) |
 | `~/.config/yami/style.json`, `style.<module>.json` | the look of every module (the shell writes it from settings → look) | yes |
 | `~/.config/yami/scripts/` | **you**: bar modules and widgets from scripts | yes |
@@ -35,7 +36,7 @@ of the file is kept), unknown keys are ignored: `yami-shell config check` lists 
 prints the help instead of starting the shell. `yami help <command>` explains one command.
 
 ```sh
-yami open settings:updates                # a panel: launcher clipboard settings[:tab] power lock walls screenshot cal sound media net bt sys profile tray weather privacy
+yami open settings:updates                # a panel: launcher clipboard emoji settings[:tab] power lock walls screenshot cal sound media net bt sys profile tray weather privacy
 yami palette | yami palette ash | yami palette '#3a9fd0' | yami palette wallpaper
 yami palette show | yami palette export NAME   # every colour with its hex (the {{names}} of templates); the palette as a saved theme
 yami wallpaper ~/Pictures/x.png           # no path: the palette's pixel wallpaper
@@ -62,7 +63,11 @@ yami msg <command>                        # raw shell command (yami help msg)
 yami msg launcher TEXT                    # the launcher with the text typed in: ?setting, /file, >command (for a key)
 yami msg bright up|down|+N|-N|N           # brightness: the laptop screen, else the monitor in focus over DDC/CI (the brightness keys)
 yami msg control                          # the control center (Mod+A)
+yami msg emoji                            # pixel emoji picker (Mod+Period)
+yami msg autorotate                       # toggle auto-rotation via iio-sensor-proxy
+yami msg touchpad on|off                  # show touchpad status OSD
 yami-shell config list                    # every key = value; * marks what differs from the default
+yami-shell config files | split | merge   # inspect conf.d/ drop-ins, split shell.json into clean files, or merge back
 yami-shell config get dockPins
 yami-shell config set dockSide '"left"'   # VALUE is JSON; a bare word is taken as a string
 yami-shell config set animSpeed 0.7

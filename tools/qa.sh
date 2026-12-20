@@ -83,6 +83,18 @@ if ((VISUAL)); then
   case "$OUT" in "" | / | "$HOME" | "$ROOT") echo "qa: refusing unsafe --visual output dir: $OUT" >&2; exit 2 ;; esac
   rm -rf -- "$OUT"
   mkdir -p "$OUT/niri" "$OUT/hyprland" "$OUT/sway" "$OUT/wlr" "$OUT/agents-yami" "$OUT/agents-plain"
+  # ensure Tiny5/DotGothic16 from $ROOT/fonts are visible to fontconfig even on machines without them installed
+  if [[ -d $ROOT/fonts ]] && [[ "$(fc-match -f '%{family}' Tiny5 2>/dev/null)" != "Tiny5" ]]; then
+    cat >"$TMP/fonts.conf" <<EOF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <dir>$ROOT/fonts</dir>
+</fontconfig>
+EOF
+    export FONTCONFIG_FILE="$TMP/fonts.conf"
+  fi
   targets=(bar launcher power popup:control popup:sound popup:net settings:color settings:terminal settings:sound settings:net settings:keys settings:agents welcome:hello welcome:modules lock notif dock)
   if env -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u I3SOCK "$BIN" shot "${targets[@]}" --defaults --fit --lang en -o "$OUT/niri" >"$TMP/vis-niri.log" 2>&1; then
     ok "rendered niri panels (${#targets[@]} targets)"

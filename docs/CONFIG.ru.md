@@ -9,7 +9,8 @@
 
 | Файл | Чей | Править руками |
 |---|---|---|
-| `~/.config/yami/shell.json` | шелла; yami-files, yami-view и `yami recolor` берут из него вид | да, на лету |
+| `~/.config/yami/shell.json` | шелла; yami-files, yami-view и `yami recolor` берут из него вид (поддерживает комментарии JSONC `//`, `/* */` и висячие запятые) | да, на лету |
+| `~/.config/yami/conf.d/*.json`, `*.jsonc` | **твоя**: модульные файлы-перекрытия поверх `shell.json` по алфавиту (`yami config split` / `merge` / `files`) | да, на лету |
 | `~/.config/yami/files.json` | yami-files | да (читается при запуске) |
 | `~/.config/yami/style.json`, `style.<module>.json` | вид всех модулей (шелл пишет его из настроек → вид) | да |
 | `~/.config/yami/scripts/` | **твоя**: модули бара и виджеты из скриптов | да |
@@ -36,7 +37,7 @@
 справку, а не запускает шелл. `yami help <команда>` объясняет одну команду.
 
 ```sh
-yami open settings:updates                # панель: launcher clipboard settings[:вкладка] power lock walls screenshot cal sound media net bt sys profile tray weather privacy
+yami open settings:updates                # панель: launcher clipboard emoji settings[:вкладка] power lock walls screenshot cal sound media net bt sys profile tray weather privacy
 yami palette | yami palette ash | yami palette '#3a9fd0' | yami palette wallpaper
 yami palette show | yami palette export NAME   # все цвета с HEX ({{имена}} для шаблонов); палитра как сохранённая тема
 yami wallpaper ~/Pictures/x.png           # без пути: пиксельные обои палитры
@@ -63,7 +64,11 @@ yami msg <command>                        # сырая команда шеллу
 yami msg launcher TEXT                    # лаунчер с уже набранным текстом: ?настройка, /файл, >команда (для клавиши)
 yami msg bright up|down|+N|-N|N           # яркость: экран ноутбука, иначе монитор с фокусом по DDC/CI (клавиши яркости)
 yami msg control                          # центр управления (Mod+A)
+yami msg emoji                            # пиксельный выбор эмодзи (Mod+Period)
+yami msg autorotate                       # переключить автоповорот по iio-sensor-proxy
+yami msg touchpad on|off                  # показать OSD состояния тачпада
 yami-shell config list                    # каждый ключ = значение; * — то, что отличается от умолчания
+yami-shell config files | split | merge   # показать файлы conf.d/, разбить shell.json по категориям или собрать обратно
 yami-shell config get dockPins
 yami-shell config set dockSide '"left"'   # ЗНАЧЕНИЕ — JSON; голое слово считается строкой
 yami-shell config set animSpeed 0.7

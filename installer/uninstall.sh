@@ -72,8 +72,9 @@ uninstall() {
   else
     yami_bin="$(command -v yami-shell 2>/dev/null || true)"
   fi
-  # первым: скрипт экрана входа лежит в том, что удаляется ниже
-  uninstall_login || return 1
+  # первым: скрипт экрана входа лежит в том, что удаляется ниже (ошибка не должна обрывать очистку)
+  local rc=0
+  uninstall_login || { warn "login screen uninstall had errors — continuing cleanup"; rc=1; }
   # запомнить до disconnect, принадлежал ли niri/config.kdl yami (иначе disconnect удалит его до проверки ниже)
   local niri_was_yami=0
   grep -qE '"yami-binds.kdl"|^// niri.s config: yours. yami adds itself' "$CFG/niri/config.kdl" 2>/dev/null && niri_was_yami=1
@@ -100,7 +101,7 @@ uninstall() {
     rm -f -- "$BIN/niri"
   fi
   rm -rf -- "$HOME/.local/lib/yami-niri" "$HOME/.local/lib/yami"
-  rm -f -- "$BIN/yami-shell" "$BIN/yami" "$STATE/install.json" "$STATE/no-monocraft" "$STATE/update.json" "$STATE/update-keys" \
+  rm -f -- "$BIN/yami-shell" "$BIN/yami" "$STATE/install.json" "$STATE/no-monocraft" "$STATE/update.json" "$STATE/update-keys" "$STATE/shell.last-good.json" "$STATE/login-dm" \
     "$CFG/environment.d/60-yami-path.conf" "$CFG/systemd/user/niri.service.d/60-yami-path.conf" "$CFG/fontconfig/conf.d/50-yami-pixel.conf" \
     "$CFG"/niri/yami-{local,binds,fx,colors,cursor}.kdl "$CFG/niri/.yami"
   local data="${XDG_DATA_HOME:-$HOME/.local/share}"

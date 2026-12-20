@@ -136,6 +136,9 @@ do_dotfiles() {
   # a weak or virtual machine (old laptop, VM, no GPU acceleration) starts in lite mode: no blur,
   # no animations; settings → look turns it off. A file that already says `lite` is left alone
   "$BIN/yami-shell" config lite-auto
+  # omit bar / control-center modules for hardware this machine does not have (Wi-Fi, Bluetooth,
+  # battery, backlight, fingerprint); user can add any of them back in settings at any time
+  "$BIN/yami-shell" config hw-auto
   # yami's part of niri or Hyprland (skipped when --no-wm-config was passed)
   if ((WM_CONFIG)); then
     if [[ $WM == hyprland ]]; then

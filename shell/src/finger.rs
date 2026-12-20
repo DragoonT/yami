@@ -487,6 +487,7 @@ impl App {
                 if f.selected.is_empty() {
                     f.selected = f.enrolled.first().cloned().unwrap_or_else(|| "right-index-finger".into());
                 }
+                self.st.mods_here.hw.fingerprint = present;
                 self.dirty(&SKind::Modal);
             }
             FEv::EnrollProgress { finger, stage, total, hint } => {

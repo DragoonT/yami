@@ -711,7 +711,11 @@ pub fn run() {
     let ksi_mgr: Option<ksi_mgr::ZwpKeyboardShortcutsInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let frac_mgr: Option<frac_mgr::WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
 
-    let set = Settings::load();
+    let fresh_cfg = !config::settings_path().exists();
+    let mut set = Settings::load();
+    if fresh_cfg {
+        crate::hw::apply_fresh(&mut set, &crate::hw::Hw::probe_fast());
+    }
     crate::i18n::set(&set.lang);
     let iset = icon_set(&set.icon_theme);
     let mut icons = Icons::new(&iset);
@@ -821,6 +825,9 @@ pub fn run() {
     }
     // телефон (yami-connect): служба и подписка на её состояние, если модуль стоит
     app.st.mods_here = crate::welcome::Here::probe();
+    if app.st.mods_here.hw.fingerprint {
+        app.finger_probe();
+    }
     app.phone_start();
     crate::profile::refresh(None, tx.clone());
     audio::spawn(tx.clone());

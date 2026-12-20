@@ -73,6 +73,11 @@ impl App {
             Modal::Reply | Modal::Walls => {}
             Modal::Settings => {
                 self.st.mods_here = crate::welcome::Here::probe();
+                if self.st.finger.probed {
+                    self.st.mods_here.hw.fingerprint = self.st.finger.present;
+                } else if self.st.mods_here.hw.fingerprint {
+                    self.finger_probe();
+                }
                 self.phone_start();
                 self.tab_probe();
                 self.st.hex.set(&self.st.set.accent.clone());

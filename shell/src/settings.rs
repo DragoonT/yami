@@ -124,19 +124,26 @@ pub fn view_h() -> i32 {
     body_rect(SIZE.0, SIZE.1, SIDE_W).h
 }
 
+const FOOT_H: i32 = 34;
+
+fn show_tab(st: &State, id: &str, searching: bool) -> bool {
+    st.mods_here.shows_with(id, st.set.show_all_tabs || searching)
+}
+
 fn side_rect(h: i32, sw: i32) -> R {
     R::new(1, 31, sw, h - 6 - 32)
 }
 
-fn list_rect(h: i32, sw: i32) -> R {
+fn list_rect(h: i32, sw: i32, has_foot: bool) -> R {
     let s = side_rect(h, sw);
-    R::new(s.x, s.y + SEARCH_H, s.w, (s.h - SEARCH_H).max(0))
+    let foot = if has_foot { FOOT_H } else { 0 };
+    R::new(s.x, s.y + SEARCH_H, s.w, (s.h - SEARCH_H - foot).max(0))
 }
 
 /// ширина колонки вкладок: по самой длинной вкладке на языке интерфейса (немецкие длиннее
 /// русских), не уже SIDE_W и не шире SIDE_W + 36; высоты от неё не зависят
 fn side_w(ui: &mut Ui, st: &State) -> i32 {
-    let longest = GROUPS.iter().flat_map(|g| g.1.iter()).filter(|tb| st.mods_here.shows(tb.id)).map(|tb| ui.w(PX, tb.name)).max().unwrap_or(0);
+    let longest = GROUPS.iter().flat_map(|g| g.1.iter()).filter(|tb| show_tab(st, tb.id, false)).map(|tb| ui.w(PX, tb.name)).max().unwrap_or(0);
     // поля колонки 2×8, значок 14 + 7, по 8 у краёв кнопки
     (longest + 16 + 21 + 16).clamp(SIDE_W, SIDE_W + 36)
 }
@@ -185,15 +192,17 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     if st.set_search.text.is_empty() {
         ui.cv.icon("search", sr.right() - 20, sr.cy() - 7, 2, t.text_faint);
     }
-    let list = list_rect(h, sw);
+    let has_foot = st.mods_here.has_hidden_hw();
+    let list = list_rect(h, sw, has_foot);
     ui.cv.fill(R::new(side.x + 8, list.y - 1, side.w - 16, 1), t.border.alpha(0.5));
     ui.zone(list, Act::SSideScroll, Cur::Default);
     ui.cv.push_clip(list);
     let q = st.set_search.text.trim().to_lowercase();
+    let searching = !q.is_empty();
     let mut y = list.y + 6 - st.stab_scroll;
     let mut shown_any = false;
     for (gname, tabs) in GROUPS {
-        let matched: Vec<&Tab> = tabs.iter().filter(|tb| st.mods_here.shows(tb.id) && tab_matches(tb, &q)).collect();
+        let matched: Vec<&Tab> = tabs.iter().filter(|tb| show_tab(st, tb.id, searching) && tab_matches(tb, &q)).collect();
         if matched.is_empty() {
             continue;
         }
@@ -218,6 +227,13 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     st.stab_h.set(side_full);
     ui.cv.pop_clip();
     scrollbar(ui, R::new(list.right() - 5, list.y + 2, 4, list.h - 4), list.h, side_full, st.stab_scroll);
+    if has_foot {
+        let fy = list.bottom();
+        ui.cv.fill(R::new(side.x + 8, fy, side.w - 16, 1), t.border.alpha(0.5));
+        let lbl = if st.set.show_all_tabs { "скрыть лишнее" } else { "все разделы" };
+        let ic = if st.set.show_all_tabs { "eye" } else { "eye_off" };
+        ui.button(R::new(side.x + 8, fy + 5, side.w - 16, 24), lbl, ic, crate::ui::Tone::Ghost, st.set.show_all_tabs, true, Act::SBool("show_all_tabs"));
+    }
     // содержимое: фон-зона для колеса, вкладка со сдвигом, полоса прокрутки справа
     let body = body_rect(w, h, sw);
     let tb = find(st.stab).unwrap_or(&GROUPS[0].1[0]);
@@ -253,7 +269,7 @@ impl App {
     /// колесо над списком вкладок
     pub fn settings_side_scroll(&mut self, d: i32) {
         let h = SIZE.1;
-        let max = (self.st.stab_h.get() - list_rect(h, SIDE_W).h).max(0);
+        let max = (self.st.stab_h.get() - list_rect(h, SIDE_W, self.st.mods_here.has_hidden_hw()).h).max(0);
         self.st.stab_scroll = (self.st.stab_scroll + d * WHEEL).clamp(0, max);
         self.dirty(&SKind::Modal);
     }
@@ -357,7 +373,7 @@ impl App {
                 Keysym::Return | Keysym::KP_Enter => {
                     if f == "set_search" {
                         let q = self.st.set_search.text.trim().to_lowercase();
-                        if let Some(tb) = tabs().find(|tb| self.st.mods_here.shows(tb.id) && tab_matches(tb, &q)) {
+                        if let Some(tb) = tabs().find(|tb| show_tab(&self.st, tb.id, !q.is_empty()) && tab_matches(tb, &q)) {
                             self.st.stab = tb.id;
                             self.st.sscroll = (0, tb.id);
                             self.tab_probe();
@@ -493,7 +509,7 @@ impl App {
             Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Down | Keysym::Up => {
                 let back = e.keysym == Keysym::ISO_Left_Tab || e.keysym == Keysym::Up || self.mods.shift;
                 let q = self.st.set_search.text.trim().to_lowercase();
-                let ids: Vec<&'static str> = tabs().filter(|t| self.st.mods_here.shows(t.id) && tab_matches(t, &q)).map(|t| t.id).collect();
+                let ids: Vec<&'static str> = tabs().filter(|t| show_tab(&self.st, t.id, !q.is_empty()) && tab_matches(t, &q)).map(|t| t.id).collect();
                 if ids.is_empty() {
                     return;
                 }

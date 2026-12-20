@@ -16,6 +16,7 @@ const HELP: &str = "yami-shell config [list | get KEY | set KEY VALUE | reset [K
   merge           merge ~/.config/yami/conf.d/*.json back into shell.json
   kdl [yami]      what the shell writes to ~/.config/yami/niri/rules.kdl (yami: as for yami-niri)
   lite-auto       lite mode on when this machine is weak or virtual and the file has no `lite` yet
+  hw-auto         omit bar/control modules for absent hardware (Wi-Fi, BT, battery, backlight, fingerprint) when unset
   seed K=V …      (the installer) set keys in the file as they are: true/false or a string; look=\"78 0 100 50\"
   restyle \"LIST\" C  (the installer) what to restyle: themeApps = LIST, cursor = yami or system
   portals         write portal configs (niri, Hyprland, sway) for installed modules
@@ -302,6 +303,43 @@ pub fn config(args: &[String]) -> i32 {
                 return 1;
             }
             println!("lite mode on: {why}");
+        }
+        // установщик, чистая установка: убрать из начального бара и центра управления отсутствующее железо
+        // (Wi-Fi, Bluetooth, батарея, подсветка, отпечаток); заданные пользователем ключи не трогаем
+        ["hw-auto"] => {
+            let mut d = file_json();
+            let hw = crate::hw::Hw::probe();
+            let def = Settings::default();
+            let mut changed = Vec::new();
+            if !d.contains_key("barRight") {
+                let has_ddc = crate::proc::have("ddcutil");
+                let bar = crate::hw::filter_bar_right(def.bar_right.clone(), &hw, has_ddc);
+                if bar != def.bar_right {
+                    d.insert("barRight".into(), serde_json::json!(bar));
+                    changed.push("barRight");
+                }
+            }
+            if !d.contains_key("controlTiles") {
+                let tiles = crate::hw::filter_control_tiles(def.control_tiles.clone(), &hw);
+                if tiles != def.control_tiles {
+                    d.insert("controlTiles".into(), serde_json::json!(tiles));
+                    changed.push("controlTiles");
+                }
+            }
+            if !d.contains_key("fingerLock") && !hw.fingerprint {
+                d.insert("fingerLock".into(), Value::Bool(false));
+                changed.push("fingerLock");
+            }
+            if !d.contains_key("btReconnect") && !hw.bt {
+                d.insert("btReconnect".into(), Value::Bool(false));
+                changed.push("btReconnect");
+            }
+            if !changed.is_empty() {
+                if !write_raw(d) {
+                    return 1;
+                }
+                println!("hardware defaults applied: {}", changed.join(", "));
+            }
         }
         ["check"] => {
             let (bad, unknown) = Settings::problems(&file_json());

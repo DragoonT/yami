@@ -625,6 +625,9 @@ pub struct Settings {
     pub portal_files: bool,
     /// управлять ~/.config/xdg-desktop-portal/*-portals.conf (выкл — yami не трогает порталы)
     pub manage_portals: bool,
+    /// показывать все аппаратные разделы и опции (Bluetooth, отпечаток, тачпад, автоповорот),
+    /// даже если устройство не найдено в системе
+    pub show_all_tabs: bool,
 
     // обновления (update.rs)
     /// проверять сама раз в updateEvery часов (0 — только по кнопке)
@@ -965,6 +968,7 @@ impl Default for Settings {
             audio_names: Default::default(),
             portal_files: true,
             manage_portals: false,
+            show_all_tabs: false,
             update_check: true,
             update_every: 6,
             update_channel: "release".into(),

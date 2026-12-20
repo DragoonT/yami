@@ -346,9 +346,11 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     }
     ui.text_in(PX, R::new(b.x, y, b.w, 20), if crisp { "масштаб целый — пиксели чёткие" } else { "дробный масштаб размывает пиксельный шрифт" }, if crisp { t.text_faint } else { t.ember });
     y += 26;
-    let ghint = if st.gyro_ok { "по датчику iio-sensor-proxy" } else { "нужен iio-sensor-proxy и акселерометр" };
-    ui.toggle(R::new(b.x, y, b.w, 38), "автоповорот экрана", ghint, st.set.auto_rotate, Act::SBool("auto_rotate"));
-    y += 46;
+    if st.gyro_ok || st.mods_here.hw.gyro || st.set.auto_rotate || st.set.show_all_tabs {
+        let ghint = if st.gyro_ok { "по датчику iio-sensor-proxy" } else { "нужен iio-sensor-proxy и акселерометр" };
+        ui.toggle(R::new(b.x, y, b.w, 38), "автоповорот экрана", ghint, st.set.auto_rotate, Act::SBool("auto_rotate"));
+        y += 46;
+    }
     // применить / откат
     let by = y.max(b.bottom() - 28);
     if let Some((_, at)) = &d.revert {

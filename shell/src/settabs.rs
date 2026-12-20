@@ -546,31 +546,39 @@ pub(crate) fn tab_input(ui: &mut Ui, st: &State, b: R) {
     }
     let s = &st.set;
     let half = (b.w - 20) / 2;
+    let tp = st.mods_here.hw.touchpad || s.show_all_tabs;
     // у niri флаг из подключённого конфига своим не выключить — потому переключатели здесь
-    let mut y = title(ui, b.x, b.y, b.w, "мышь и тачпад");
+    let mut y = title(ui, b.x, b.y, b.w, if tp { "мышь и тачпад" } else { "мышь" });
     ui.toggle(R::new(b.x, y, b.w, 40), "фокус за мышью", "окно под курсором получает клавиатуру; без него — по щелчку", s.focus_follows_mouse, Act::SBool("focus_follows_mouse"));
     y += 46;
     if crate::comp::niri() {
         ui.toggle(R::new(b.x, y, b.w, 40), "листать у края экрана", "вести мышь к краю — соседняя колонка входит в вид", s.edge_scroll, Act::SBool("edge_scroll"));
         y += 46;
     }
-    ui.toggle(R::new(b.x, y, half, 40), "касание — щелчок", "лёгкое касание тачпада", s.touchpad_tap, Act::SBool("touchpad_tap"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "естественная прокрутка", "тачпад листает, как телефон", s.touchpad_natural, Act::SBool("touchpad_natural"));
-    y += 46;
-    ui.toggle(R::new(b.x, y, half, 40), "отключать при печати", "молчит, пока печатаешь", s.touchpad_dwt, Act::SBool("touchpad_dwt"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "тащить касанием", "удерживая, двигать окна", s.touchpad_drag, Act::SBool("touchpad_drag"));
-    y += 46;
-    ui.toggle(R::new(b.x, y, half, 40), "средняя кнопка тремя пальцами", "трёхпальцевый щелчок", s.touchpad_middle, Act::SBool("touchpad_middle"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "естественная прокрутка мыши", "колесо листает, как телефон", s.pointer_natural, Act::SBool("pointer_natural"));
-    y += 46;
-    ui.toggle(R::new(b.x, y, b.w, 40), "мышь для левши", "кнопки наоборот", s.pointer_left, Act::SBool("pointer_left"));
-    y += 46;
-    opt_btn(ui, R::new(b.x, y, b.w, 26), "клик тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_CLICK_METHODS, &s.touchpad_click_method), Act::SCycle("touchpad_click_method"));
-    y += 32;
-    opt_btn(ui, R::new(b.x, y, b.w, 26), "прокрутка тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_SCROLL_METHODS, &s.touchpad_scroll_method), Act::SCycle("touchpad_scroll_method"));
-    y += 34;
-    ui.slider(R::new(b.x, y, half, 40), "скорость мыши", (s.pointer_accel + 1.0) / 2.0, &format!("{:.1}", s.pointer_accel), 20, Act::SSlider("pointer_accel", -1.0, 1.0, 20));
-    ui.slider(R::new(b.x + half + 20, y, half, 40), "скорость тачпада", (s.touchpad_accel + 1.0) / 2.0, &format!("{:.1}", s.touchpad_accel), 20, Act::SSlider("touchpad_accel", -1.0, 1.0, 20));
+    if tp {
+        ui.toggle(R::new(b.x, y, half, 40), "касание — щелчок", "лёгкое касание тачпада", s.touchpad_tap, Act::SBool("touchpad_tap"));
+        ui.toggle(R::new(b.x + half + 20, y, half, 40), "естественная прокрутка", "тачпад листает, как телефон", s.touchpad_natural, Act::SBool("touchpad_natural"));
+        y += 46;
+        ui.toggle(R::new(b.x, y, half, 40), "отключать при печати", "молчит, пока печатаешь", s.touchpad_dwt, Act::SBool("touchpad_dwt"));
+        ui.toggle(R::new(b.x + half + 20, y, half, 40), "тащить касанием", "удерживая, двигать окна", s.touchpad_drag, Act::SBool("touchpad_drag"));
+        y += 46;
+        ui.toggle(R::new(b.x, y, half, 40), "средняя кнопка тремя пальцами", "трёхпальцевый щелчок", s.touchpad_middle, Act::SBool("touchpad_middle"));
+        ui.toggle(R::new(b.x + half + 20, y, half, 40), "естественная прокрутка мыши", "колесо листает, как телефон", s.pointer_natural, Act::SBool("pointer_natural"));
+        y += 46;
+        ui.toggle(R::new(b.x, y, b.w, 40), "мышь для левши", "кнопки наоборот", s.pointer_left, Act::SBool("pointer_left"));
+        y += 46;
+        opt_btn(ui, R::new(b.x, y, b.w, 26), "клик тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_CLICK_METHODS, &s.touchpad_click_method), Act::SCycle("touchpad_click_method"));
+        y += 32;
+        opt_btn(ui, R::new(b.x, y, b.w, 26), "прокрутка тачпада", crate::widgets::name_of(crate::config::TOUCHPAD_SCROLL_METHODS, &s.touchpad_scroll_method), Act::SCycle("touchpad_scroll_method"));
+        y += 34;
+        ui.slider(R::new(b.x, y, half, 40), "скорость мыши", (s.pointer_accel + 1.0) / 2.0, &format!("{:.1}", s.pointer_accel), 20, Act::SSlider("pointer_accel", -1.0, 1.0, 20));
+        ui.slider(R::new(b.x + half + 20, y, half, 40), "скорость тачпада", (s.touchpad_accel + 1.0) / 2.0, &format!("{:.1}", s.touchpad_accel), 20, Act::SSlider("touchpad_accel", -1.0, 1.0, 20));
+    } else {
+        ui.toggle(R::new(b.x, y, half, 40), "естественная прокрутка мыши", "колесо листает, как телефон", s.pointer_natural, Act::SBool("pointer_natural"));
+        ui.toggle(R::new(b.x + half + 20, y, half, 40), "мышь для левши", "кнопки наоборот", s.pointer_left, Act::SBool("pointer_left"));
+        y += 46;
+        ui.slider(R::new(b.x, y, b.w, 40), "скорость мыши", (s.pointer_accel + 1.0) / 2.0, &format!("{:.1}", s.pointer_accel), 20, Act::SSlider("pointer_accel", -1.0, 1.0, 20));
+    }
 }
 
 pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {

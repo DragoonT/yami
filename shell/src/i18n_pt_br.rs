@@ -1559,4 +1559,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("Themes/yami/color.ini folder", "pasta Themes/yami/color.ini"),
     ("keyboard backlight", "luz do teclado"),
     ("by default only the shell is themed: external apps stay untouched until enabled here. Cursor: windows → cursor", "por padrão só o shell usa o tema: apps externos não são alterados até você ativá-los aqui. Cursor: janelas → cursor"),
+    ("mouse", "mouse"),
+    ("all sections", "todas as seções"),
+    ("hide unused", "ocultar inativos"),
 ];

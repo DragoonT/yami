@@ -97,9 +97,9 @@ fn modules() -> Vec<Module> {
     v
 }
 
-/// что из модулей стоит: проверяется при открытии настроек и после установки (вкладки модулей
-/// без них прячутся)
-#[derive(Clone, Copy, Default, Debug)]
+/// что из модулей и железа есть на этой машине: проверяется при открытии настроек и после установки
+/// (вкладки отсутствующих модулей и железа прячутся, пока пользователь сам не включит «все разделы»)
+#[derive(Clone, Copy, Debug)]
 pub struct Here {
     pub files: bool,
     pub view: bool,
@@ -109,27 +109,69 @@ pub struct Here {
     pub greet: bool,
     /// yami-connect: телефон
     pub connect: bool,
+    /// аппаратные возможности машины (hw.rs)
+    pub hw: crate::hw::Hw,
+}
+
+impl Default for Here {
+    fn default() -> Self {
+        Self::all()
+    }
 }
 
 impl Here {
     pub fn probe() -> Here {
         let h = crate::proc::have;
-        Here { files: h("yami-files"), view: h("yami-view"), play: h("yami-play"), shot: h("yami-shot"), agents: h("yami-agents"), greet: crate::login::installed(), connect: h("yami-connect") }
+        Here {
+            files: h("yami-files"),
+            view: h("yami-view"),
+            play: h("yami-play"),
+            shot: h("yami-shot"),
+            agents: h("yami-agents"),
+            greet: crate::login::installed(),
+            connect: h("yami-connect"),
+            hw: crate::hw::Hw::probe_fast(),
+        }
     }
 
     /// всё стоит: снимки панелей (`shot`) одинаковы на любой машине
     pub fn all() -> Here {
-        Here { files: true, view: true, play: true, shot: true, agents: true, greet: true, connect: true }
+        Here { files: true, view: true, play: true, shot: true, agents: true, greet: true, connect: true, hw: crate::hw::Hw::all() }
     }
 
-    /// вкладку настроек (или шаг) показывать: её модуль стоит
-    pub fn shows(&self, id: &str) -> bool {
+    /// есть ли скрытые аппаратные разделы (тогда внизу боковой панели показываем кнопку «все разделы»)
+    pub fn has_hidden_hw(&self) -> bool {
+        !self.hw.bt || !self.hw.fingerprint || !self.hw.touchpad || !self.hw.gyro
+    }
+
+    /// программная вкладка доступна (модуль установлен)
+    pub fn shows_mod(&self, id: &str) -> bool {
         match id {
             "shots" => self.shot,
             "login" => self.greet,
             "phone" => self.connect,
             _ => true,
         }
+    }
+
+    /// вкладку настроек (или шаг) показывать: модуль стоит и железо есть (или включено show_all)
+    pub fn shows_with(&self, id: &str, show_all: bool) -> bool {
+        if !self.shows_mod(id) {
+            return false;
+        }
+        if show_all {
+            return true;
+        }
+        match id {
+            "bt" => self.hw.bt,
+            "finger" => self.hw.fingerprint,
+            _ => true,
+        }
+    }
+
+    /// вкладку настроек (или шаг) показывать при обычном фильтре
+    pub fn shows(&self, id: &str) -> bool {
+        self.shows_with(id, false)
     }
 }
 
@@ -743,7 +785,7 @@ pub fn mock(st: &mut State, arg: &str) {
     st.niri_note = String::new();
     st.stab = ALL[steps[step]].id;
     st.sscroll = (0, st.stab);
-    st.mods_here = Here { files: true, view: false, play: false, shot: true, agents: true, greet: false, connect: false };
+    st.mods_here = Here { files: true, view: false, play: false, shot: true, agents: true, greet: false, connect: false, hw: crate::hw::Hw::all() };
     let more = (state == "more").then_some(0);
     st.welcome = Some(Welcome { step, seen: step, steps, mods, inst, pass: Field::default(), others, more, since: Instant::now().checked_sub(Duration::from_secs(9)).unwrap_or_else(Instant::now), ask: state == "leave", finished: false });
     if state == "more" {

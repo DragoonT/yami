@@ -44,6 +44,7 @@ mod fonttab;
 mod gameboost;
 mod games;
 mod gyro;
+mod hw;
 mod hypr;
 mod hypr_borders;
 mod hyprcfg;

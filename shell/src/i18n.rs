@@ -1444,4 +1444,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("папка Themes/yami/color.ini", "Themes/yami/color.ini folder"),
     ("подсветка клавиш", "keyboard backlight"),
     ("по умолчанию красится только сам шелл: чужие программы не трогаются, пока не включишь их здесь. Курсор — окна → курсор", "by default only the shell is themed: external apps stay untouched until enabled here. Cursor: windows → cursor"),
+    ("мышь", "mouse"),
+    ("все разделы", "all sections"),
+    ("скрыть лишнее", "hide unused"),
 ];

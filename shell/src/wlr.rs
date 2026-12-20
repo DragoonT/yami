@@ -135,7 +135,11 @@ impl Dispatch<mgr::ZwlrForeignToplevelManagerV1, ()> for App {
             }
             mgr::Event::Finished => {
                 app.wlr.mgr = None;
-                app.wlr.tops.clear();
+                for top in app.wlr.tops.drain(..) {
+                    if let Some(h) = top.h {
+                        h.destroy();
+                    }
+                }
                 app.wlr_sync();
             }
             _ => {}

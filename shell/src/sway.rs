@@ -182,6 +182,9 @@ fn model(tree: &Value, wss: &Value) -> (Vec<Value>, Vec<Value>) {
     let mut named = 0u32;
     for w in wss.as_array().into_iter().flatten() {
         let (Some(id), Some(name)) = (w["id"].as_u64(), w["name"].as_str()) else { continue };
+        if name == "__i3_scratch" {
+            continue;
+        }
         let idx = match w["num"].as_i64() {
             Some(n) if n >= 0 => n as u32,
             _ => {
@@ -250,7 +253,7 @@ pub fn translate(n: &crate::niri::Niri, a: &Value) -> Option<String> {
         "CloseWindow" => format!("{} kill", con()?),
         "ToggleWindowFloating" => format!("{} floating toggle", con()?),
         "CenterWindow" => format!("{} move position center", con()?),
-        "FullscreenWindow" => format!("{} fullscreen toggle", con()?),
+        "FullscreenWindow" | "MaximizeWindowToEdges" | "MaximizeColumn" => format!("{} fullscreen toggle", con()?),
         "FocusWorkspace" => match v["reference"]["Id"].as_u64() {
             Some(id) => format!("workspace {}", quote(&ws_name(n.ws.iter().find(|w| w.id == id)?))),
             // пустое место «всегда N»: стол с этим номером, sway заведёт его сам

@@ -16,10 +16,11 @@ use serde_json::json;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 use smithay_client_toolkit::shell::WaylandSurface;
 
-/// плавающие окна видимых столов, снизу вверх
+/// окна видимого стола снизу вверх (включая обычные/полноэкранные — чтобы они перекрывали
+/// заголовки и ручки плавающих окон, #69)
 fn stack(st: &State, out: &str) -> Vec<Win> {
     let Some(ws) = st.niri.active_ws(out) else { return vec![] };
-    let mut v: Vec<Win> = st.niri.wins.iter().filter(|w| w.ws == Some(ws.id) && w.floating && !st.niri.is_min(w) && w.layout.pos.is_some()).cloned().collect();
+    let mut v: Vec<Win> = st.niri.wins.iter().filter(|w| w.ws == Some(ws.id) && !st.niri.is_min(w) && w.layout.pos.is_some()).cloned().collect();
     v.sort_by(|a, b| a.focused.cmp(&b.focused).then(a.ts.partial_cmp(&b.ts).unwrap_or(std::cmp::Ordering::Equal)));
     v
 }
@@ -176,15 +177,22 @@ impl App {
                 let top = self.bar_bottom(&out);
                 let wins = stack(&self.st, &out);
                 for (i, w) in wins.iter().enumerate() {
+                    if !w.floating {
+                        continue;
+                    }
                     let tr = tile(w);
                     // окно без геометрии или во весь экран — без заголовка и ручки (#69)
                     if tr.w <= 0 || tr.h <= 0 || (tr.w >= ow && tr.h >= oh - top) {
                         continue;
                     }
-                    // окно выше вместе со своим заголовком и ручкой
+                    // окна выше (и плавающие с заголовком/ручкой, и полноэкранные/колоночные)
                     let above: Vec<R> = wins[i + 1..].iter().flat_map(|a| {
                         let ar = tile(a);
-                        [ar, R::new(ar.x, ar.y - TITLE_H, ar.w, TITLE_H), grip_of(ar)]
+                        if a.floating {
+                            vec![ar, R::new(ar.x, ar.y - TITLE_H, ar.w, TITLE_H), grip_of(ar)]
+                        } else {
+                            vec![ar]
+                        }
                     }).collect();
                     let bar = R::new(tr.x, tr.y - TITLE_H, tr.w, TITLE_H);
                     if bar.bottom() > 0 && bar.y < oh {

@@ -11,7 +11,7 @@ use crate::gfx::{C, R};
 use crate::ui::{Act, Cur, Tone, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -266,8 +266,18 @@ pub fn spawn(tx: calloop::channel::Sender<Msg>) {
             if let Ok(s) = UnixStream::connect(sock()) {
                 if let Ok(mut w) = s.try_clone() {
                     if writeln!(w, "{}", json!({"cmd": "watch"})).is_ok() {
-                        for line in BufReader::new(s).lines() {
-                            let Ok(line) = line else { break };
+                        let mut rd = BufReader::new(s);
+                        let mut line = String::new();
+                        loop {
+                            line.clear();
+                            let Ok(n) = rd.by_ref().take(2 * 1024 * 1024).read_line(&mut line) else { break };
+                            if n == 0 {
+                                break;
+                            }
+                            if !line.ends_with('\n') {
+                                // слишком длинная строка от службы: рвём соединение, не тратим память
+                                break;
+                            }
                             let Ok(st) = serde_json::from_str::<PState>(&line) else { continue };
                             if tx.send(Msg::Phone(Some(Box::new(st)))).is_err() {
                                 return;
@@ -330,7 +340,7 @@ pub fn call(cmd: &Value) -> Result<(), String> {
     let _ = s.set_read_timeout(Some(Duration::from_secs(35)));
     writeln!(s, "{cmd}").map_err(|e| e.to_string())?;
     let mut line = String::new();
-    BufReader::new(s).read_line(&mut line).map_err(|e| e.to_string())?;
+    BufReader::new(s).take(256 * 1024).read_line(&mut line).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
     if v["ok"].as_bool() == Some(true) {
         Ok(())

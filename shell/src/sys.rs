@@ -381,7 +381,7 @@ impl Sys {
         let t = fs::read_to_string("/proc/net/dev").ok()?;
         let (mut rx, mut tx) = (0u64, 0u64);
         for l in t.lines().skip(2) {
-            let (name, rest) = l.split_once(':')?;
+            let Some((name, rest)) = l.split_once(':') else { continue };
             let name = name.trim();
             let use_it = match &iface {
                 Some(i) => name == i,
@@ -451,13 +451,23 @@ impl Sys {
             }
         }
         if let Some((rx, tx)) = self.read_net() {
-            let now = std::time::Instant::now();
-            if let Some((prx, ptx, pt)) = self.prev_net {
-                let dt = now.duration_since(pt).as_secs_f64().max(0.1);
-                self.rx = rx.saturating_sub(prx) as f64 / dt;
-                self.tx = tx.saturating_sub(ptx) as f64 / dt;
+            if !self.online {
+                self.rx = 0.0;
+                self.tx = 0.0;
+                self.prev_net = None;
+            } else {
+                let now = std::time::Instant::now();
+                if let Some((prx, ptx, pt)) = self.prev_net {
+                    let dt = now.duration_since(pt).as_secs_f64().max(0.1);
+                    self.rx = rx.saturating_sub(prx) as f64 / dt;
+                    self.tx = tx.saturating_sub(ptx) as f64 / dt;
+                }
+                self.prev_net = Some((rx, tx, now));
             }
-            self.prev_net = Some((rx, tx, now));
+        } else {
+            self.rx = 0.0;
+            self.tx = 0.0;
+            self.prev_net = None;
         }
         // видеокарта: nvidia-smi — процесс, поэтому раз в 3 с и только если нужно
         if let Some(rx) = &self.gpu_rx {

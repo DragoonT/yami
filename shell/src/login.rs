@@ -62,8 +62,10 @@ pub fn look(set: &Settings) -> String {
     o.insert("kbLayout".into(), crate::keys::layouts(set).into());
     o.insert("kbVariant".into(), crate::keys::variants(set).into());
     o.insert("kbSwitch".into(), set.kb_switch.clone().into());
-    let outs = std::fs::read_to_string(crate::dirs::niri_dir().join("outputs.kdl")).unwrap_or_default();
-    o.insert("outputs".into(), outs.chars().take(64 * 1024).collect::<String>().into());
+    let outs = yami_px::paths::read_capped(&crate::dirs::niri_dir().join("outputs.kdl"), 64 * 1024)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    o.insert("outputs".into(), outs.into());
     serde_json::to_string_pretty(&serde_json::Value::Object(o)).unwrap_or_default() + "\n"
 }
 
@@ -80,7 +82,7 @@ fn write_look_bytes(dst: &Path, data: &[u8]) -> bool {
     let Some((tmp, mut f)) = (0..32).find_map(|_| {
         let s = SEQ.fetch_add(1, Ordering::Relaxed);
         let cand = dst.with_file_name(format!(".{name}.tmp~{pid}-{s}"));
-        std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(&cand).ok().map(|f| (cand, f))
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&cand).ok().map(|f| (cand, f))
     }) else {
         return false;
     };
@@ -105,10 +107,10 @@ pub fn publish(set: &Settings) {
         return;
     }
     let p = dir().join("look.json");
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(text.as_str()) {
-        let _ = write_look_bytes(&p, text.as_bytes());
+    let same = std::fs::read_to_string(&p).ok().as_deref() == Some(text.as_str());
+    if same || write_look_bytes(&p, text.as_bytes()) {
+        *last = text;
     }
-    *last = text;
 }
 
 fn key_file() -> PathBuf {
@@ -127,7 +129,11 @@ pub fn wall_mode(s: &Settings) -> &'static str {
 /// экрану входа нужны эти обои: он есть, а картинку с таким ключом (wall::Job::key: всё, от чего
 /// она зависит) ему ещё не писали
 pub fn wanted(key: &str) -> bool {
-    writable() && std::fs::read_to_string(key_file()).map(|k| k != key).unwrap_or(true)
+    if !writable() {
+        return false;
+    }
+    let wall_missing = key != "plain" && !dir().join("wall.png").is_file();
+    wall_missing || std::fs::read_to_string(key_file()).map(|k| k != key).unwrap_or(true)
 }
 
 /// обои экрану входа (из нити подготовки обоев): та же картинка, что на рабочем столе

@@ -316,34 +316,18 @@ fn anims(d: Dialect) -> String {
     t
 }
 
-/// rgb(…) для Hyprland из «#rrggbb»
-fn rgb(hex: &str) -> String {
-    let h: String = hex.trim_start_matches('#').chars().filter(|c| c.is_ascii_hexdigit()).take(6).collect();
-    format!("rgb({})", if h.len() == 6 { h } else { "888888".into() })
-}
-
-/// рамки в цветах палитры (recolor: active — акцент, неактивная — цвет рамок, срочная — яркий)
-/// При работающем Hyprland дополнительно применяет цвета через IPC (hyprctl keyword) на лету без reload
-pub fn colors(cfg: &Path, accent: &str, border: &str, bright: &str) {
-    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|v| !v.is_empty()) {
-        let _ = std::process::Command::new("hyprctl")
-            .args(["--batch", &format!("keyword general:col.active_border {};keyword general:col.inactive_border {}", rgb(accent), rgb(border))])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
-    if !wanted() {
-        return;
-    }
+/// убрать устаревшие colors.lua / colors.conf: живые цвета рамок Hyprland теперь идут через IPC
+/// (hypr_borders.rs) без правки конфигов и чисто откатываются при выключении или выходе шелла
+pub fn clear_colors(cfg: &Path) {
     let d = cfg.join("yami/hypr");
     let had_conf = d.join("colors.conf").exists();
-    let a = put(&d.join("colors.lua"), &format!("{}hl.config({{ general = {{ col = {{ active_border = {}, inactive_border = {} }} }}, group = {{ col = {{ border_active = {}, border_inactive = {} }} }} }})\n-- urgent: {}\n", head(Dialect::Lua, "border colours of the palette"), lua_str(&rgb(accent)), lua_str(&rgb(border)), lua_str(&rgb(accent)), lua_str(&rgb(border)), rgb(bright)));
-    let b = put(&d.join("colors.conf"), &format!("{}general {{\n    col.active_border = {}\n    col.inactive_border = {}\n}}\n", head(Dialect::Legacy, "border colours of the palette"), rgb(accent), rgb(border)));
-    if !had_conf && d.join("colors.conf").exists() {
+    let had_lua = d.join("colors.lua").exists();
+    let _ = std::fs::remove_file(d.join("colors.lua"));
+    let _ = std::fs::remove_file(d.join("colors.conf"));
+    if had_conf {
         let _ = put(&d.join("yami.conf"), &entry(&Settings::load(), Dialect::Legacy));
     }
-    if a || b {
+    if had_conf || had_lua {
         reload();
     }
 }

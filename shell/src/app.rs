@@ -159,6 +159,8 @@ pub enum Msg {
     Mic(Vec<String>),
     /// яркость подсветки 0..1 (bright.rs); true — сменилась, показать OSD
     Bright(f32, bool),
+    /// подсветка клавиатуры 0..1 (bright.rs, /sys/class/leds/*kbd_backlight*)
+    KbdBright(f32),
     /// внешние мониторы по DDC/CI (ddc.rs): найдены / яркость одного перечитана
     Ddc(crate::ddc::Ddc),
     DdcVal(u32, f32),
@@ -284,6 +286,7 @@ pub struct State {
     pub mic: Vec<String>,
     /// доля яркости экрана (ноутбук; None — подсветки нет или ещё не менялась)
     pub bright: Option<f32>,
+    pub kbd_bright: Option<f32>,
     /// внешние мониторы (ddc.rs) и команда клавиши, ждущая их поиска
     pub ddc: crate::ddc::Ddc,
     pub ddc_pending: Option<String>,
@@ -564,6 +567,7 @@ impl State {
             curtain: None,
             mic: vec![],
             bright: None,
+            kbd_bright: None,
             ddc: Default::default(),
             ddc_pending: None,
             camera: vec![],
@@ -826,6 +830,7 @@ pub fn run() {
     crate::ddc::init(tx.clone());
     app.sleep_ack = Some(crate::sleep::spawn(tx.clone()));
     app.write_palette();
+    app.sync_hypr_borders();
     crate::prefs::write_style(&app.st.set);
     // кто отвечает за порталы, зависит от поставленных модулей
     crate::agents::write_portals(&app.st.set);
@@ -885,6 +890,7 @@ pub fn run() {
     if app.quit {
         app.save_now();
     }
+    crate::hypr_borders::reset_borders();
     if app.restart {
         app.save_now();
         // exec вместо выхода: петля автозапуска niri после чистого выхода не перезапускает

@@ -1,7 +1,7 @@
-// Перекраска всего вокруг шелла по одной палитре: `yami-shell recolor` (шелл зовёт его с пониженным
-// приоритетом, установщик — напрямую). Всегда: цвета рамок niri, обои шелла, свои шаблоны. Чужие
-// программы — только те, что в themeApps настроек (настройки → цвет → программы, установщик); курсор
-// по ключу cursor, набор значков по iconTheme. Здесь палитра, настройки, запись файлов и порядок
+// Перекраска вокруг шелла по одной палитре: `yami-shell recolor` (шелл зовёт его с пониженным
+// приоритетом, установщик — напрямую). Всегда: обои шелла и свои шаблоны пользователя. Чужие
+// программы и рамки композитора — строго опционально, только те, что включены в themeApps
+// (настройки → цвет → программы); курсор — по ключу cursor (по умолчанию system), значки — iconTheme.
 // шагов; программы — recolor_apps.rs, шаблоны — recolor_tpl.rs, картинки — recolor_art.rs.
 //
 //   recolor [palette.json]              палитра от шелла (~/.local/state/yami/palette.json)
@@ -261,7 +261,8 @@ impl Cx {
         let apps = match (st.get("themeApps").and_then(list), st.get("appThemes").and_then(list)) {
             (Some(v), _) => v,
             (_, Some(old)) => APPS.iter().filter(|a| !OPT_IN_OLD.contains(a)).map(|a| a.to_string()).chain(old).collect(),
-            _ => APPS.iter().map(|a| a.to_string()).collect(),
+            // по умолчанию ничего чужого не красим (opt-in)
+            _ => HashSet::new(),
         };
         Cx { home, cfg, state, data, st, apps, screen: OnceCell::new() }
     }
@@ -407,8 +408,10 @@ pub fn run(args: &[String]) -> i32 {
         Some("--save-gsettings") => report("gsettings", a::save_gsettings(&cx)),
         Some("--revert") => report("revert", a::revert(&cx)),
         _ => {
-            // всегда снимаем gsettings.orig до первой записи (важно для Nix и пакетных установок)
-            let _ = a::save_gsettings(&cx);
+            // снимаем gsettings.orig только если реально собираемся трогать GTK или курсор
+            if cx.on("gtk") || !matches!(cx.s("cursor"), "" | "system") {
+                let _ = a::save_gsettings(&cx);
+            }
             let p = match first {
                 Some("--accent") if args.len() > 1 => {
                     let rest: Vec<&String> = args[2..].iter().filter(|a| *a != "--light").collect();
@@ -420,7 +423,7 @@ pub fn run(args: &[String]) -> i32 {
             // до 3.0 перекраска жила в скрипте рядом с состоянием
             let _ = std::fs::remove_file(cx.state.join("theme.py"));
             type Step = fn(&Cx, &P) -> Res;
-            let steps: [(&str, Step); 19] = [("wallpaper", art::wallpaper), ("qt6ct", a::qt6ct), ("kde", a::kde), ("gtk", a::gtk), ("icons", a::icons), ("app_icons", art::app_icons), ("fonts", a::fonts), ("kitty", a::kitty), ("foot", a::foot), ("ghostty", a::ghostty), ("cava", a::cava), ("starship", a::starship), ("btop", a::btop), ("mangohud", a::mangohud), ("templates", |c, p| tpl::templates(c, p, None)), ("firefox", a::firefox), ("fastfetch", a::fastfetch), ("niri", a::niri), ("cursor", art::cursor)];
+            let steps: [(&str, Step); 20] = [("wallpaper", art::wallpaper), ("qt6ct", a::qt6ct), ("kde", a::kde), ("gtk", a::gtk), ("icons", a::icons), ("app_icons", art::app_icons), ("fonts", a::fonts), ("kitty", a::kitty), ("foot", a::foot), ("ghostty", a::ghostty), ("cava", a::cava), ("starship", a::starship), ("btop", a::btop), ("mangohud", a::mangohud), ("extra", crate::recolor_extra::apply), ("templates", |c, p| tpl::templates(c, p, None)), ("firefox", a::firefox), ("fastfetch", a::fastfetch), ("niri", a::niri), ("cursor", art::cursor)];
             // одна программа не должна ломать остальные
             for (name, step) in steps {
                 report(name, step(&cx, &p));

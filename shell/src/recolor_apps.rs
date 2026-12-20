@@ -623,7 +623,7 @@ fn first_version(s: &str) -> Option<(u32, u32)> {
     None
 }
 
-/// ghostty (из Hikari): цвета в ~/.config/ghostty/yami-colors.ghostty + `config-file = ?...` в config;
+/// ghostty: цвета в ~/.config/ghostty/yami-colors.ghostty + `config-file = ?...` в config;
 /// при выключении или revert строка и наш файл аккуратно убираются, работающий ghostty перечитывает по SIGUSR2
 const GHOSTTY_MARK: &str = "# YAMI: settings → color → apps → ghostty off takes these lines out";
 
@@ -1162,11 +1162,17 @@ mod terminal_tests {
     }
 }
 
-// ── niri ────────────────────────────────────────────────────────────────────
+// ── niri / Hyprland ─────────────────────────────────────────────────────────
 pub fn niri(cx: &Cx, p: &P) -> Res {
-    write(&cx.cfg.join("yami/niri/colors.kdl"), &pyf(NIRI_KDL, p, &|_| String::new()))?;
-    // Hyprland (если стоит): те же цвета рамок
-    crate::hyprcfg::colors(&cx.cfg, p.g("accent"), p.g("border"), p.g("bright"));
+    let dst = cx.cfg.join("yami/niri/colors.kdl");
+    if cx.on("niri") {
+        write(&dst, &pyf(NIRI_KDL, p, &|_| String::new()))?;
+    } else if dst.exists() {
+        // оставляем пустой комментарий, чтобы include в yami.kdl не ломал конфиг, но рамки остаются у пользователя
+        write(&dst, "// yami: niri border recolor is off (settings → color → apps)\n")?;
+    }
+    // Hyprland: живые рамки применяются через IPC (hypr_borders.rs), устаревшие colors.* убираем
+    crate::hyprcfg::clear_colors(&cx.cfg);
     Ok(())
 }
 
@@ -1557,6 +1563,13 @@ pub fn revert(cx: &Cx) -> Res {
             }
         }
     }
+    // niri: оставляем пустой комментарий вместо рамок yami
+    let nkdl = cx.cfg.join("yami/niri/colors.kdl");
+    if nkdl.exists() {
+        let _ = write(&nkdl, "// yami: niri border recolor is off (settings → color → apps)\n");
+    }
+    crate::hyprcfg::clear_colors(&cx.cfg);
+    crate::recolor_extra::revert(cx);
     Ok(())
 }
 

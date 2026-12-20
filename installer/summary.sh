@@ -86,6 +86,15 @@ summary_install() {
     printf '\n  %s%s%s\n' "$T" "$(t "Основа готова. Выйди из системы и войди в сеанс «{}»:" "The base is ready. Log out and log in to the «{}» session:" "A base está pronta. Saia e entre na sessão «{}»:" "$(wm_sess)")" "$R"
     printf '  %s%s%s\n' "$D" "$(t "там тебя встретит первая настройка и спросит, что поставить." "the first-run setup will meet you there and ask what to install." "a configuração inicial vai perguntar o que instalar.")" "$R"
   fi
+  if ((!WM_CONFIG)); then
+    local autostart='spawn-at-startup "yami-shell"'
+    case ${WM:-niri} in
+      hyprland) autostart='exec-once = yami-shell' ;;
+      sway) autostart='exec yami-shell' ;;
+    esac
+    printf '\n  %s%s%s\n' "$T" "$(t "Конфиг композитора не тронут (--no-wm-config). Добавь автозапуск вручную:" "Compositor config left untouched (--no-wm-config). Add autostart yourself:" "Configuração do compositor mantida intacta (--no-wm-config). Adicione o início automático:")" "$R"
+    note "$autostart"
+  fi
   printf '
   %s%s%s
 ' "$F" "$(t "справка: yami help · настройка ещё раз: yami setup · удалить: ./install.sh --uninstall" "help: yami help · setup again: yami setup · remove: ./install.sh --uninstall" "ajuda: yami help · configurar de novo: yami setup · remover: ./install.sh --uninstall")" "$R"

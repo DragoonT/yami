@@ -20,10 +20,11 @@
 #
 # Choices: --lang en|ru|pt-BR|es|de|fr|uk|pl  --palette blood|ash|sakura|amber|venom|ice|dusk  --theme dark|light
 #   --look matte|glass|light|solid  --font sans|pixel  --fetch mini|full
-#   --restyle LIST (all, none, or: gtk qt cursor kitty fastfetch btop firefox mangohud foot cava starship)
+#   --restyle LIST (all, none, or: gtk qt cursor niri hyprland kitty ghostty foot alacritty fuzzel tmux fastfetch btop firefox mangohud cava starship nvim zed vscode yazi bat discord telegram spicetify)
+#   --no-wm-config         leave compositor configs and systemd PATH drop-ins untouched (autostart yami-shell yourself)
 # Modules (with --full or --apply): files view play shot connect login games fork (the services, yami-agents, come with the shell)
 #   --no-ID leaves one out, --ID takes it. --no-sudo: the home folder only, no packages.
-# Rarely needed: --no-monocraft, --no-count, --keep-build, --no-anim, --print-packages,
+# Rarely needed: --no-monocraft, --count (opt-in anonymous install counter; off by default), --keep-build, --no-anim, --print-packages,
 #   --prebuilt DIR|URL  (a folder or address with the release's archive and SHA256SUMS).
 # Run again over an installed yami: it updates and repairs, your choices and settings stay.
 #
@@ -110,7 +111,7 @@ MONOCRAFT_SHA256="67f88ff9e7c6560f6cf60fb062fd353a72f62dc2654462950c65b63ed53d97
 
 # ── flags ───────────────────────────────────────────────────────────────────
 need_arg() { (($2 >= 2)) || { echo "$1: missing value (see --help)" >&2; exit 2; }; }
-FROM_SOURCE=0 PREBUILT_ONLY=0 PREBUILT_FROM="" ONLY_LIST="" YES=0 SUDO=1 SHELL_ONLY=0 FULL=0 APPLY=0 REPAIR=0 APPLY_LIST="" RESTYLE="" COMP_FLAGS=() PALETTE="" LOOK_OPT="" THEME_OPT="" LANG_OPT="" FONT_OPT="" FETCH_OPT="" ANIM=1 DRY=0 UNINSTALL=0 UPDATE=0 COUNT=1 KEEP_BUILD=0 MONO="" PRINT_PKGS=0 FORCE=0
+FROM_SOURCE=0 PREBUILT_ONLY=0 PREBUILT_FROM="" ONLY_LIST="" YES=0 SUDO=1 SHELL_ONLY=0 FULL=0 APPLY=0 REPAIR=0 APPLY_LIST="" RESTYLE="" COMP_FLAGS=() PALETTE="" LOOK_OPT="" THEME_OPT="" LANG_OPT="" FONT_OPT="" FETCH_OPT="" ANIM=1 DRY=0 UNINSTALL=0 UPDATE=0 COUNT=0 WM_CONFIG=1 KEEP_BUILD=0 MONO="" PRINT_PKGS=0 FORCE=0
 while (($#)); do
   case "$1" in
     -y | --yes) YES=1 ;;
@@ -134,6 +135,8 @@ while (($#)); do
     --prebuilt) need_arg "$1" $#; PREBUILT_FROM="$2"; shift ;;
     --only) need_arg "$1" $#; ONLY_LIST="$2"; shift ;;
     --no-count) COUNT=0 ;;
+    --count) COUNT=1 ;;
+    --no-wm-config) WM_CONFIG=0 ;;
     --keep-build) KEEP_BUILD=1 ;;
     --no-monocraft) MONO=0 ;;
     --monocraft) MONO=1 ;;

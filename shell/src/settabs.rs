@@ -100,8 +100,8 @@ pub(crate) fn tab_color(ui: &mut Ui, st: &State, b: R) {
     }
 }
 
-/// чужие программы в цветах палитры (themeApps, #17): каждую можно выключить — тогда yami её не трогает
-/// (у kitty уходит наша строка include); шелл, экран входа, рамки niri и свои шаблоны — всегда
+/// чужие программы в цветах палитры (themeApps, #17): по умолчанию выключены — каждую выбирает
+/// пользователь; выключенную yami не трогает (у подключённых через include/import строка уходит)
 fn app_themes(ui: &mut Ui, st: &State, b: R, tw: i32) {
     let t = ui.t;
     let s = &st.set;
@@ -131,7 +131,7 @@ fn app_themes(ui: &mut Ui, st: &State, b: R, tw: i32) {
         ui.toggle(R::new(b.x, y, b.w, 40), "GTK 4 тоже", "libadwaita: Nautilus, приложения GNOME; выкл — их собственный вид", s.theme_gtk4, Act::SBool("theme_gtk4"));
         y += 46;
     }
-    ui.wrap(PX, R::new(b.x, y, b.w, 40), "выключенную программу yami не трогает; всегда в палитре: шелл, экран входа, рамки niri, свои шаблоны. Курсор — окна → курсор", t.text_faint, 2);
+    ui.wrap(PX, R::new(b.x, y, b.w, 40), "по умолчанию красится только сам шелл: чужие программы не трогаются, пока не включишь их здесь. Курсор — окна → курсор", t.text_faint, 2);
     y += 48;
     // свой конфиг fastfetch, своя палитра starship (#27): yami их не перезаписывает и говорит об этом
     for n in crate::restyle::app_notes(&st.restyle) {
@@ -172,8 +172,11 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
         let r = R::new(b.x, y, lw, 28);
         let sel = st.sel_widget == w.id;
         ui.button(r, "", "", Tone::Ghost, sel, true, Act::SWidgetSel(w.id));
-        let c = if w.on { t.ok } else { t.text_faint };
-        ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), c);
+        if w.on {
+            ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), t.ok);
+        } else {
+            ui.cv.icon("eye_off", r.x + 4, r.cy() - 7, 2, t.text_faint);
+        }
         let extra = if w.kind == "graph" { format!(" · {}", crate::i18n::tr(name_of(SOURCES, &w.source))) } else { String::new() };
         ui.text_in(PX, R::new(r.x + 22, r.y, r.w - 26, r.h), &format!("{}{}", crate::i18n::tr(name_of(KINDS, &w.kind)), extra), if sel { t.text_hi } else if w.on { t.text } else { t.text_faint });
         y += 30;

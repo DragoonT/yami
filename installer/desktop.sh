@@ -5,19 +5,19 @@
 # shellcheck shell=bash
 
 plan_services() {
-  on core && ((SUDO)) && add "$(t "службы: bluetooth, профили питания, сеть" "services: bluetooth, power profiles, network" "serviços: bluetooth, perfis de energia e rede")" do_services
+  on core && ((SUDO && !SHELL_ONLY)) && add "$(t "службы: bluetooth, профили питания, сеть" "services: bluetooth, power profiles, network" "serviços: bluetooth, perfis de energia e rede")" do_services
   return 0
 }
 # the home folder: a first install writes the settings it was given, an update only regenerates
 plan_desktop() {
   if ((UPDATE || REPAIR)); then
     add "$(t "шрифты" "fonts" "fontes")" do_fonts
-    add "$(t "{}: конфиг" "{}: config" "{}: configuração" "$(wm_name)")" do_niri_config
+    ((WM_CONFIG)) && add "$(t "{}: конфиг" "{}: config" "{}: configuração" "$(wm_name)")" do_niri_config
     add "$(t "палитра: всё, что из неё выводится" "palette: everything derived from it" "paleta: tudo deriva dela")" do_refresh
     return 0
   fi
   add "$(t "шрифты: Tiny5, DotGothic16, Terminess" "fonts: Tiny5, DotGothic16, Terminess" "fontes: Tiny5, DotGothic16 e Terminess")" do_fonts
-  add "$(t "{}: конфиг" "{}: config" "{}: configuração" "$(wm_name)")" do_niri_config
+  ((WM_CONFIG)) && add "$(t "{}: конфиг" "{}: config" "{}: configuração" "$(wm_name)")" do_niri_config
   add "$(t "палитра «{}»: шелл, обои и выбранные программы" "palette «{}»: the shell, wallpaper and the chosen programs" "paleta «{}»: o shell, o papel de parede e os programas escolhidos" "$(pal_name "$pal")")" do_dotfiles
   on look && add "$(t "тема программ: Qt, KDE, GTK" "app theme: Qt, KDE, GTK" "tema dos aplicativos: Qt, KDE e GTK")" do_look
   return 0
@@ -119,13 +119,15 @@ do_dotfiles() {
     ${th:+light="$([[ $th == light ]] && echo true || echo false)"} ${lk:+look="$lk"} || return 1
   # what to restyle (themeApps, the cursor): recolor below and every later run keep to it
   restyle_json || return 1
-  # capture original Qt/GTK configs and gsettings BEFORE the first recolor touches them
-  local _keep
-  for _keep in "$CFG/kdeglobals" "$CFG/qt6ct/qt6ct.conf" "$CFG/gtk-3.0/settings.ini" "$CFG/gtk-4.0/settings.ini"; do
-    [[ -e $_keep && ! -e "$_keep.bak-yami" ]] && cp -a -- "$_keep" "$_keep.bak-yami" 2>/dev/null || true
-  done
-  "$BIN/yami-shell" recolor --save-gsettings >/dev/null 2>&1 || true
-  # wallpaper, niri borders and what is chosen to restyle (kitty, fastfetch, GTK, Qt, the cursor…)
+  # capture original Qt/GTK configs and gsettings only when the user opted in to restyling them
+  if t_any gtk qt cursor; then
+    local _keep
+    for _keep in "$CFG/kdeglobals" "$CFG/qt6ct/qt6ct.conf" "$CFG/gtk-3.0/settings.ini" "$CFG/gtk-4.0/settings.ini"; do
+      [[ -e $_keep && ! -e "$_keep.bak-yami" ]] && cp -a -- "$_keep" "$_keep.bak-yami" 2>/dev/null || true
+    done
+    "$BIN/yami-shell" recolor --save-gsettings >/dev/null 2>&1 || true
+  fi
+  # wallpaper and whatever programs the user opted in to restyle (opt-in by default)
   local lt=()
   ((theme == 1)) && lt=(--light)
   "$BIN/yami-shell" recolor --accent "#${PAL_HEX[$pal]}" "${lt[@]}"
@@ -134,11 +136,13 @@ do_dotfiles() {
   # a weak or virtual machine (old laptop, VM, no GPU acceleration) starts in lite mode: no blur,
   # no animations; settings → look turns it off. A file that already says `lite` is left alone
   "$BIN/yami-shell" config lite-auto
-  # yami's part of niri or Hyprland (keys, window rules, its look), before the first login; the shell keeps it current
-  if [[ $WM == hyprland ]]; then
-    "$BIN/yami-shell" hypr write || return 1
-  elif [[ $WM == niri ]]; then
-    "$BIN/yami-shell" niri write || return 1
+  # yami's part of niri or Hyprland (skipped when --no-wm-config was passed)
+  if ((WM_CONFIG)); then
+    if [[ $WM == hyprland ]]; then
+      "$BIN/yami-shell" hypr write || return 1
+    elif [[ $WM == niri ]]; then
+      "$BIN/yami-shell" niri write || return 1
+    fi
   fi
 }
 
@@ -151,10 +155,12 @@ do_refresh() {
   restyle_json || return 1
   "$BIN/yami-shell" recolor || return 1
   t_on kitty && "$BIN/yami-shell" recolor --kitty
-  if [[ $WM == hyprland ]]; then
-    "$BIN/yami-shell" hypr write || return 1
-  elif [[ $WM == niri ]]; then
-    "$BIN/yami-shell" niri write || return 1
+  if ((WM_CONFIG)); then
+    if [[ $WM == hyprland ]]; then
+      "$BIN/yami-shell" hypr write || return 1
+    elif [[ $WM == niri ]]; then
+      "$BIN/yami-shell" niri write || return 1
+    fi
   fi
 }
 

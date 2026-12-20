@@ -5,7 +5,7 @@
 # --restyle LIST|all|none, --shell-only. The Qt/GTK theme packages (component look) follow GTK or Qt.
 # shellcheck shell=bash
 
-T_ID=(gtk qt cursor kitty fastfetch btop firefox mangohud foot cava starship)
+T_ID=(gtk qt cursor niri hyprland kitty ghostty foot alacritty fuzzel tmux fastfetch btop firefox mangohud cava starship nvim zed vscode yazi bat discord telegram spicetify)
 # up to 2.6 the key was appThemes: foot, cava and starship on top of the rest, always restyled
 T_OPTIN_OLD="foot cava starship"
 
@@ -17,13 +17,13 @@ t_list() { local i o=(); for i in "${!T_ID[@]}"; do ((T_ON[i])) && [[ ${T_ID[$i]
 t_any() { local i; for i; do t_on "$i" && return 0; done; return 1; }
 
 restyle_init() {
-  t_all 1
+  # opt-in by default: yami touches no other program's config unless chosen explicitly
+  t_all 0
   local cur id
   if [[ -f $SET_JSON ]]; then
     # a second run or an update: what the settings already say
     cur="$(restyle_saved)"
-    if [[ -n $cur ]]; then
-      t_all 0
+    if [[ -n $cur && $cur != - ]]; then
       for id in $cur; do t_idx "$id" >/dev/null && T_ON[$(t_idx "$id")]=1; done
     fi
   fi
@@ -41,21 +41,21 @@ restyle_init() {
   esac
   look_sync
 }
-# the list the settings keep: themeApps, or the older appThemes (its three on top of the rest), or
-# everything; the cursor comes from its own key
+# the list the settings keep: themeApps, or the older appThemes, or nothing (opt-in); the cursor
+# comes from its own key (default system)
 restyle_saved() {
   local list="" id legacy=0
   if list="$(json_field "$SET_JSON" themeApps)"; then :
   elif list="$(json_field "$SET_JSON" appThemes)"; then legacy=1
-  else list="${T_ID[*]}"; fi
+  else list=""; fi
   list=" ${list//$'\n'/ } "
   local out=() c
-  c="$(json_field "$SET_JSON" cursor)" || c=yami
+  c="$(json_field "$SET_JSON" cursor)" || c=system
   for id in "${T_ID[@]}"; do
     if [[ $id == cursor ]]; then
       [[ $c != system ]] && out+=("$id")
     elif ((legacy)) && [[ " $T_OPTIN_OLD " != *" $id "* ]]; then
-      out+=("$id")
+      case $id in gtk | qt | kitty | fastfetch | btop | firefox | mangohud) out+=("$id") ;; esac
     elif [[ $list == *" $id "* ]]; then
       out+=("$id")
     fi

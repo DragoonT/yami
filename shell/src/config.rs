@@ -413,7 +413,7 @@ pub struct Settings {
     pub bar_float: bool,
     /// режим бара «модули-островки»: каждый модуль — отдельная плавающая панель (#54)
     pub bar_islands: bool,
-    /// раздельный бар (из Hikari): левая, центральная и правая группы — три отдельные плашки
+    /// раздельный бар: левая, центральная и правая группы — три отдельные плашки
     pub bar_split: bool,
     /// свёрнут ли ящик модулей `drawer` в баре (сохраняется между перезапусками)
     pub bar_drawer_closed: bool,
@@ -516,9 +516,9 @@ pub struct Settings {
     pub dock_anim: String,
     /// прыжок значка при запуске
     pub dock_bounce: bool,
-    /// запретить менять закреплённые значки дока (из Hikari)
+    /// запретить менять закреплённые значки дока
     pub dock_locked: bool,
-    /// сетка значков в лаунчере вместо списка (из Hikari)
+    /// сетка значков в лаунчере вместо списка
     pub launcher_grid: bool,
     pub dock_labels: bool,
     pub dock_running: bool,
@@ -695,20 +695,33 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
 ];
 
 /// виды всплывашки музыки (#13): обложка с эквалайзером, обложка и текст, текст, коротко
-/// чужие программы в цветах палитры (themeApps): id, имя, что пишется. Шелл, экран входа, рамки niri и
-/// свои шаблоны — всегда; курсор — отдельный ключ cursor
+/// чужие программы в цветах палитры (themeApps): id, имя, что пишется. По умолчанию список пуст
+/// (ничего чужого не трогаем); всё опционально, курсор — отдельный ключ cursor
 pub const THEME_APPS: &[(&str, &str, &str)] = &[
-    ("gtk", "GTK", "тема, шрифт, тёмная или светлая"),
-    ("qt", "Qt и KDE", "qt6ct, kdeglobals"),
+    ("gtk", "GTK", "@import yami.css в gtk.css"),
+    ("qt", "Qt и KDE", "qt6ct и kdeglobals"),
+    ("niri", "niri", "рамки окон в yami/niri/colors.kdl"),
+    ("hyprland", "Hyprland", "рамки через IPC, без правки конфига"),
     ("kitty", "kitty", "строка include в kitty.conf"),
+    ("ghostty", "Ghostty", "config-file в ghostty"),
+    ("foot", "foot", "include в foot.ini"),
+    ("alacritty", "Alacritty", "import в alacritty.toml"),
+    ("fuzzel", "fuzzel", "include в fuzzel.ini"),
+    ("tmux", "tmux", "source-file в tmux.conf"),
     ("fastfetch", "fastfetch", "свой конфиг с логотипом"),
     ("btop", "btop", "тема yami"),
     ("firefox", "Firefox", "меню: userChrome.css"),
     ("mangohud", "MangoHud", "только наш конфиг"),
-    ("foot", "foot", "include в foot.ini"),
-    ("ghostty", "Ghostty", "config-file в ghostty"),
     ("cava", "cava", "градиент полос"),
     ("starship", "starship", "палитра приглашения"),
+    ("nvim", "Neovim", "colors/yami.lua (:colorscheme yami)"),
+    ("zed", "Zed", "themes/yami.json (выбрать в Zed)"),
+    ("vscode", "VS Code", "тема yami-theme (в редакторе)"),
+    ("yazi", "Yazi", "флейвор flavors/yami.yazi"),
+    ("bat", "bat", "тема yami.tmTheme"),
+    ("discord", "Discord", "тема yami.theme.css для клиента"),
+    ("telegram", "Telegram", "палитра yami.tdesktop-palette"),
+    ("spicetify", "Spicetify", "папка Themes/yami/color.ini"),
 ];
 /// ключи прошлых версий: их читает миграция (load), `config check` не зовёт их незнакомыми
 const RETIRED: &[&str] = &["appThemes", "shotDir", "shotCopy", "shotSave", "shotLoupe", "shotNotify", "shotDelay", "shotConfirm", "agentPolkit", "automount", "automountOpen", "portalCast"];
@@ -817,7 +830,7 @@ impl Default for Settings {
             privacy_mic: true,
             privacy_cam: true,
             privacy_screen: true,
-            theme_apps: THEME_APPS.iter().map(|a| a.0.to_string()).collect(),
+            theme_apps: Vec::new(),
             clock_seconds: false,
             clock_date: true,
             clock_12: false,
@@ -897,7 +910,7 @@ impl Default for Settings {
             dock_running: true,
             dock_launcher: true,
             dock_trash: true,
-            cursor: "yami".into(),
+            cursor: "system".into(),
             cursor_size: 24,
             font_size: 0,
             font_shell: String::new(),
@@ -951,7 +964,7 @@ impl Default for Settings {
             media_view: "cover".into(),
             audio_names: Default::default(),
             portal_files: true,
-            manage_portals: true,
+            manage_portals: false,
             update_check: true,
             update_every: 6,
             update_channel: "release".into(),

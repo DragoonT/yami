@@ -152,7 +152,11 @@ fn classify(line: &str, due: &mut Due, urgent: &mut HashSet<u64>) {
                 due.titles.push((a, t.to_string()));
             }
         }
-        "openwindow" | "closewindow" | "movewindowv2" | "changefloatingmode" | "workspacev2" | "focusedmonv2" | "createworkspacev2" | "destroyworkspacev2" | "moveworkspacev2" | "renameworkspace" | "monitoraddedv2" | "monitorremovedv2" | "activespecialv2" | "fullscreen" | "pin" | "togglegroup" | "moveintogroup" | "moveoutofgroup" | "configreloaded" => due.state = true,
+        "configreloaded" => {
+            crate::hypr_borders::on_reload();
+            due.state = true;
+        }
+        "openwindow" | "closewindow" | "movewindowv2" | "changefloatingmode" | "workspacev2" | "focusedmonv2" | "createworkspacev2" | "destroyworkspacev2" | "moveworkspacev2" | "renameworkspace" | "monitoraddedv2" | "monitorremovedv2" | "activespecialv2" | "fullscreen" | "pin" | "togglegroup" | "moveintogroup" | "moveoutofgroup" => due.state = true,
         _ => {}
     }
 }

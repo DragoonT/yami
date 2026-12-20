@@ -196,12 +196,20 @@ impl App {
         if changed || !config::state_dir().join("wallpaper.png").exists() {
             spawn_recolor_serialized(p, self.tx.clone());
         }
+        self.sync_hypr_borders();
+    }
+
+    /// живые цвета рамок Hyprland через IPC (без правки пользовательских конфигов)
+    pub fn sync_hypr_borders(&self) {
+        let cols = self.st.set.theme_apps.iter().any(|a| a == "hyprland").then_some([self.st.t.red.0, self.st.t.border.0]);
+        crate::hypr_borders::set_borders(cols);
     }
 
     /// перекрасить программы заново той же палитрой (включили foot или свой шаблон): recolor
     /// читает настройки с диска — сначала сохранить
     pub fn theme_rerun(&mut self) {
         self.save_now();
+        self.sync_hypr_borders();
         let p = config::state_dir().join("palette.json");
         spawn_recolor_serialized(p, self.tx.clone());
     }
@@ -211,6 +219,7 @@ impl App {
         self.st.set.theme_apps.clear();
         self.st.set.cursor = "system".into();
         self.save_now();
+        self.sync_hypr_borders();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             crate::proc::recolor_run(&["--revert".as_ref()]);

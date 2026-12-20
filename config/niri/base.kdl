@@ -45,25 +45,25 @@ layout {
     }
     default-column-width { proportion 0.5; }
 
-    // a 2 px accent border instead of a focus ring (colors: colors.kdl)
+    // a 2 px neutral border instead of a focus ring (palette colors: colors.kdl)
     focus-ring { off; }
     border {
         width 2
-        active-color   "#c4161c"
-        inactive-color "#4a1216"
-        urgent-color   "#ff3b2f"
+        active-color   "#888888"
+        inactive-color "#2e2e2e"
+        urgent-color   "#e05252"
     }
     shadow { off; }           // shadows cost an extra pass per window
     tab-indicator {
         width 4
         gap 4
         corner-radius 0
-        active-color   "#c4161c"
-        inactive-color "#4a1216"
-        urgent-color   "#ff3b2f"
+        active-color   "#888888"
+        inactive-color "#2e2e2e"
+        urgent-color   "#e05252"
     }
     insert-hint {
-        color "#c4161c60"
+        color "#88888860"
     }
     struts {}
 }
@@ -144,7 +144,7 @@ animations {
 
 overview {
     zoom 0.4
-    backdrop-color "#0a0506"
+    backdrop-color "#0d0d0d"
     workspace-shadow { off; }
 }
 
@@ -152,8 +152,8 @@ recent-windows {
     debounce-ms 300
     open-delay-ms 120
     highlight {
-        active-color "#c4161cff"
-        urgent-color "#ff3b2fff"
+        active-color "#888888ff"
+        urgent-color "#e05252ff"
         padding 12
         corner-radius 0
     }

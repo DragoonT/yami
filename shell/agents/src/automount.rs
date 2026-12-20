@@ -157,7 +157,11 @@ fn fs_type(dev: &str) -> String {
 }
 
 fn locked(v: &Vol) -> bool {
-    v.kind() == Kind::Disk && valid_dev(&v.dev) && matches!(fs_type(&v.dev).as_str(), "crypto_LUKS" | "BitLocker")
+    if v.kind() != Kind::Disk || !valid_dev(&v.dev) {
+        return false;
+    }
+    let fs = fs_type(&v.dev);
+    fs.starts_with("crypto_") || fs == "BitLocker"
 }
 
 fn gio() -> Command {
@@ -292,9 +296,11 @@ fn owned(c: &mut Command) -> &mut Command {
 /// заперт ли экран: шелл yami ставит метку; у остальных спрашиваем logind напрямую по D-Bus
 /// (работает и под systemd user service без XDG_SESSION_ID и без форка loginctl на каждое нажатие)
 pub(crate) fn session_locked() -> bool {
+    let mut marker = false;
     if let Some(d) = yami_px::paths::runtime_dir() {
         // в метке — ключ сеанса, под которым заперли (сокет niri, подпись Hyprland): метка прошлого сеанса не в счёт
         if let Ok(s) = std::fs::read_to_string(d.join("yami-locked")) {
+            marker = true;
             let s = s.trim();
             let key = ["NIRI_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "I3SOCK"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default();
             if s.is_empty() || key.is_empty() || key == s {
@@ -302,7 +308,8 @@ pub(crate) fn session_locked() -> bool {
             }
         }
     }
-    logind_locked().unwrap_or(false)
+    // при наличии метки и недоступном logind — fail-closed (считаем экран запертым)
+    logind_locked().unwrap_or(marker)
 }
 
 fn logind_locked() -> Option<bool> {
@@ -536,6 +543,10 @@ impl App {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
                 let _busy = crate::reload::Busy::take();
+                // повторная проверка прямо перед монтированием: экран мог запереться после scan()
+                if session_locked() {
+                    return;
+                }
                 let res = mount(&v);
                 let _ = tx.send(Msg::AutoMounted(v, res));
             });
@@ -554,7 +565,7 @@ impl App {
             Ok(path) => {
                 self.am.tries.remove(&v.key());
                 let path = path.unwrap_or_default();
-                if self.cfg.automount_open && !path.is_empty() && !fullscreen_in_front() {
+                if self.cfg.automount_open && !path.is_empty() && !fullscreen_in_front() && !session_locked() {
                     open_path(&path);
                     return;
                 }
@@ -633,6 +644,7 @@ impl App {
                 r.fails += 1;
                 r.info = e;
                 r.shake = Some(Instant::now());
+                self.sync_panel();
             }
         }
         self.dirty();

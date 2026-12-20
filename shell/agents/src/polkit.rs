@@ -374,7 +374,7 @@ pub fn spawn(tx: Sender<Msg>) {
         .spawn(move || {
             let Ok(c) = Connection::system() else { return };
             let Some(sid) = session_id(&c) else { return };
-            if c.object_server().at(PATH, Agent { tx }).is_err() {
+            if !matches!(c.object_server().at(PATH, Agent { tx }), Ok(true)) {
                 return;
             }
             let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());

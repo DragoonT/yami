@@ -51,7 +51,15 @@ pub(crate) async fn portal_owner(conn: &zbus::Connection) -> Option<zbus::names:
 /// вызов пришёл от самого xdg-desktop-portal, а не от произвольного приложения на шине
 pub(crate) async fn from_portal(hdr: &zbus::message::Header<'_>, conn: &zbus::Connection) -> bool {
     let Some(sender) = hdr.sender() else { return false };
-    portal_owner(conn).await.is_some_and(|o| o.as_str() == sender.as_str())
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else { return false };
+    let Ok(portal_name) = zbus::names::BusName::try_from("org.freedesktop.portal.Desktop") else { return false };
+    if dbus.get_name_owner(portal_name).await.ok().as_deref() != Some(sender) {
+        return false;
+    }
+    let Ok(sender_bus) = zbus::names::BusName::try_from(sender.as_str()) else { return false };
+    let Ok(pid) = dbus.get_connection_unix_process_id(sender_bus).await else { return false };
+    let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else { return false };
+    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains("xdg-desktop-portal"))
 }
 
 /// занять имя бэкенда на шине сеанса; не вышло — показ экрана и клавиши достанутся другому порталу.
@@ -186,10 +194,13 @@ async fn record_stream(conn: &zbus::Connection, session: &zbus::Proxy<'_>, kind:
         stream = try_record(1).await;
     }
     let stream = stream?;
-    // сигнал о номере узла слушаем до Start, только от владельца MUTTER, ждём не дольше 5 с
+    // сигнал о номере узла слушаем до Start, только от уникального владельца MUTTER, ждём не дольше 5 с
+    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
+    let mutter_name = zbus::names::BusName::try_from(MUTTER).ok()?;
+    let mutter_owner = dbus.get_name_owner(mutter_name).await.ok()?;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender(MUTTER)
+        .sender(mutter_owner.as_str())
         .ok()?
         .interface("org.gnome.Mutter.ScreenCast.Stream")
         .ok()?
@@ -203,6 +214,9 @@ async fn record_stream(conn: &zbus::Connection, session: &zbus::Proxy<'_>, kind:
     let wait_node = async {
         while let Some(m) = ms.next().await {
             if let Ok(m) = m {
+                if m.header().sender().map(|s| s.as_str()) != Some(mutter_owner.as_str()) {
+                    continue;
+                }
                 if let Ok(n) = m.body().deserialize::<u32>() {
                     return Some(n);
                 }

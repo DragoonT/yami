@@ -407,7 +407,7 @@ impl App {
         let out = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
         let blur: Vec<R>;
         if dim {
-            out[0] = self.look.theme.bg.alpha(0.45).premul();
+            out[0] = self.look.theme.bg.alpha(self.look.dim).premul();
             blur = vec![];
         } else {
             let up = (pw, ph) != (w, h);
@@ -416,12 +416,16 @@ impl App {
             scratch.resize((w * h) as usize, 0);
             let ptr = self.ptr.filter(|p| p.0 == s.id).map(|p| (p.1, p.2));
             let down = self.press.as_ref().is_some_and(|p| p.0 == s.id);
+            yami_px::style::set(self.look.style);
             {
                 let mut ui: Ui = yami_px::ui::Ui { cv: Canvas::new(&mut scratch, w, h), f: &mut self.fonts, ic: &mut self.icons, t: self.look.theme, zones: vec![], ptr, down, anim: false, blink: true, tr: crate::i18n::tr };
                 if !self.auth.is_empty() {
                     polkit::draw(&mut ui, &self.auth, w, h - 12);
                 } else if let Some(p) = &self.pick {
                     screen::draw(&mut ui, p, w, h - 12);
+                }
+                if self.look.scanlines {
+                    ui.cv.scanlines(if self.look.theme.light { 0.06 } else { 0.22 });
                 }
                 blur = if self.look.blur { std::mem::take(&mut ui.cv.blur) } else { vec![] };
                 s.zones = std::mem::take(&mut ui.zones);

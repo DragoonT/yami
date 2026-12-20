@@ -297,8 +297,19 @@ async fn listen(conn: zbus::Connection, st: Shared) {
     else {
         return;
     };
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await else { return };
+    let Ok(a11y_name) = zbus::names::BusName::try_from(A11Y) else { return };
+    let mut owner = dbus.get_name_owner(a11y_name.clone()).await.ok().map(|o| o.to_string());
     let Ok(mut stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(64)).await else { return };
     while let Some(Ok(m)) = stream.next().await {
+        // zbus MatchRule не проверяет well-known sender у unicast-сигналов: сверяем unique name владельца A11Y
+        let Some(sender) = m.header().sender().map(|s| s.as_str().to_string()) else { continue };
+        if owner.as_deref() != Some(sender.as_str()) {
+            owner = dbus.get_name_owner(a11y_name.clone()).await.ok().map(|o| o.to_string());
+            if owner.as_deref() != Some(sender.as_str()) {
+                continue;
+            }
+        }
         let Ok((released, state, _sym, _ch, code)) = m.body().deserialize::<(bool, u32, u32, u32, u16)>() else { continue };
         let code = u32::from(code).saturating_sub(8);
         let pressed = !released;

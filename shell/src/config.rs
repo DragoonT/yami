@@ -11,6 +11,151 @@ pub fn settings_path() -> PathBuf {
     yami_px::paths::shell_settings()
 }
 
+/// папка модульных конфигов (~/.config/yami/conf.d): файлы *.json/*.jsonc накладываются поверх shell.json
+pub fn conf_dir() -> PathBuf {
+    yami_px::paths::yami_dir().join("conf.d")
+}
+
+/// снять // и /* */ комментарии и хвостовые запятые перед } или ] (JSONC для ручного редактирования)
+pub fn strip_jsonc(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    let mut in_str = false;
+    while i < b.len() {
+        if in_str {
+            out.push(b[i]);
+            if b[i] == b'\\' && i + 1 < b.len() {
+                i += 1;
+                out.push(b[i]);
+            } else if b[i] == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b[i] == b'"' {
+            in_str = true;
+            out.push(b[i]);
+            i += 1;
+        } else if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'/' {
+            i += 2;
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                if b[i] == b'\n' {
+                    out.push(b'\n');
+                }
+                i += 1;
+            }
+            i = (i + 2).min(b.len());
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    // убрать хвостовые запятые перед '}' или ']'
+    let mut clean = Vec::with_capacity(out.len());
+    let mut j = 0;
+    in_str = false;
+    while j < out.len() {
+        if in_str {
+            clean.push(out[j]);
+            if out[j] == b'\\' && j + 1 < out.len() {
+                j += 1;
+                clean.push(out[j]);
+            } else if out[j] == b'"' {
+                in_str = false;
+            }
+            j += 1;
+            continue;
+        }
+        if out[j] == b'"' {
+            in_str = true;
+            clean.push(out[j]);
+            j += 1;
+        } else if out[j] == b',' {
+            let mut k = j + 1;
+            while k < out.len() && out[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k < out.len() && matches!(out[k], b'}' | b']') {
+                j += 1;
+                continue;
+            }
+            clean.push(out[j]);
+            j += 1;
+        } else {
+            clean.push(out[j]);
+            j += 1;
+        }
+    }
+    String::from_utf8_lossy(&clean).into_owned()
+}
+
+/// список файлов conf.d/*.json(c) в лексикографическом порядке
+pub fn conf_files(dir: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut files: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| matches!(e, "json" | "jsonc"))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// слепок mtime shell.json и всех файлов conf.d/ (для живой перезагрузки)
+pub fn conf_stamp() -> (Option<std::time::SystemTime>, Vec<(PathBuf, Option<std::time::SystemTime>)>) {
+    let base = std::fs::metadata(settings_path()).and_then(|m| m.modified()).ok();
+    let extra = conf_files(&conf_dir())
+        .into_iter()
+        .map(|p| {
+            let m = std::fs::metadata(&p).and_then(|md| md.modified()).ok();
+            (p, m)
+        })
+        .collect();
+    (base, extra)
+}
+
+/// прочитать JSON-объект (с поддержкой JSONC) из файла
+pub fn read_json_obj(p: &std::path::Path) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let raw = std::fs::read_to_string(p).ok()?;
+    let clean = strip_jsonc(&raw);
+    serde_json::from_str::<serde_json::Value>(&clean).ok()?.as_object().cloned()
+}
+
+/// собрать итоговый JSON: shell.json + наложенные по порядку файлы conf.d/*.json
+pub fn layered_json_from(p: &std::path::Path, dir: &std::path::Path) -> Option<String> {
+    let mut map = match std::fs::read_to_string(p) {
+        Ok(raw) => {
+            let clean = strip_jsonc(&raw);
+            serde_json::from_str::<serde_json::Value>(&clean).ok()?.as_object()?.clone()
+        }
+        Err(_) => serde_json::Map::new(),
+    };
+    let files = conf_files(dir);
+    if map.is_empty() && files.is_empty() && !p.exists() {
+        return None;
+    }
+    for f in files {
+        if let Some(obj) = read_json_obj(&f) {
+            for (k, v) in obj {
+                map.insert(k, v);
+            }
+        }
+    }
+    serde_json::to_string(&serde_json::Value::Object(map)).ok()
+}
+
 /// анимация одной группы панелей (настройки → анимации): узор появления и закрытия ("" — общий
 /// `reveal`, "none" — сразу), множитель длительности, движение (всплытие, въезд карточек)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -268,6 +413,8 @@ pub struct Settings {
     pub bar_float: bool,
     /// режим бара «модули-островки»: каждый модуль — отдельная плавающая панель (#54)
     pub bar_islands: bool,
+    /// раздельный бар (из Hikari): левая, центральная и правая группы — три отдельные плашки
+    pub bar_split: bool,
     /// свёрнут ли ящик модулей `drawer` в баре (сохраняется между перезапусками)
     pub bar_drawer_closed: bool,
     /// ширина бара в процентах ширины монитора (100 — во всю ширину; меньше — по центру)
@@ -303,6 +450,8 @@ pub struct Settings {
     /// отпирать экран блокировки отпечатком пальца (fprintd, #55) и число попыток до пароля
     pub finger_lock: bool,
     pub finger_tries: i32,
+    /// автоповорот экрана по акселерометру iio-sensor-proxy (#64)
+    pub auto_rotate: bool,
     /// OSD при смене яркости подсветки (ноутбук; bright.rs)
     pub osd_bright: bool,
     /// OSD громкости, раскладки и шторки: каждая всплывашка своим флагом (notif.rs show_osd)
@@ -367,6 +516,10 @@ pub struct Settings {
     pub dock_anim: String,
     /// прыжок значка при запуске
     pub dock_bounce: bool,
+    /// запретить менять закреплённые значки дока (из Hikari)
+    pub dock_locked: bool,
+    /// сетка значков в лаунчере вместо списка (из Hikari)
+    pub launcher_grid: bool,
     pub dock_labels: bool,
     pub dock_running: bool,
     pub dock_launcher: bool,
@@ -470,6 +623,8 @@ pub struct Settings {
     pub audio_names: std::collections::BTreeMap<String, String>,
     /// портал: диалог файлов yami-files (иначе GTK)
     pub portal_files: bool,
+    /// управлять ~/.config/xdg-desktop-portal/*-portals.conf (выкл — yami не трогает порталы)
+    pub manage_portals: bool,
 
     // обновления (update.rs)
     /// проверять сама раз в updateEvery часов (0 — только по кнопке)
@@ -551,6 +706,7 @@ pub const THEME_APPS: &[(&str, &str, &str)] = &[
     ("firefox", "Firefox", "меню: userChrome.css"),
     ("mangohud", "MangoHud", "только наш конфиг"),
     ("foot", "foot", "include в foot.ini"),
+    ("ghostty", "Ghostty", "config-file в ghostty"),
     ("cava", "cava", "градиент полос"),
     ("starship", "starship", "палитра приглашения"),
 ];
@@ -678,6 +834,7 @@ impl Default for Settings {
             bar_v: 1,
             bar_float: false,
             bar_islands: false,
+            bar_split: false,
             bar_drawer_closed: false,
             bar_width_pc: 100,
             bar_outputs: vec![],
@@ -696,6 +853,7 @@ impl Default for Settings {
             lock_sleep: true,
             finger_lock: true,
             finger_tries: 5,
+            auto_rotate: false,
             osd_bright: true,
             osd_volume: true,
             osd_layout: true,
@@ -733,6 +891,8 @@ impl Default for Settings {
             dock_size: 40,
             dock_anim: "grow".into(),
             dock_bounce: true,
+            dock_locked: false,
+            launcher_grid: false,
             dock_labels: true,
             dock_running: true,
             dock_launcher: true,
@@ -791,6 +951,7 @@ impl Default for Settings {
             media_view: "cover".into(),
             audio_names: Default::default(),
             portal_files: true,
+            manage_portals: true,
             update_check: true,
             update_every: 6,
             update_channel: "release".into(),
@@ -816,13 +977,13 @@ impl Settings {
         }
     }
 
-    /// прочитать настройки с диска; None — файл отсутствует, не читается или в нём сломан JSON
+    /// прочитать настройки с диска (shell.json + conf.d/*.json); None — файл отсутствует или сломан JSON
     /// (для перечитывания на лету: синтаксическая ошибка в редакторе не сбрасывает настройки на дефолты)
     pub fn try_load() -> Option<Settings> {
         let p = settings_path();
-        let t = std::fs::read_to_string(&p).ok()?;
-        serde_json::from_str::<serde_json::Value>(&t).ok().filter(|v| v.is_object())?;
-        Some(Self::from_text(&t))
+        let dir = conf_dir();
+        let layered = layered_json_from(&p, &dir)?;
+        Some(Self::from_text(&layered))
     }
 
     fn from_text(t: &str) -> Settings {
@@ -853,30 +1014,57 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        Self::load_from(&settings_path(), &Self::last_good_path())
+        Self::load_from_with_conf(&settings_path(), &conf_dir(), &Self::last_good_path())
     }
 
+    #[cfg(test)]
     fn load_from(p: &std::path::Path, last_good: &std::path::Path) -> Settings {
-        match std::fs::read_to_string(p) {
+        let empty = std::path::Path::new("");
+        Self::load_from_with_conf(p, empty, last_good)
+    }
+
+    fn load_from_with_conf(p: &std::path::Path, conf_d: &std::path::Path, last_good: &std::path::Path) -> Settings {
+        let mut base = match std::fs::read_to_string(p) {
             Ok(t) => {
+                let clean = strip_jsonc(&t);
                 // если файл не разбирается как JSON-объект (обрыв питания/правка руками) — не сбрасываем
                 // всё к умолчаниям: откладываем битый файл рядом и поднимаем последнюю валидную копию
-                let valid = serde_json::from_str::<serde_json::Value>(&t).ok().is_some_and(|v| v.is_object());
-                if !valid {
-                    let broken = p.with_extension("json.broken");
-                    let _ = std::fs::write(&broken, &t);
-                    if let Ok(good) = std::fs::read_to_string(last_good) {
-                        if serde_json::from_str::<serde_json::Value>(&good).ok().is_some_and(|v| v.is_object()) {
-                            eprintln!("yami-shell: {} is corrupt (saved to {}), restored last good copy", p.display(), broken.display());
-                            let _ = write_atomic(p, &good);
-                            return Self::from_text(&good);
+                let valid = serde_json::from_str::<serde_json::Value>(&clean).ok().and_then(|v| v.as_object().cloned());
+                match valid {
+                    Some(obj) => obj,
+                    None => {
+                        let broken = p.with_extension("json.broken");
+                        let _ = std::fs::write(&broken, &t);
+                        if let Ok(good) = std::fs::read_to_string(last_good) {
+                            let good_clean = strip_jsonc(&good);
+                            if let Some(obj) = serde_json::from_str::<serde_json::Value>(&good_clean).ok().and_then(|v| v.as_object().cloned()) {
+                                eprintln!("yami-shell: {} is corrupt (saved to {}), restored last good copy", p.display(), broken.display());
+                                let _ = write_atomic(p, &good);
+                                obj
+                            } else {
+                                return Self::from_text(&clean);
+                            }
+                        } else {
+                            return Self::from_text(&clean);
                         }
                     }
                 }
-                Self::from_text(&t)
             }
-            Err(_) => Settings::default(),
+            Err(_) => serde_json::Map::new(),
+        };
+        let extra = if conf_d.as_os_str().is_empty() { vec![] } else { conf_files(conf_d) };
+        if base.is_empty() && extra.is_empty() && !p.exists() {
+            return Settings::default();
         }
+        for f in extra {
+            if let Some(obj) = read_json_obj(&f) {
+                for (k, v) in obj {
+                    base.insert(k, v);
+                }
+            }
+        }
+        let merged = serde_json::to_string(&serde_json::Value::Object(base)).unwrap_or_else(|_| "{}".into());
+        Self::from_text(&merged)
     }
 
     /// строки из файла (правка руками, `yami import`, чужая тема) уходят в конфиги niri, kitty,
@@ -1250,8 +1438,8 @@ impl Settings {
     /// то, что шелл отдаёт всем модулям (~/.config/yami/style.json); те же ключи читает yami_px::look.
     /// Необязательное выкладывается, только когда задано: иначе решает пресет
     pub fn style_value(&self) -> serde_json::Value {
-        const KEYS: [&str; 21] = [
-            "preset", "palette", "accent", "tint", "glass", "lift", "inner", "light", "lang", "reveal", "revealGrain", "animations", "animSpeed", "lite", "iconTheme", "blurShell", "iconPixel", "iconTint",
+        const KEYS: [&str; 23] = [
+            "preset", "palette", "accent", "tint", "glass", "lift", "inner", "dim", "scanlines", "light", "lang", "reveal", "revealGrain", "animations", "animSpeed", "lite", "iconTheme", "blurShell", "iconPixel", "iconTint",
             "fontShell", "fontFiles", "fontView",
         ];
         let all = serde_json::to_value(self).unwrap_or_default();
@@ -1533,6 +1721,32 @@ mod tests {
         assert_eq!(s.lang, "en");
         assert!(d.join("shell.json.broken").exists());
         assert_eq!(std::fs::read_to_string(&cfg).unwrap(), r#"{"palette": "sakura", "lang": "en"}"#);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn jsonc_strips_comments_and_trailing_commas() {
+        let src = "{\n  // line comment\n  \"url\": \"https://example.com//not-comment\",\n  /* block\n     comment */\n  \"palette\": \"ash\",\n  \"arr\": [1, 2, ],\n}\n";
+        let clean = super::strip_jsonc(src);
+        let v: serde_json::Value = serde_json::from_str(&clean).expect(&clean);
+        assert_eq!(v["url"], "https://example.com//not-comment");
+        assert_eq!(v["palette"], "ash");
+        assert_eq!(v["arr"], serde_json::json!([1, 2]));
+    }
+
+    #[test]
+    fn conf_d_layers_override_shell_json_in_lexical_order() {
+        let d = yami_px::paths::private_tmp("yami-test-confd").unwrap();
+        let cfg = d.join("shell.json");
+        let good = d.join("shell.last-good.json");
+        let confd = d.join("conf.d");
+        std::fs::create_dir_all(&confd).unwrap();
+        std::fs::write(&cfg, r#"{"palette": "blood", "barSplit": false}"#).unwrap();
+        std::fs::write(confd.join("10-look.json"), "// look override\n{\"palette\": \"ash\",}\n").unwrap();
+        std::fs::write(confd.join("20-bar.jsonc"), "/* split */\n{\"barSplit\": true, \"palette\": \"sakura\"}\n").unwrap();
+        let s = Settings::load_from_with_conf(&cfg, &confd, &good);
+        assert_eq!(s.palette, "sakura");
+        assert!(s.bar_split);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

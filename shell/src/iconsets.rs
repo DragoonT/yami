@@ -326,7 +326,7 @@ fn theme_dirs(root: &Path) -> Vec<PathBuf> {
 /// сетка карточек; sel — имя выбранной; act — что делает клик по i-й
 fn cards(ui: &mut Ui, cards: &[Card], sel: &str, b: R, y: i32, act: fn(usize) -> Act, cursor: bool) -> i32 {
     let t = ui.t;
-    let cols = if b.w >= 600 { 3 } else { 2 };
+    let cols = if b.w >= 720 { 3 } else { 2 };
     let gap = 10;
     let cw = (b.w - (cols - 1) * gap) / cols;
     let ch = 58;

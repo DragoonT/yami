@@ -28,7 +28,7 @@ pub(crate) fn tab_color(ui: &mut Ui, st: &State, b: R) {
         2 => return app_themes(ui, st, b, tw),
         _ => {}
     }
-    let mut y = title(ui, b.x, b.y, tw, "палитра — красит весь райс");
+    let mut y = title(ui, b.x, b.y, tw, "палитра");
     let cw = (b.w - 6 * 8) / 7;
     for (i, p) in PRESETS.iter().enumerate() {
         let r = R::new(b.x + i as i32 * (cw + 8), y, cw, 64);
@@ -107,6 +107,14 @@ fn app_themes(ui: &mut Ui, st: &State, b: R, tw: i32) {
     let s = &st.set;
     let half = (b.w - 20) / 2;
     let mut y = title(ui, b.x, b.y, tw, "программы в цветах палитры");
+    // быстрые границы yami: не трогать чужое / только базовые / все + откат правок
+    let w4 = (b.w - 18) / 4;
+    let apps_n = s.theme_apps.len();
+    ui.button(R::new(b.x, y, w4, 26), "только шелл", "shield", Tone::Plain, apps_n == 0, true, Act::SCycle("restyle_none"));
+    ui.button(R::new(b.x + w4 + 6, y, w4, 26), "базовые", "drop", Tone::Plain, apps_n > 0 && apps_n <= 4, true, Act::SCycle("restyle_basic"));
+    ui.button(R::new(b.x + (w4 + 6) * 2, y, w4, 26), "все", "spark", Tone::Plain, apps_n > 4, true, Act::SCycle("restyle_all"));
+    ui.button(R::new(b.x + (w4 + 6) * 3, y, w4, 26), "откатить чужое", "reboot", Tone::Danger, false, true, Act::SCycle("theme_revert"));
+    y += 36;
     for (i, (id, name, hint)) in crate::config::THEME_APPS.iter().enumerate() {
         let on = s.theme_apps.iter().any(|a| a == id);
         let x = if i % 2 == 0 { b.x } else { b.x + half + 20 };
@@ -288,8 +296,8 @@ pub(crate) fn tab_look(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(b.x + half + 20, y, half, 26), "размытие под терминалами", "", s.blur_term, Act::SBool("blur_term"));
     y += 38;
     // анимации — своя вкладка (animtab.rs); развёртка — только шелл
-    ui.toggle(R::new(b.x, y, b.w, 26), "строки развёртки на панелях шелла (как на старом мониторе)", "", s.scanlines, Act::SBool("scanlines"));
-    y += 38;
+    ui.toggle(R::new(b.x, y, b.w, 40), "строки развёртки", "эффект старого монитора на панелях шелла", s.scanlines, Act::SBool("scanlines"));
+    y += 46;
     y = title(ui, b.x, y, b.w, "значки программ");
     y = crate::iconsets::draw_icons(ui, st, b, y);
     y = title(ui, b.x, y, b.w, "курсор");
@@ -391,13 +399,15 @@ pub(crate) fn tab_system(ui: &mut Ui, st: &State, b: R) {
     }
     y = title(ui, b.x, y, b.w, "быстро");
     let bw = (b.w - 18) / 4;
-    for (i, (label, icon, act)) in [("заблокировать", "lock", Act::SCycle("do_lock")), ("микшер", "speaker", Act::STab("sound")), ("процессы", "cpu", Act::SysMon), ("перечитать", "reboot", Act::SCycle("reload"))].into_iter().enumerate() {
+    for (i, (label, icon, act)) in [("запереть", "lock", Act::SCycle("do_lock")), ("микшер", "speaker", Act::STab("sound")), ("процессы", "cpu", Act::SysMon), ("перечитать", "reboot", Act::SCycle("reload"))].into_iter().enumerate() {
         ui.button(R::new(b.x + i as i32 * (bw + 6), y, bw, 28), label, icon, Tone::Plain, false, true, act);
     }
     y += 34;
-    // для тех, кто правит руками: файл открывается в редакторе, справка — yami-shell config
-    ui.button(R::new(b.x, y, bw * 2 + 6, 28), "файл настроек", "pen", Tone::Plain, false, true, Act::SCycle("open_config"));
-    ui.text_in(PX, R::new(b.x + bw * 2 + 18, y, b.w - bw * 2 - 18, 28), "или: yami-shell config list", ui.t.text_faint);
+    // для тех, кто правит руками: файл или папка модульных конфигов conf.d
+    let cw = (b.w - 12) / 3;
+    ui.button(R::new(b.x, y, cw, 28), "файл настроек", "pen", Tone::Plain, false, true, Act::SCycle("open_config"));
+    ui.button(R::new(b.x + cw + 6, y, cw, 28), "папка conf.d", "file", Tone::Plain, false, true, Act::SCycle("open_confd"));
+    ui.text_in(PX, R::new(b.x + (cw + 6) * 2 + 4, y, cw, 28), "yami config split", ui.t.text_faint);
 }
 
 /// части yami в конфиге niri (вкладка «система» и шаг первой настройки): каждая — свой include
@@ -480,6 +490,8 @@ pub(crate) fn tab_dock(ui: &mut Ui, st: &State, b: R) {
     y += 46;
     ui.toggle(R::new(b.x, y, half, 40), "кнопка программ", "в начале дока", s.dock_launcher, Act::SBool("dock_launcher"));
     ui.toggle(R::new(b.x + half + 20, y, half, 40), "корзина", "в конце дока", s.dock_trash, Act::SBool("dock_trash"));
+    y += 46;
+    ui.toggle(R::new(b.x, y, b.w, 40), "закрепить порядок", "не давать менять закреплённые значки", s.dock_locked, Act::SBool("dock_locked"));
     y += 48;
     let side = match s.dock_side.as_str() {
         "top" => "сверху",

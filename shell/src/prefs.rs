@@ -6,6 +6,41 @@ use crate::config::{self, Settings};
 use crate::font::Fonts;
 
 
+/// сохранить неизвестные ключи из текущего файла на диске поверх нового JSON настроек
+fn merge_preserving_unknown(p: &std::path::Path, new_json: &str) -> Option<String> {
+    let mut disk = crate::config::read_json_obj(p)?;
+    let new_obj = serde_json::from_str::<serde_json::Value>(new_json).ok()?.as_object()?.clone();
+    for (k, v) in new_obj {
+        disk.insert(k, v);
+    }
+    Some(serde_json::to_string_pretty(&serde_json::Value::Object(disk)).ok()? + "\n")
+}
+
+/// сериализованный запуск recolor: пока один процесс работает, повторные запросы схлопываются в один хвост
+fn spawn_recolor_serialized(p: std::path::PathBuf, tx: calloop::channel::Sender<Msg>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::AcqRel) {
+        PENDING.store(true, Ordering::Release);
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            PENDING.store(false, Ordering::Release);
+            crate::proc::recolor_run(&[p.as_os_str()]);
+            let _ = tx.send(Msg::Theme);
+            if !PENDING.swap(false, Ordering::AcqRel) {
+                RUNNING.store(false, Ordering::Release);
+                if PENDING.load(Ordering::Acquire) && !RUNNING.swap(true, Ordering::AcqRel) {
+                    continue;
+                }
+                break;
+            }
+        }
+    });
+}
+
 /// пустая папка шаблонов получает пример (выключенный: без строки yami-output он не пишется)
 pub fn templates_example(d: &std::path::Path) {
     let _ = std::fs::create_dir_all(d);
@@ -72,17 +107,20 @@ impl App {
         crate::keys::write(&self.st.set);
         crate::login::publish(&self.st.set);
         self.setup_idle();
+        self.sync_gyro();
     }
 
     fn write_settings_file(&mut self) -> bool {
         let j = self.st.set.to_json();
         if j != self.set_saved {
-            if config::write_atomic(&config::settings_path(), &j).is_err() {
+            // сохраняем неизвестные ключи пользователя, если файл на диске валиден
+            let out = merge_preserving_unknown(&config::settings_path(), &j).unwrap_or_else(|| j.clone());
+            if config::write_atomic(&config::settings_path(), &out).is_err() {
                 return false;
             }
-            Settings::save_last_good(&j);
+            Settings::save_last_good(&out);
             self.set_saved = j;
-            self.set_mtime = std::fs::metadata(config::settings_path()).and_then(|m| m.modified()).ok();
+            self.set_mtime = config::conf_stamp();
         }
         self.set_seen = self.st.set.clone();
         true
@@ -107,7 +145,7 @@ impl App {
     }
 
     pub(crate) fn check_settings_file(&mut self) {
-        let m = std::fs::metadata(config::settings_path()).and_then(|m| m.modified()).ok();
+        let m = config::conf_stamp();
         if m != self.set_mtime {
             self.set_mtime = m;
             // синтаксическая ошибка при правке руками — оставляем текущие настройки, не затираем дефолтами
@@ -145,6 +183,7 @@ impl App {
     }
 
     /// палитра для остальных программ; yami-shell recolor перекрашивает их и рисует обои
+    /// (сериализовано: быстрая смена палитры не запускает два конкурирующих recolor)
     pub fn write_palette(&mut self) {
         let j = self.st.t.palette_json();
         if j == self.palette_written {
@@ -155,11 +194,7 @@ impl App {
         let changed = std::fs::read_to_string(&p).map(|t| t != j).unwrap_or(true);
         let _ = config::write_atomic(&p, &j);
         if changed || !config::state_dir().join("wallpaper.png").exists() {
-            let tx = self.tx.clone();
-            std::thread::spawn(move || {
-                crate::proc::recolor_run(&[p.as_os_str()]);
-                let _ = tx.send(Msg::Theme);
-            });
+            spawn_recolor_serialized(p, self.tx.clone());
         }
     }
 
@@ -168,11 +203,20 @@ impl App {
     pub fn theme_rerun(&mut self) {
         self.save_now();
         let p = config::state_dir().join("palette.json");
+        spawn_recolor_serialized(p, self.tx.clone());
+    }
+
+    /// откатить все правки перекраски чужих программ (`yami-shell recolor --revert`)
+    pub fn theme_revert(&mut self) {
+        self.st.set.theme_apps.clear();
+        self.st.set.cursor = "system".into();
+        self.save_now();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            crate::proc::recolor_run(&[p.as_os_str()]);
+            crate::proc::recolor_run(&["--revert".as_ref()]);
             let _ = tx.send(Msg::Theme);
         });
+        self.settings_changed();
     }
 
     /// ползунок настроек: значение в настройки, всё зависящее — следом

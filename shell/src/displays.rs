@@ -345,8 +345,12 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         y += 22;
     }
     ui.text_in(PX, R::new(b.x, y, b.w, 20), if crisp { "масштаб целый — пиксели чёткие" } else { "дробный масштаб размывает пиксельный шрифт" }, if crisp { t.text_faint } else { t.ember });
+    y += 26;
+    let ghint = if st.gyro_ok { "по датчику iio-sensor-proxy" } else { "нужен iio-sensor-proxy и акселерометр" };
+    ui.toggle(R::new(b.x, y, b.w, 38), "автоповорот экрана", ghint, st.set.auto_rotate, Act::SBool("auto_rotate"));
+    y += 46;
     // применить / откат
-    let by = b.bottom() - 28;
+    let by = y.max(b.bottom() - 28);
     if let Some((_, at)) = &d.revert {
         let left = at.saturating_duration_since(Instant::now()).as_secs();
         ui.text_in(PX, R::new(b.x, by, b.w - 260, 28), &crate::tf!("оставить? откат через {} с", "keep it? reverting in {} s", "manter? revertendo em {} s", left), t.ember);
@@ -394,6 +398,7 @@ impl App {
             self.st.disp.edited = false;
             self.st.disp.sel = self.st.disp.sel.min(self.st.disp.outs.len().saturating_sub(1));
         }
+        crate::gyro::probe(self.tx.clone());
     }
 
     pub fn disp_click(&mut self, a: &Act) {

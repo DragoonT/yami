@@ -176,10 +176,19 @@ pub fn terminal_tab(ui: &mut Ui, st: &State, b: R) {
     }
 }
 
-/// семейство, как его зовёт fontconfig (регистр не важен): только что поставленный шрифт тоже, мимо кэша
+/// семейство, как его зовёт fontconfig (регистр не важен): принимает и начертание («Inter SemiBold» / «Inter:style=SemiBold», #53)
 fn family(want: &str) -> Option<String> {
+    let (base, style) = yami_px::font::split_font_style(want);
+    let suffix = want.split_once(':').map(|(_, rest)| format!(":{rest}"));
     let out = std::process::Command::new("fc-list").args([":", "family"]).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().flat_map(|l| l.split(',')).map(str::trim).find(|f| f.eq_ignore_ascii_case(want)).map(str::to_string)
+    let found = String::from_utf8_lossy(&out.stdout).lines().flat_map(|l| l.split(',')).map(str::trim).find(|f| f.eq_ignore_ascii_case(&base))?.to_string();
+    if let Some(suf) = suffix {
+        Some(format!("{found}{suf}"))
+    } else if !style.is_empty() {
+        Some(format!("{found} {style}"))
+    } else {
+        Some(found)
+    }
 }
 
 impl App {

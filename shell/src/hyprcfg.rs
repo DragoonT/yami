@@ -322,8 +322,17 @@ fn rgb(hex: &str) -> String {
     format!("rgb({})", if h.len() == 6 { h } else { "888888".into() })
 }
 
-/// рамки в цветах палитры (recolor: activе — акцент, неактивная — цвет рамок, срочная — яркий)
+/// рамки в цветах палитры (recolor: active — акцент, неактивная — цвет рамок, срочная — яркий)
+/// При работающем Hyprland дополнительно применяет цвета через IPC (hyprctl keyword) на лету без reload
 pub fn colors(cfg: &Path, accent: &str, border: &str, bright: &str) {
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|v| !v.is_empty()) {
+        let _ = std::process::Command::new("hyprctl")
+            .args(["--batch", &format!("keyword general:col.active_border {};keyword general:col.inactive_border {}", rgb(accent), rgb(border))])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
     if !wanted() {
         return;
     }

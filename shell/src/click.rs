@@ -83,6 +83,15 @@ impl App {
             }
             Act::ReplySend => self.reply_send(),
             Act::Power => self.toggle_modal(Modal::Power, false),
+            Act::EmojiOpen => self.toggle_modal(Modal::Emoji, false),
+            Act::EmojiCat(i) => {
+                self.st.emoji.cat = i;
+                self.st.emoji.cur = 0;
+                self.st.emoji.scroll = 0;
+                self.st.emoji.refresh();
+                self.dirty(&SKind::Modal);
+            }
+            Act::EmojiPick(ch) => self.emoji_pick(ch),
             Act::Settings => self.toggle_modal(Modal::Settings, false),
             Act::Curtain => self.curtain_cmd(""),
             Act::Ws(id) => self.ws_click(Some(id), 0, button, &out),
@@ -295,19 +304,29 @@ impl App {
             }
             // ── заголовки окон ──────────────────────────────────────────────
             Act::TDrag(id) => match button {
-                RMB => self.open_window_menu(id, &out, ax - zone.w / 2 + 40, ay + 2),
+                RMB => {
+                    self.st.niri.focus_window(id);
+                    self.open_window_menu(id, &out, ax - zone.w / 2 + 40, ay + 2);
+                }
                 MMB => self.st.niri.close_window(id),
                 _ => {
                     if double {
+                        self.st.niri.focus_window(id);
                         self.window_op(id, "maximize");
                     } else {
-                        self.st.niri.act(serde_json::json!({"FocusWindow": {"id": id}}));
+                        self.st.niri.focus_window(id);
                     }
                 }
             },
-            Act::TSize(id) => self.st.niri.act(serde_json::json!({"FocusWindow": {"id": id}})),
-            Act::TMin(id) => self.st.niri.minimize(id),
-            Act::TMax(id) => self.window_op(id, "maximize"),
+            Act::TSize(id) => self.st.niri.focus_window(id),
+            Act::TMin(id) => {
+                self.st.niri.focus_window(id);
+                self.st.niri.minimize(id);
+            }
+            Act::TMax(id) => {
+                self.st.niri.focus_window(id);
+                self.window_op(id, "maximize");
+            }
             Act::TClose(id) => self.st.niri.close_window(id),
             // ── виджеты ─────────────────────────────────────────────────────
             Act::WDrag(id) | Act::WMenu(id) => {

@@ -116,10 +116,24 @@ fn same_user(s: &UnixStream) -> bool {
 impl crate::app::App {
     // ── команды (IPC) ───────────────────────────────────────────────────────
     pub fn ipc(&mut self, cmd: &str) {
-        match cmd.trim() {
+        let cmd = cmd.trim();
+        // под замком принимаем только ping и lock: остальные команды не должны открывать панели,
+        // менять настройки, обои, яркость или вызывать reload до разблокировки
+        if self.st.locked && !matches!(cmd, "ping" | "lock") {
+            return;
+        }
+        match cmd {
             "launcher" => self.toggle_modal(Modal::Launcher, false),
             c if c.starts_with("launcher ") => self.launcher_with(c["launcher ".len()..].trim()),
             "night" => self.night_toggle(),
+            "autorotate" => {
+                self.st.set.auto_rotate = !self.st.set.auto_rotate;
+                self.settings_changed();
+            }
+            c if c.starts_with("touchpad ") => {
+                let on = matches!(c["touchpad ".len()..].trim(), "on" | "1" | "true");
+                self.show_osd(if on { "touchpad-on" } else { "touchpad-off" });
+            }
             "caffeine" => self.caffeine_toggle(),
             c if c.starts_with("caffeine ") => {
                 let a = c["caffeine ".len()..].trim();
@@ -136,6 +150,7 @@ impl crate::app::App {
             }
             "clipboard" => self.toggle_modal(Modal::Launcher, true),
             "power" => self.toggle_modal(Modal::Power, false),
+            "emoji" => self.toggle_modal(Modal::Emoji, false),
             "settings" => self.toggle_modal(Modal::Settings, false),
             "walls" => self.walls_open(false),
             "welcome" => self.welcome_open("hello"),
@@ -179,7 +194,7 @@ impl crate::app::App {
                     self.st.set = s;
                     self.set_saved = self.st.set.to_json();
                     self.set_seen = self.st.set.clone();
-                    self.set_mtime = std::fs::metadata(crate::config::settings_path()).and_then(|m| m.modified()).ok();
+                    self.set_mtime = crate::config::conf_stamp();
                 }
                 self.st.apps = crate::icons::load_apps();
                 self.settings_changed();

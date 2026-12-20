@@ -238,6 +238,11 @@ pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, _h: i32) {
         ui.cv.icon(if on { "lock" } else { "eye" }, 12, 11, 2, t.red);
         ui.text_in(PX, R::new(34, 8, fr.w - 46, 20), if on { "экран скрыт в трансляции" } else { "экран снова виден" }, t.text);
         ui.text_in(PX, R::new(12, 32, fr.w - 24, 18), if on { "зрители видят шторку, ты — экран" } else { "трансляция показывает рабочий стол" }, t.text_faint);
+    } else if matches!(kind, "touchpad-on" | "touchpad-off") {
+        let on = kind == "touchpad-on";
+        ui.cv.icon(if on { "cursor" } else { "close" }, 12, 11, 2, if on { t.red } else { t.text_faint });
+        ui.text_in(PX, R::new(34, 8, fr.w - 46, 20), if on { "тачпад включён" } else { "тачпад выключен" }, t.text);
+        ui.cv.gauge(R::new(12, 34, fr.w - 24, 10), 20, if on { 1.0 } else { 0.0 }, t.red, t.surface_hi.lerp(t.border, 0.45), 2);
     } else {
         let b = R::new(10, 12, 44, 32);
         ui.cv.pxbox(b, &BoxStyle::new(t.red, t.ember).bevel(true));
@@ -459,6 +464,7 @@ impl App {
             "volume" => self.st.set.osd_volume,
             "bright" => self.st.set.osd_bright,
             "curtain" => self.st.set.osd_curtain,
+            "touchpad-on" | "touchpad-off" => true,
             _ => self.st.set.osd_layout,
         };
         if !on {

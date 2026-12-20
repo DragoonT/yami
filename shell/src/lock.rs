@@ -129,7 +129,7 @@ pub fn was_locked() -> bool {
 
 impl App {
     pub fn lock_key(&mut self, e: &KeyEvent) {
-        if self.st.lock_status == "проверяю…" {
+        if self.pam_pending {
             return;
         }
         match e.keysym {
@@ -142,12 +142,14 @@ impl App {
                 }
                 let mut pass = self.st.lock_field.text.clone();
                 self.st.lock_field.wipe();
+                self.pam_pending = true;
                 self.st.lock_status = "проверяю…".into();
+                let gen = self.lock_gen;
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
                     let ok = crate::pam::check(&pass);
                     yami_px::ui::wipe(&mut pass);
-                    let _ = tx.send(crate::app::Msg::Pam(ok));
+                    let _ = tx.send(crate::app::Msg::Pam(gen, ok));
                 });
             }
             Keysym::Escape => self.st.lock_field.wipe(),
@@ -161,7 +163,11 @@ impl App {
         }
     }
 
-    pub fn on_pam(&mut self, ok: bool) {
+    pub fn on_pam(&mut self, gen: u64, ok: bool) {
+        if !self.st.locked || gen != self.lock_gen {
+            return;
+        }
+        self.pam_pending = false;
         self.st.lock_status.clear();
         if ok {
             self.st.lock_fails = 0;
@@ -193,7 +199,11 @@ impl App {
             return;
         }
         self.close_all();
+        self.lock_gen = self.lock_gen.wrapping_add(1);
+        self.pam_pending = false;
         self.st.locked = true;
+        self.st.lock_fails = 0;
+        self.st.lock_until = None;
         flag(true);
         // первый кадр — на копии обоев, полная догонит
         self.wall_need();
@@ -230,6 +240,8 @@ impl App {
         }
     }
     pub fn unlock(&mut self) {
+        self.lock_gen = self.lock_gen.wrapping_add(1);
+        self.pam_pending = false;
         self.finger_lock_stop();
         if let Some(l) = self.lock.take() {
             l.unlock();
@@ -238,8 +250,12 @@ impl App {
         self.st.locked = false;
         crate::lock::flag(false);
         self.st.lock_field.wipe();
+        self.st.lock_status.clear();
         let _ = self.conn.roundtrip();
         self.dirty_all();
+        if let Some(o) = self.gyro_pending.take() {
+            self.on_gyro(crate::gyro::Ev::Orient(o));
+        }
     }
 
     /// поверхности блокировки — со своими масштабом и viewport

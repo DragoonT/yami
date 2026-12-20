@@ -407,6 +407,8 @@ pub fn run(args: &[String]) -> i32 {
         Some("--save-gsettings") => report("gsettings", a::save_gsettings(&cx)),
         Some("--revert") => report("revert", a::revert(&cx)),
         _ => {
+            // всегда снимаем gsettings.orig до первой записи (важно для Nix и пакетных установок)
+            let _ = a::save_gsettings(&cx);
             let p = match first {
                 Some("--accent") if args.len() > 1 => {
                     let rest: Vec<&String> = args[2..].iter().filter(|a| *a != "--light").collect();
@@ -418,7 +420,7 @@ pub fn run(args: &[String]) -> i32 {
             // до 3.0 перекраска жила в скрипте рядом с состоянием
             let _ = std::fs::remove_file(cx.state.join("theme.py"));
             type Step = fn(&Cx, &P) -> Res;
-            let steps: [(&str, Step); 18] = [("wallpaper", art::wallpaper), ("qt6ct", a::qt6ct), ("kde", a::kde), ("gtk", a::gtk), ("icons", a::icons), ("app_icons", art::app_icons), ("fonts", a::fonts), ("kitty", a::kitty), ("foot", a::foot), ("cava", a::cava), ("starship", a::starship), ("btop", a::btop), ("mangohud", a::mangohud), ("templates", |c, p| tpl::templates(c, p, None)), ("firefox", a::firefox), ("fastfetch", a::fastfetch), ("niri", a::niri), ("cursor", art::cursor)];
+            let steps: [(&str, Step); 19] = [("wallpaper", art::wallpaper), ("qt6ct", a::qt6ct), ("kde", a::kde), ("gtk", a::gtk), ("icons", a::icons), ("app_icons", art::app_icons), ("fonts", a::fonts), ("kitty", a::kitty), ("foot", a::foot), ("ghostty", a::ghostty), ("cava", a::cava), ("starship", a::starship), ("btop", a::btop), ("mangohud", a::mangohud), ("templates", |c, p| tpl::templates(c, p, None)), ("firefox", a::firefox), ("fastfetch", a::fastfetch), ("niri", a::niri), ("cursor", art::cursor)];
             // одна программа не должна ломать остальные
             for (name, step) in steps {
                 report(name, step(&cx, &p));

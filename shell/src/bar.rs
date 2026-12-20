@@ -22,7 +22,7 @@ pub const SHADE: i32 = 3;
 /// сужается чужими исключёнными зонами. Полоса во всю ширину — вплотную к краю, как раньше;
 /// плашка (плавает или уже экрана) — с тенью, поверхность выше на её размер
 pub fn geo(s: &Settings, ow: i32) -> (i32, i32, i32) {
-    let m = if s.bar_float || s.bar_islands { s.num("bar_margin") } else { 0 };
+    let m = if s.bar_float || s.bar_islands || s.bar_split { s.num("bar_margin") } else { 0 };
     let pc = s.num("bar_width_pc");
     if strip(s) {
         return (0, 0, H);
@@ -52,9 +52,9 @@ pub fn vert(s: &Settings) -> bool {
 /// края экрана для бара по кругу в настройках: значение, подпись
 pub const EDGES: &[(&str, &str)] = &[("top", "сверху"), ("bottom", "снизу"), ("left", "слева"), ("right", "справа")];
 
-/// бар — полоса во всю ширину вплотную к краю (не плашка и не островки)
+/// бар — полоса во всю ширину вплотную к краю (не плашка, не раздельный и не островки)
 pub fn strip(s: &Settings) -> bool {
-    !s.bar_float && !s.bar_islands && s.num("bar_width_pc") >= 100
+    !s.bar_float && !s.bar_islands && !s.bar_split && s.num("bar_width_pc") >= 100
 }
 
 /// внутренний отступ модуля внутри плашки островка (горизонтальный / вертикальный)
@@ -86,8 +86,8 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     let set = &st.set;
     // пустое место бара (модули — поверх): ПКМ — панель управления
     ui.zone(R::new(0, 0, w, H), Act::BarBg, Cur::Default);
-    let w = if set.bar_islands {
-        // островки (#54): поверхность прозрачна, каждый модуль рисует свою плавающую плашку с тенью и blur
+    let w = if set.bar_islands || set.bar_split {
+        // островки (#54) и раздельный бар (Hikari): поверхность прозрачна, плашки рисуют группы или модули
         (w - SHADE).max(1)
     } else if strip(set) {
         ui.cv.blur_rect(R::new(0, 0, w, H), 0);
@@ -103,7 +103,9 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     };
 
     let mid = set.num("bar_mid");
-    let (pad_l, pad_r) = if set.bar_islands { (0, 0) } else { (set.num("bar_pad_l"), set.num("bar_pad_r")) };
+    let split = set.bar_split && !set.bar_islands;
+    let spad = if split { 8 } else { 0 };
+    let (pad_l, pad_r) = if set.bar_islands { (0, 0) } else if split { (spad, spad) } else { (set.num("bar_pad_l"), set.num("bar_pad_r")) };
     let vl = group_visible(&set.bar_left, set.bar_drawer_closed, true);
     let vc = group_visible(&set.bar_center, set.bar_drawer_closed, false);
     let vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
@@ -118,22 +120,40 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
         let cw = row(ui, st, out, &mut vc.iter().copied(), 0, 1, false, tw(1, full));
         let rw = row(ui, st, out, &mut vr.iter().copied(), 0, 1, false, tw(2, full));
         let mids = mid * ((lw > 0 && (cw > 0 || rw > 0)) as i32 + (cw > 0 && rw > 0) as i32);
-        lw + cw + rw + mids
+        lw + cw + rw + mids + if split { spad * 4 } else { 0 }
     };
     let over = if at < 3 && nat > 0 { grow(nat) - (w - pad_l - pad_r) } else { 0 };
     let tw_now = if over > 0 { tasks_width(st, out, nat - over) } else { nat };
+    if split {
+        let lw = row(ui, st, out, &mut vl.iter().copied(), 0, 1, false, tw(0, tw_now));
+        if lw > 0 {
+            ui.cv.pxbox(R::new(0, 0, lw + spad * 2, H), &BoxStyle::new(t.glass_panel(), t.border).shadow(SHADE));
+        }
+        let rw = row(ui, st, out, &mut vr.iter().copied(), 0, 1, false, tw(2, tw_now));
+        if rw > 0 {
+            let rx = (w - rw - spad * 2).max(0);
+            ui.cv.pxbox(R::new(rx, 0, (w - rx).min(rw + spad * 2), H), &BoxStyle::new(t.glass_panel(), t.border).shadow(SHADE));
+        }
+    }
     let left_end = row(ui, st, out, &mut vl.iter().copied(), pad_l, 1, true, tw(0, tw_now));
     let right_start = row(ui, st, out, &mut vr.iter().rev().copied(), w - pad_r, -1, true, tw(2, tw_now));
 
     // середина: между левыми и правыми модулями
-    let x0 = if left_end > pad_l { left_end + mid } else { left_end };
-    let x1 = if right_start < w - pad_r { right_start - mid } else { right_start };
+    let x0 = if left_end > pad_l { left_end + mid + spad } else { left_end };
+    let x1 = if right_start < w - pad_r { right_start - mid - spad } else { right_start };
     let ctw = tw(1, tw_now);
     let gw = row(ui, st, out, &mut vc.iter().copied(), 0, 1, false, ctw);
     // по центру бара, как часы в большинстве шеллов; длинная левая группа (трек в «музыке»)
     // сдвигает середину ровно настолько, чтобы не наехать; after-left — сразу за левыми
     let cx = if set.bar_center_align == "after-left" { x0 } else { (w / 2 - gw / 2).clamp(x0, (x1 - gw).max(x0)) };
-    ui.cv.push_clip(R::new(x0, 0, (x1 - x0).max(0), H + if set.bar_islands { SHADE } else { 0 }));
+    if split && gw > 0 {
+        let px = (cx - spad).max(x0 - spad).max(0);
+        let pw = (gw + spad * 2).min((x1 - px + spad).max(0));
+        if pw > 0 {
+            ui.cv.pxbox(R::new(px, 0, pw, H), &BoxStyle::new(t.glass_panel(), t.border).shadow(SHADE));
+        }
+    }
+    ui.cv.push_clip(R::new(x0, 0, (x1 - x0).max(0), H + if set.bar_islands || split { SHADE } else { 0 }));
     row(ui, st, out, &mut vc.iter().copied(), cx, 1, true, ctw);
     ui.cv.pop_clip();
 }
@@ -503,14 +523,11 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             if !measure {
                 let r = R::new(x, 0, w, H - 1);
                 let hov = ui.hover(r);
-                // маленький эквалайзер: 5 столбиков (mediaViz = off — без него, #13)
+                // эквалайзер выбранного вида (bars/line/blocks/wave/dots, #13 + Hikari)
                 let eq = st.set.media_viz != "off";
                 if eq {
-                    for i in 0..5 {
-                        let v = st.viz.get(i * 4 + 2).copied().unwrap_or(0.0);
-                        let hh = if me.playing() { (2.0 + v * 12.0).round() as i32 } else { 2 };
-                        ui.cv.fill(R::new(x + i as i32 * 3, cy + 7 - hh, 2, hh), t.red);
-                    }
+                    let bars: Vec<f32> = (0..5).map(|i| if me.playing() { st.viz.get(i * 4 + 2).copied().unwrap_or(0.0) } else { 0.08 }).collect();
+                    crate::widgets::viz(ui, R::new(x, cy - 6, 16, 13), &bars, &st.set.media_viz, t.red, !me.playing());
                 } else {
                     ui.cv.icon("music", x, cy - 6, 2, if me.playing() { t.red } else { t.text_faint });
                 }
@@ -1072,11 +1089,8 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
                 let r = R::new(x0, y - 2, W, 18);
                 mark(ui, r);
                 if st.set.media_viz != "off" {
-                    for i in 0..5 {
-                        let v = st.viz.get(i * 4 + 2).copied().unwrap_or(0.0);
-                        let hh = if me.playing() { (2.0 + v * 12.0).round() as i32 } else { 2 };
-                        ui.cv.fill(R::new(cx - 7 + i as i32 * 3, y + 14 - hh, 2, hh), t.red);
-                    }
+                    let bars: Vec<f32> = (0..5).map(|i| if me.playing() { st.viz.get(i * 4 + 2).copied().unwrap_or(0.0) } else { 0.08 }).collect();
+                    crate::widgets::viz(ui, R::new(cx - 8, y + 1, 16, 13), &bars, &st.set.media_viz, t.red, !me.playing());
                 } else {
                     vicon(ui, st, "music", y, if me.playing() { t.red } else { t.text_faint });
                 }

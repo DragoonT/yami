@@ -623,6 +623,77 @@ fn first_version(s: &str) -> Option<(u32, u32)> {
     None
 }
 
+/// ghostty (из Hikari): цвета в ~/.config/ghostty/yami-colors.ghostty + `config-file = ?...` в config;
+/// при выключении или revert строка и наш файл аккуратно убираются, работающий ghostty перечитывает по SIGUSR2
+const GHOSTTY_MARK: &str = "# YAMI: settings → color → apps → ghostty off takes these lines out";
+
+fn ghostty_strip(t: &str) -> String {
+    let lines = lines_keep(t);
+    let mut out = String::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].trim() == GHOSTTY_MARK {
+            i += 1;
+            if i < lines.len() && lines[i].contains("yami-colors.ghostty") {
+                i += 1;
+            }
+            continue;
+        }
+        if lines[i].contains("yami-colors.ghostty") {
+            i += 1;
+            continue;
+        }
+        out.push_str(lines[i]);
+        i += 1;
+    }
+    out.trim_end_matches('\n').to_string() + "\n"
+}
+
+pub fn ghostty(cx: &Cx, p: &P) -> Res {
+    let dir = cx.cfg.join("ghostty");
+    let cfg = if dir.join("config.ghostty").exists() { dir.join("config.ghostty") } else { dir.join("config") };
+    let colors = dir.join("yami-colors.ghostty");
+    if !cx.on("ghostty") {
+        if cfg.exists() {
+            let t = read_lossy(&cfg)?;
+            if t.contains("yami-colors.ghostty") || t.contains(GHOSTTY_MARK) {
+                write_keep_link(&cfg, &ghostty_strip(&t))?;
+                signal("USR2", "ghostty");
+            }
+        }
+        let _ = std::fs::remove_file(&colors);
+        return Ok(());
+    }
+    if !which("ghostty") && !dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    let mut body = format!(
+        "# yami: written by {WHO}\nbackground = {}\nforeground = {}\ncursor-color = {}\nselection-background = {}\nselection-foreground = {}\n",
+        p.g("bg"),
+        p.g("text"),
+        p.g("accent"),
+        p.g("selection"),
+        p.g("textHi"),
+    );
+    for i in 0..16 {
+        body.push_str(&format!("palette = {i}={}\n", p.g(&format!("color{i}"))));
+    }
+    write(&colors, &body)?;
+    let cur = read_lossy(&cfg).unwrap_or_default();
+    if !cur.contains("yami-colors.ghostty") {
+        let mut next = cur.trim_end_matches('\n').to_string();
+        if !next.is_empty() {
+            next.push_str("\n\n");
+        }
+        next.push_str(GHOSTTY_MARK);
+        next.push_str("\nconfig-file = ?yami-colors.ghostty\n");
+        write_keep_link(&cfg, &next)?;
+    }
+    signal("USR2", "ghostty");
+    Ok(())
+}
+
 /// foot: цвета в foot/yami-colors.ini, include на него — в конце foot.ini под своим [main]: так наши
 /// цвета перекрывают [colors] выше, пока foot отмечен. Не отмечен — наши строки уходят
 pub fn foot(cx: &Cx, p: &P) -> Res {
@@ -1416,6 +1487,17 @@ pub fn revert(cx: &Cx) -> Res {
         }
     }
     let _ = std::fs::remove_file(cx.cfg.join("foot/yami-colors.ini"));
+    // ghostty
+    for name in ["config.ghostty", "config"] {
+        let gcfg = cx.cfg.join("ghostty").join(name);
+        if let Ok(t) = read_lossy(&gcfg) {
+            if t.contains("yami-colors.ghostty") || t.contains(GHOSTTY_MARK) {
+                let _ = write_keep_link(&gcfg, &ghostty_strip(&t));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(cx.cfg.join("ghostty/yami-colors.ghostty"));
+    signal("USR2", "ghostty");
     // fastfetch
     let _ = std::fs::remove_file(cx.cfg.join("fastfetch/yami-logo.txt"));
     for name in ["config.jsonc", "yami.jsonc"] {

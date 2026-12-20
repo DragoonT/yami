@@ -206,6 +206,10 @@ pub enum Act {
     CastStop(u64),
     /// щелчком по окну спрятать его программу из трансляций (или вернуть)
     CastPick,
+    /// выбор эмодзи (emoji.rs)
+    EmojiOpen,
+    EmojiCat(usize),
+    EmojiPick(String),
     Dnd,
     NotifClear,
     NotifDel(u32),

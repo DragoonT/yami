@@ -73,11 +73,13 @@ impl App {
                 if matches!(self.surf_kind(sid), Some(SKind::Dock | SKind::DockEdge)) {
                     self.dock_hover(true);
                 }
-                self.enter_serial = serial;
-                self.cursor_now = None;
+                if serial != 0 {
+                    self.enter_serial = serial;
+                    self.cursor_now = None;
+                    let c = self.zone_at(sid, x, y).map(|z| z.cur).unwrap_or(Cur::Default);
+                    self.set_cursor(c);
+                }
                 self.ptr = Some((sid, x, y));
-                let c = self.zone_at(sid, x, y).map(|z| z.cur).unwrap_or(Cur::Default);
-                self.set_cursor(c);
                 self.mark(sid);
                 if let Some(SKind::Notifs) = self.surf_kind(sid) {
                     self.st.notifs.hover = true;
@@ -180,6 +182,107 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    // ── сенсорный экран (wl_touch, #64) ───────────────────────────────────────
+    pub(crate) fn on_touch_down(&mut self, surface: &wl_surface::WlSurface, id: i32, (x, y): (f64, f64)) {
+        if self.touch_pt.is_some() {
+            return;
+        }
+        let Some(sid) = self.surf_of(surface) else { return };
+        self.touch_pt = Some((id, sid, x, y, y, false));
+        let enter = PointerEvent { surface: surface.clone(), position: (x, y), kind: PointerEventKind::Enter { serial: 0 } };
+        self.on_pointer(&enter);
+        let press = PointerEvent { surface: surface.clone(), position: (x, y), kind: PointerEventKind::Press { time: 0, button: 0x110, serial: 0 } };
+        self.on_pointer(&press);
+    }
+
+    pub(crate) fn on_touch_motion(&mut self, id: i32, (x, y): (f64, f64)) {
+        let Some((tid, sid, x0, y0, last_y, scrolling)) = self.touch_pt else { return };
+        if tid != id {
+            return;
+        }
+        let is_drag = self.press.as_ref().is_some_and(|p| p.act.is_drag());
+        if is_drag {
+            self.ptr = Some((sid, x, y));
+            self.on_drag(x, y);
+            return;
+        }
+        let mut sc = scrolling;
+        if !sc && (y - y0).abs() > 14.0 && (y - y0).abs() > (x - x0).abs() {
+            sc = true;
+            // прокрутка пальцем отменяет нажатие, чтобы при отпускании не сработала кнопка
+            self.press = None;
+        }
+        if sc {
+            let dy = last_y - y;
+            if dy.abs() >= 24.0 {
+                let d = if dy > 0.0 { 1 } else { -1 };
+                let settings = self.st.modal == Some(Modal::Settings) && self.surfs.get(&sid).is_some_and(|s| s.kind == SKind::Modal);
+                if let Some(z) = self.zone_at(sid, x, y) {
+                    if settings && matches!(z.act, Act::SSideScroll | Act::STab(_)) {
+                        self.settings_side_scroll(d);
+                    } else if !(settings && self.settings_scroll(d)) {
+                        self.on_wheel(z.act, d);
+                    }
+                } else if settings {
+                    self.settings_scroll(d);
+                }
+                self.touch_pt = Some((tid, sid, x0, y0, y, true));
+            } else {
+                self.touch_pt = Some((tid, sid, x0, y0, last_y, true));
+            }
+            return;
+        }
+        self.ptr = Some((sid, x, y));
+        self.mark(sid);
+    }
+
+    pub(crate) fn on_touch_up(&mut self, id: i32) {
+        let Some((tid, sid, _, _, _, scrolled)) = self.touch_pt else { return };
+        if tid != id {
+            return;
+        }
+        self.touch_pt = None;
+        let pos = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1, p.2)).unwrap_or((0.0, 0.0));
+        if !scrolled {
+            if let Some(surface) = self.surfs.get(&sid).map(|s| s.layer.wl_surface().clone()).or_else(|| {
+                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).map(|l| l.s.wl_surface().clone())).flatten()
+            }) {
+                let rel = PointerEvent { surface: surface.clone(), position: pos, kind: PointerEventKind::Release { time: 0, button: 0x110, serial: 0 } };
+                self.on_pointer(&rel);
+                let leave = PointerEvent { surface, position: pos, kind: PointerEventKind::Leave { serial: 0 } };
+                self.on_pointer(&leave);
+            }
+        } else {
+            self.press = None;
+            if let Some(surface) = self.surfs.get(&sid).map(|s| s.layer.wl_surface().clone()).or_else(|| {
+                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).map(|l| l.s.wl_surface().clone())).flatten()
+            }) {
+                let leave = PointerEvent { surface, position: pos, kind: PointerEventKind::Leave { serial: 0 } };
+                self.on_pointer(&leave);
+            }
+        }
+        if self.ptr.map(|p| p.0) == Some(sid) {
+            self.ptr = None;
+        }
+        self.mark(sid);
+    }
+
+    pub(crate) fn on_touch_cancel(&mut self) {
+        if let Some((_, sid, _, _, _, _)) = self.touch_pt.take() {
+            self.press = None;
+            if let Some(surface) = self.surfs.get(&sid).map(|s| s.layer.wl_surface().clone()).or_else(|| {
+                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).map(|l| l.s.wl_surface().clone())).flatten()
+            }) {
+                let leave = PointerEvent { surface, position: (0.0, 0.0), kind: PointerEventKind::Leave { serial: 0 } };
+                self.on_pointer(&leave);
+            }
+            if self.ptr.map(|p| p.0) == Some(sid) {
+                self.ptr = None;
+            }
+            self.mark(sid);
         }
     }
 
@@ -370,6 +473,7 @@ impl App {
         match self.surf_kind(sid) {
             Some(SKind::Modal) => match self.st.modal {
                 Some(Modal::Launcher) => self.launcher_key(e),
+                Some(Modal::Emoji) => self.emoji_key(e),
                 Some(Modal::Power) => self.power_key(e),
                 Some(Modal::Settings) => self.settings_key(e),
                 Some(Modal::Reply) => self.reply_key(e),

@@ -15,7 +15,7 @@ pub enum MAct {
     Tray(String, String, i32),
     Widget(u32, &'static str, String),
     WidgetDel(u32),
-    Dock(&'static str, &'static str),
+    Dock(String, &'static str),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -197,7 +197,7 @@ impl App {
                 }
                 self.settings_changed();
             }
-            MAct::Dock(id, op) => self.dock_op(id, op),
+            MAct::Dock(id, op) => self.dock_op(&id, op),
             MAct::WidgetDel(id) => {
                 self.st.set.widgets.retain(|w| w.id != id);
                 self.settings_changed();

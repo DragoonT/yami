@@ -7,13 +7,14 @@ use crate::app::*;
 use smithay_client_toolkit::{
     compositor::CompositorHandler,
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
-    delegate_session_lock, delegate_shm,
+    delegate_session_lock, delegate_shm, delegate_touch,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
         pointer::{PointerEvent, PointerHandler},
+        touch::TouchHandler,
         Capability, SeatHandler, SeatState,
     },
     session_lock::{SessionLock, SessionLockHandler, SessionLockSurface, SessionLockSurfaceConfigure},
@@ -21,7 +22,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 use wayland_client::{
-    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface},
+    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
     Connection, Dispatch, QueueHandle,
 };
 use wayland_protocols::ext::background_effect::v1::client::{ext_background_effect_manager_v1, ext_background_effect_surface_v1};
@@ -122,11 +123,24 @@ impl SessionLockHandler for App {
     }
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
         self.sleep_locked();
+        if self.lock.is_none() && !self.st.locked {
+            return;
+        }
+        self.lock_gen = self.lock_gen.wrapping_add(1);
+        self.pam_pending = false;
+        self.finger_lock_stop();
         self.lock = None;
         self.drop_lock_surfs();
         self.st.locked = false;
         self.st.lock_field.wipe();
+        self.st.lock_status.clear();
         crate::lock::flag(false);
+        self.sync_widgets();
+        self.sync_titles();
+        self.sync_dock();
+        if let Some(o) = self.gyro_pending.take() {
+            self.on_gyro(crate::gyro::Ev::Orient(o));
+        }
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: SessionLockSurface, c: SessionLockSurfaceConfigure, _: u32) {
         if let Some(l) = self.lock_surfs.iter_mut().find(|l| l.s.wl_surface() == surface.wl_surface()) {
@@ -160,6 +174,9 @@ impl SeatHandler for App {
                 self.pointer = Some(p);
             }
         }
+        if cap == Capability::Touch && self.touch.is_none() {
+            self.touch = self.seat.get_touch(qh, &seat).ok();
+        }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
         if cap == Capability::Keyboard {
@@ -179,6 +196,12 @@ impl SeatHandler for App {
             self.mdrag = None;
             self.tdrag = None;
             self.st.seek = None;
+        }
+        if cap == Capability::Touch {
+            if let Some(t) = self.touch.take() {
+                t.release();
+            }
+            self.touch_pt = None;
         }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {
@@ -222,6 +245,23 @@ impl PointerHandler for App {
         for e in events {
             self.on_pointer(e);
         }
+    }
+}
+
+impl TouchHandler for App {
+    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _serial: u32, _time: u32, surface: wl_surface::WlSurface, id: i32, position: (f64, f64)) {
+        self.on_touch_down(&surface, id, position);
+    }
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _serial: u32, _time: u32, id: i32) {
+        self.on_touch_up(id);
+    }
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _time: u32, id: i32, position: (f64, f64)) {
+        self.on_touch_motion(id, position);
+    }
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _id: i32, _major: f64, _minor: f64) {}
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _id: i32, _orientation: f64) {}
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        self.on_touch_cancel();
     }
 }
 
@@ -317,6 +357,7 @@ delegate_shm!(App);
 delegate_seat!(App);
 delegate_keyboard!(App);
 delegate_pointer!(App);
+delegate_touch!(App);
 delegate_layer!(App);
 delegate_session_lock!(App);
 delegate_registry!(App);

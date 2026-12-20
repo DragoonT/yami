@@ -824,6 +824,8 @@ impl App {
     }
 
     pub fn launcher_key(&mut self, e: &KeyEvent) {
+        let grid_on = self.st.set.launcher_grid && !self.st.launcher.clip && !self.st.launcher.items.is_empty() && self.st.launcher.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
+        let step: usize = if grid_on { 4 } else { 1 };
         let l = &mut self.st.launcher;
         let n = l.items.len();
         match e.keysym {
@@ -832,10 +834,16 @@ impl App {
                 let c = l.cur;
                 self.launcher_run(c);
             }
-            Keysym::Down => l.cur = (l.cur + 1).min(n.saturating_sub(1)),
-            Keysym::Up => l.cur = l.cur.saturating_sub(1),
+            Keysym::Right if grid_on && l.field.text.is_empty() => l.cur = (l.cur + 1).min(n.saturating_sub(1)),
+            Keysym::Left if grid_on && l.field.text.is_empty() => l.cur = l.cur.saturating_sub(1),
+            Keysym::Down => l.cur = (l.cur + step).min(n.saturating_sub(1)),
+            Keysym::Up => l.cur = l.cur.saturating_sub(step),
             Keysym::Page_Down => l.cur = (l.cur + 10).min(n.saturating_sub(1)),
             Keysym::Page_Up => l.cur = l.cur.saturating_sub(10),
+            _ if self.mods.ctrl && !l.clip && crate::keys::latin_letter(e) == Some('G') => {
+                self.st.set.launcher_grid = !self.st.set.launcher_grid;
+                self.settings_changed();
+            }
             Keysym::Tab | Keysym::ISO_Left_Tab => {
                 let c = !l.clip;
                 l.set_mode(c, &self.st.apps, &self.st.niri.wins);
@@ -905,6 +913,10 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         bx -= 6;
     };
     btn(ui, "", "close", Tone::Danger, false, Act::CloseModal);
+    btn(ui, "", "emoji", Tone::Ghost, false, Act::EmojiOpen);
+    if !l.clip {
+        btn(ui, "", if st.set.launcher_grid { "menu" } else { "grid" }, Tone::Ghost, st.set.launcher_grid, Act::SBool("launcher_grid"));
+    }
     btn(ui, "БУФЕР", "", Tone::Plain, l.clip, Act::LTab(true));
     btn(ui, "ПРОГРАММЫ", "", Tone::Plain, !l.clip, Act::LTab(false));
     if l.clip {
@@ -917,8 +929,39 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let field = R::new(fx, head.bottom() + 13, fr.w - 28, 32);
     ui.field(field, &l.field, if l.clip { "ищи в буфере… Enter — скопировать" } else { "напиши… Enter — запустить" }, true, false, Act::Block);
 
-    // список
+    // список или пиксельная сетка приложений (из Hikari)
     let list = R::new(fx, field.bottom() + 8, fr.w - 28, fr.h - field.bottom() - 8 - 34);
+    let grid_on = st.set.launcher_grid && !l.clip && !l.items.is_empty() && l.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
+    if grid_on {
+        const GCOLS: usize = 4;
+        const GH: i32 = 82;
+        let cw = list.w / GCOLS as i32;
+        let vis_rows = (list.h / GH).max(1) as usize;
+        let cur_row = l.cur / GCOLS;
+        let total_rows = l.items.len().div_ceil(GCOLS);
+        let top_row = (cur_row.saturating_sub(vis_rows.saturating_sub(1))).min(total_rows.saturating_sub(vis_rows));
+        ui.cv.push_clip(list);
+        for (vr, row_i) in (top_row..top_row + vis_rows).enumerate() {
+            for col in 0..GCOLS {
+                let vi = row_i * GCOLS + col;
+                let Some(it) = l.items.get(vi) else { continue };
+                let r = R::new(list.x + col as i32 * cw + 3, list.y + vr as i32 * GH + 3, cw - 6, GH - 6);
+                let cur = vi == l.cur;
+                let hov = ui.hover(r);
+                if cur || hov {
+                    ui.cv.pxbox(r, &BoxStyle::new(if cur { t.selection } else { t.surface_hi }, if cur { t.red } else { t.border }).bevel(cur));
+                }
+                ui.app_icon(&it.icon, r.x + (r.w - 32) / 2, r.y + 10, 32, 1.0);
+                ui.cv.text_center(ui.f, PX, R::new(r.x + 4, r.y + 48, r.w - 8, 22), &it.name, if cur { t.text_hi } else { t.text });
+                ui.zone(r, Act::LRun(vi), Cur::Pointer);
+            }
+        }
+        ui.cv.pop_clip();
+        let fy = fr.bottom() - 28;
+        ui.cv.fill(R::new(1, fy, fr.w - 2, 1), t.border.alpha(0.6));
+        ui.text_in(PX, R::new(fx, fy + 4, fr.w - 28, 22), "Enter — запустить · Ctrl+G — список · Tab — буфер", t.text_faint);
+        return;
+    }
     let rows = (list.h / ROW).max(1) as usize;
     let scroll = l.scroll.min(l.items.len().saturating_sub(rows));
     ui.cv.push_clip(list);

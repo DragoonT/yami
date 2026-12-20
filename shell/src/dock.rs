@@ -93,8 +93,19 @@ pub fn vertical(st: &State) -> bool {
     matches!(st.set.dock_side.as_str(), "left" | "right")
 }
 
-fn cell(st: &State) -> i32 {
-    st.set.dock_size + 12
+fn cell_for(st: &State, n: usize) -> (i32, i32) {
+    let base_sz = st.set.dock_size;
+    let base_cell = base_sz + 12;
+    let sl = slots(st, n).max(1);
+    let extra = 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 };
+    // усадка переполненного дока (из Hikari): не вылезаем за разумный предел монитора
+    let limit = if vertical(st) { 680 } else { 1160 };
+    if sl * base_cell + extra > limit {
+        let c = ((limit - extra) / sl).max(28);
+        (c, (c - 10).clamp(18, base_sz))
+    } else {
+        (base_cell, base_sz)
+    }
 }
 
 /// число мест: запуск, программы, корзина
@@ -105,8 +116,9 @@ fn slots(st: &State, n: usize) -> i32 {
 /// размер поверхности (длина вдоль края, толщина поперёк)
 pub fn size(st: &State) -> (i32, i32) {
     let n = items(st).len();
-    let len = slots(st, n) * cell(st) + 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 };
-    let thick = st.set.dock_size + 24 + SPARE;
+    let (c, sz) = cell_for(st, n);
+    let len = slots(st, n) * c + 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 };
+    let thick = sz + 24 + SPARE;
     if vertical(st) {
         (thick + 140, len)
     } else {
@@ -116,7 +128,8 @@ pub fn size(st: &State) -> (i32, i32) {
 
 /// панель внутри поверхности
 pub fn panel(st: &State, w: i32, h: i32) -> R {
-    let th = st.set.dock_size + 24;
+    let (_, sz) = cell_for(st, items(st).len());
+    let th = sz + 24;
     match st.set.dock_side.as_str() {
         "top" => R::new(0, 0, w, th),
         "left" => R::new(0, 0, th, h),
@@ -145,8 +158,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.cv.pxbox(p.inset(0), &BoxStyle::new(t.glass_bg(), t.border).shadow(4));
     ui.zone(p, Act::Block, Cur::Default);
     let list = items(st);
-    let c = cell(st);
-    let sz = st.set.dock_size;
+    let (c, sz) = cell_for(st, list.len());
     let mut pos = 8;
     let mut tip: Option<(R, String)> = None;
     let slot = |pos: i32| -> R {
@@ -522,7 +534,7 @@ impl App {
 
     fn dock_menu(&mut self, it: &Item, sid: u32, zone: R) {
         let (out, ox, oy, p) = self.dock_origin(sid);
-        let id: &'static str = Box::leak(it.id.clone().into_boxed_str());
+        let id = it.id.clone();
         let mut items = vec![];
         for w in &it.wins {
             let t = if w.title.is_empty() { it.name.clone() } else { w.title.clone() };
@@ -533,12 +545,12 @@ impl App {
             items.push(MItem::sep());
         }
         if !it.exec.is_empty() {
-            items.push(MItem::new("новое окно", "plus", MAct::Dock(id, "new")));
+            items.push(MItem::new("новое окно", "plus", MAct::Dock(id.clone(), "new")));
         }
-        items.push(MItem::new(if it.pinned { "открепить" } else { "закрепить" }, "pin", MAct::Dock(id, "pin")));
+        items.push(MItem::new(if it.pinned { "открепить" } else { "закрепить" }, "pin", MAct::Dock(id.clone(), "pin")));
         if it.pinned {
-            items.push(MItem::new("левее", "left", MAct::Dock(id, "left")));
-            items.push(MItem::new("правее", "right", MAct::Dock(id, "right")));
+            items.push(MItem::new("левее", "left", MAct::Dock(id.clone(), "left")));
+            items.push(MItem::new("правее", "right", MAct::Dock(id.clone(), "right")));
         }
         if !it.wins.is_empty() {
             items.push(MItem::sep());

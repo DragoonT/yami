@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use wayland_client::{
     globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_pointer},
+    protocol::{wl_keyboard, wl_output, wl_pointer, wl_touch},
     Connection, QueueHandle,
 };
 use wayland_protocols::ext::background_effect::v1::client::{ext_background_effect_manager_v1, ext_background_effect_surface_v1};
@@ -51,6 +51,7 @@ pub const TITLE_H: i32 = 26;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Modal {
     Launcher,
+    Emoji,
     Power,
     Settings,
     /// ответ из уведомления (reply.rs)
@@ -165,7 +166,7 @@ pub enum Msg {
     CastWho(u64, String),
     /// прицел niri: app-id выбранного окна (пусто — отменили)
     CastPicked(String),
-    Pam(bool),
+    Pam(u64, bool),
     Prof(crate::profile::Prof),
     /// предел заряда батареи после фоновой записи (sys.rs): фактическое значение из sysfs
     BatLimit(Option<u8>),
@@ -173,6 +174,8 @@ pub enum Msg {
     CaffeineFd(u64, Option<zbus::zvariant::OwnedFd>),
     /// события сканера отпечатков (fprintd, #55)
     Finger(crate::finger::FEv),
+    /// события акселерометра для автоповорота экрана (#64)
+    Gyro(crate::gyro::Ev),
     Clip(u64, Option<Vec<String>>, HashMap<String, String>),
     /// миниатюра картинки из буфера (launcher.rs thumbs_start)
     ClipThumb(String, Option<crate::gfx::Img>),
@@ -252,6 +255,7 @@ pub struct State {
     pub menu: Option<menu::MenuState>,
     pub bar_hidden: bool,
     pub launcher: launcher::LState,
+    pub emoji: crate::emoji::Emoji,
     pub power_cur: usize,
     pub stab: &'static str,
     /// прокрутка содержимого настроек: сдвиг и вкладка, к которой он относится
@@ -300,6 +304,8 @@ pub struct State {
     pub weather_field: Field,
     /// вкладка «шрифты»: поле «свой шрифт» (#42)
     pub font_field: Field,
+    /// живой поиск вкладок настроек (settings.rs)
+    pub set_search: Field,
     /// телефон: состояние службы yami-connect и поля вкладки (phone.rs, phonetab.rs)
     pub phone: crate::phone::Phone,
     /// вкладка резервных копий (backups.rs)
@@ -335,6 +341,9 @@ pub struct State {
     pub caffeine_gen: u64,
     /// момент переключения ящика `drawer` в баре — для короткой анимации искр
     pub bar_drawer_at: Option<Instant>,
+    /// датчик ориентации iio-sensor-proxy доступен и последняя ориентация (#64)
+    pub gyro_ok: bool,
+    pub gyro_orient: String,
     pub lock_fails: u32,
     pub lock_shake: Option<Instant>,
     /// задержка после серии неверных паролей (защита от перебора)
@@ -450,14 +459,24 @@ pub struct App {
     pub(crate) finger_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) finger_lock_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) finger_lock_gen: u64,
+    /// отмена подписки на акселерометр (gyro.rs, #64)
+    pub(crate) gyro_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) lock_state: SessionLockState,
     pub lock: Option<SessionLock>,
     pub lock_surfs: Vec<LockSurf>,
+    /// поколение замка (старый PAM-ответ не откроет новый замок) и флаг активной проверки PAM
+    pub(crate) lock_gen: u64,
+    pub(crate) pam_pending: bool,
+    /// отложенная ориентация экрана, если поворот пришёл под замком (#64)
+    pub(crate) gyro_pending: Option<String>,
     pub(crate) idle: Option<ext_idle_notifier_v1::ExtIdleNotifierV1>,
     pub(crate) idle_notes: Vec<ext_idle_notification_v1::ExtIdleNotificationV1>,
     pub(crate) idle_cfg: (u32, u32),
     pub(crate) pointer: Option<wl_pointer::WlPointer>,
     pub(crate) keyboard: Option<wl_keyboard::WlKeyboard>,
+    pub(crate) touch: Option<wl_touch::WlTouch>,
+    /// активное касание сенсорного экрана (#64): (id, sid, x0, y0, last_y, прокрутка)
+    pub(crate) touch_pt: Option<(i32, u32, f64, f64, f64, bool)>,
     pub(crate) enter_serial: u32,
     pub surfs: HashMap<u32, Surf>,
     pub(crate) next_id: u32,
@@ -473,7 +492,7 @@ pub struct App {
     /// настройки на момент последней сверки с файлом: пока они те же, JSON не собирается
     /// (flush идёт на каждом проходе цикла — при эквалайзере 30 раз в секунду)
     pub(crate) set_seen: Settings,
-    pub(crate) set_mtime: Option<std::time::SystemTime>,
+    pub(crate) set_mtime: (Option<std::time::SystemTime>, Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>),
     pub(crate) prefs_pending: bool,
     pub(crate) last_sample: Instant,
     pub(crate) tick_5s: Instant,
@@ -524,6 +543,7 @@ impl State {
             menu: None,
             bar_hidden: false,
             launcher: launcher::LState::default(),
+            emoji: crate::emoji::Emoji::default(),
             power_cur: 0,
             stab: "color",
             sscroll: (0, ""),
@@ -559,6 +579,7 @@ impl State {
             weather_try: None,
             weather_field: Field::default(),
             font_field: Field::default(),
+            set_search: Field::default(),
             phone: Default::default(),
             bak: Default::default(),
             color_page: 0,
@@ -584,6 +605,8 @@ impl State {
             caffeine_until: None,
             caffeine_gen: 0,
             bar_drawer_at: None,
+            gyro_ok: false,
+            gyro_orient: String::new(),
             lock_fails: 0,
             lock_shake: None,
             lock_until: None,
@@ -724,14 +747,20 @@ pub fn run() {
         finger_cancel: None,
         finger_lock_cancel: None,
         finger_lock_gen: 0,
+        gyro_cancel: None,
         lock_state: SessionLockState::new(&globals, &qh),
         lock: None,
         lock_surfs: vec![],
+        lock_gen: 0,
+        pam_pending: false,
+        gyro_pending: None,
         idle,
         idle_notes: vec![],
         idle_cfg: (0, 0),
         pointer: None,
         keyboard: None,
+        touch: None,
+        touch_pt: None,
         enter_serial: 0,
         surfs: HashMap::new(),
         next_id: 1,
@@ -744,7 +773,7 @@ pub fn run() {
         st,
         set_saved,
         set_seen: Settings::default(),
-        set_mtime: std::fs::metadata(config::settings_path()).and_then(|m| m.modified()).ok(),
+        set_mtime: config::conf_stamp(),
         prefs_pending: false,
         last_sample: Instant::now(),
         tick_5s: Instant::now(),
@@ -806,6 +835,7 @@ pub fn run() {
     crate::keys::write(&app.st.set);
     app.setup_idle();
     app.caffeine_init();
+    app.sync_gyro();
     app.side_sync();
     // «стол» при входе включится, когда придёт список окон (см. on_msg)
 

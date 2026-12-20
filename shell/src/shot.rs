@@ -61,6 +61,7 @@ const TARGETS: &[&str] = &[
     "launcher:win",
     "launcher:cmd",
     "launcher:all",
+    "emoji",
     "reply",
     "clipboard",
     "power",
@@ -152,23 +153,15 @@ const TARGETS: &[&str] = &[
     "welcome:hello",
     "welcome:hello-leave",
     "welcome:style",
-    "welcome:color",
-    "welcome:color-more",
+    "welcome:style-more",
     "welcome:wall",
-    "welcome:look",
-    "welcome:anim",
     "welcome:bar",
-    "welcome:dock",
-    "welcome:windows",
-    "welcome:widgets",
     "welcome:niri",
     "welcome:niri-others",
     "welcome:modules",
     "welcome:modules-pass",
     "welcome:modules-busy",
     "welcome:modules-failed",
-    "welcome:keys",
-    "welcome:services",
     "welcome:done",
     "dock",
     "icons",
@@ -593,6 +586,12 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
             st.modal = Some(Modal::Power);
             crate::power::SIZE
         }
+        "emoji" => {
+            st.modal = Some(Modal::Emoji);
+            st.emoji.open();
+            st.emoji.recent = vec!["🔥".into(), "✨".into(), "🚀".into(), "🐧".into(), "🦀".into()];
+            crate::emoji::SIZE
+        }
         "walls" => {
             st.modal = Some(Modal::Walls);
             crate::walls::mock(st);
@@ -815,6 +814,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
             }
             "settings" | "welcome" => crate::settings::draw(&mut ui, st, w, h),
             "launcher" | "clipboard" => crate::launcher::draw(&mut ui, st, w, h),
+            "emoji" => crate::emoji::draw(&mut ui, st, w, h),
             "reply" => crate::reply::draw(&mut ui, st, w, h),
             "power" => crate::power::draw(&mut ui, st, w, h),
             "walls" => crate::walls::draw(&mut ui, st, w, h),

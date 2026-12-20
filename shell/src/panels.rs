@@ -53,6 +53,7 @@ impl App {
         let out = self.focus_out();
         let (w, h) = match m {
             Modal::Launcher => launcher::SIZE,
+            Modal::Emoji => crate::emoji::SIZE,
             Modal::Power => crate::power::SIZE,
             Modal::Settings => crate::settings::SIZE,
             Modal::Reply => crate::reply::SIZE,
@@ -68,6 +69,7 @@ impl App {
                 }
             }
             Modal::Power => self.st.power_cur = 0,
+            Modal::Emoji => self.st.emoji.open(),
             Modal::Reply | Modal::Walls => {}
             Modal::Settings => {
                 self.st.mods_here = crate::welcome::Here::probe();
@@ -83,6 +85,7 @@ impl App {
         self.mk(SKind::Modal, &out, Layer::Overlay, match m {
             Modal::Launcher => "yami-launcher",
             Modal::Power => "yami-power",
+            Modal::Emoji => "yami-emoji",
             Modal::Settings => "yami-settings",
             Modal::Reply => "yami-reply",
             Modal::Walls => "yami-walls",

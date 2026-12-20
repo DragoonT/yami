@@ -33,26 +33,28 @@ const fn step(id: &'static str, chapter: &'static str, title: &'static str, sub:
 
 const ALL: &[Step] = &[
     step("hello", "начало", "добро пожаловать в yami", "пара минут — и стол будет твоим. Всё применяется сразу, и всё потом можно поменять.", page::hello, &[]),
-    step("style", "начало", "какой стиль?", "панели, окна и программы yami будут выглядеть так", page::style, &["look"]),
-    step("color", "вид", "твой цвет", "весь стол и программы перекрасятся сразу", page::color, &["color"]),
-    step("wall", "вид", "обои", "своя картинка или узор в цвет палитры", page::wall, &["wall"]),
-    step("look", "вид", "пиксели и стекло", "насколько всё пиксельное и как выглядят панели", page::look, &["look", "fonts"]),
-    step("anim", "вид", "анимации", "как открываются окна и панели", page::anim, &["anim"]),
-    step("bar", "рабочий стол", "бар", "форма, край экрана и что на нём", page::bar, &["bar"]),
-    step("dock", "рабочий стол", "док", "закреплённые и открытые программы", page::dock, &["dock"]),
-    step("windows", "рабочий стол", "окна", "лента, как в niri, или обычный стол", page::windows, &["windows", "screens"]),
-    step("widgets", "рабочий стол", "виджеты", "что лежит на рабочем столе", page::widgets, &["widgets"]),
-    step("keys", "управление", "клавиши", "раскладки клавиатуры и главные сочетания", page::keys, &["keys"]),
-    step("niri", "управление", "подключим к niri", "одна строка в его конфиге — и заработают клавиши, вид и правила окон", page::niri, &["system"]),
-    step("modules", "система", "программы", "каждая — отдельная и работает без шелла", page::modules, &[]),
-    step("services", "система", "уведомления и службы", "что шелл берёт на себя", page::services, &["notif", "agents"]),
-    step("games", "система", "игры", "окна на весь экран, VRR и режим игры", crate::games::tab, &[]),
-    step("login", "система", "экран входа", "как выглядит вход в систему", crate::login::tab, &[]),
+    step("style", "вид", "стиль и цвет", "пиксели или нейтральный вид, тёмная или светлая тема и акцент", page::style, &["color", "look", "fonts", "anim"]),
+    step("wall", "вид", "обои и эффекты", "своя картинка или узор из палитры, размытие и лёгкий режим", page::wall, &["wall", "look", "anim"]),
+    step("bar", "рабочий стол", "бар, док и окна", "форма и край бара, док и режим окон — лента или обычный стол", page::bar, &["bar", "dock", "windows", "widgets"]),
+    step("niri", "система", "система и границы yami", "подключение к композитору, перекраска сторонних программ и службы", page::niri, &["system", "agents", "notif", "keys"]),
+    step("modules", "система", "программы yami", "каждая — отдельная и работает даже без шелла", page::modules, &[]),
     step("done", "готово", "готово", "yami настроен. Всё это живёт в настройках (Mod+S), а мастер снова откроет команда yami setup.", page::done, &[]),
 ];
 
+/// сопоставление старых имён шагов (`yami setup <шаг>`) к обновлённым 7 шагам мастера
+fn resolve_step(id: &str) -> &str {
+    match id {
+        "color" | "look" => "style",
+        "anim" => "wall",
+        "dock" | "windows" | "widgets" => "bar",
+        "keys" | "services" | "games" | "login" => "niri",
+        _ => id,
+    }
+}
+
 /// такой шаг есть (`yami setup STEP`)
 pub fn has_step(id: &str) -> bool {
+    let id = resolve_step(id);
     ALL.iter().any(|s| s.id == id)
 }
 
@@ -194,11 +196,6 @@ fn marker() -> std::path::PathBuf {
     yami_px::paths::state_dir().join("first-run")
 }
 
-fn has_steam() -> bool {
-    let h = yami_px::paths::home();
-    [".local/share/Steam", ".steam", ".var/app/com.valvesoftware.Steam"].iter().any(|d| h.join(d).is_dir()) || crate::proc::have("steam")
-}
-
 /// что из модулей стоит (games — по записи установщика, yami-niri — по сборке)
 fn probe_mods(mods: &mut [Module]) {
     let comps = std::fs::read_to_string(yami_px::paths::state_dir().join("install.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["components"].as_str().map(str::to_string)).unwrap_or_default();
@@ -220,7 +217,7 @@ fn probe_mods(mods: &mut [Module]) {
 }
 
 /// ширина колонки, в которой всё стоит: окно шире, по бокам воздух
-const COL: i32 = 640;
+const COL: i32 = 720;
 const FOOT: i32 = 54;
 
 fn col_x(w: i32) -> i32 {
@@ -275,8 +272,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let nw = ui.text_in(PX, R::new(x, 38, COL / 2, 18), cur.chapter, t.red);
     let count = crate::tf!("шаг {} из {}", "step {} of {}", "passo {} de {}", wz.step + 1, wz.steps.len());
     ui.cv.text_in(ui.f, PX, R::new(x + nw + 12, 38, COL / 2, 18), &count, t.text_faint);
-    // шаг «подключим к niri» под Hyprland подключает к Hyprland
-    let title = if cur.id == "niri" && crate::compcfg::hypr() { "подключим к Hyprland" } else { cur.title };
+    let title = cur.title;
     ui.text_in(PX24, R::new(x, 58, COL - 80, 30), title, t.text_hi);
     // начало и конец — с иероглифом, как на экране блокировки
     if matches!(cur.id, "hello" | "done") {
@@ -329,16 +325,20 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.cv.fill(R::new(1, fy, fr.w - 2, 1), t.border);
     ui.zone(R::new(1, fy, fr.w - 2, FOOT - 1), Act::Block, Cur::Default);
     let by = fy + (FOOT - 30) / 2;
-    ui.button(R::new(x, by, 124, 30), "назад", "left", Tone::Plain, false, wz.step > 0 || wz.more.is_some(), Act::WBack);
-    let mid = R::new(x + 170, by, COL - 340, 30);
+    if wz.step == 0 && wz.more.is_none() {
+        ui.button(R::new(x, by, 148, 30), "пропустить", "close", Tone::Ghost, false, true, Act::WLeave(2));
+    } else {
+        ui.button(R::new(x, by, 124, 30), "назад", "left", Tone::Plain, false, wz.step > 0 || wz.more.is_some(), Act::WBack);
+    }
+    let mid = R::new(x + 180, by, COL - 360, 30);
     if wz.more.is_some() {
         ui.button(mid, "вернуться к шагу", "left", Tone::Ghost, false, true, Act::WMore(u8::MAX));
     } else if !cur.more.is_empty() {
         ui.button(mid, "все настройки", "gear", Tone::Ghost, false, true, Act::WMore(0));
     }
     let last = wz.step + 1 >= wz.steps.len();
-    let (label, icon) = if last { ("закрыть", "check") } else if wz.step == 0 { ("начать", "right") } else { ("дальше", "right") };
-    ui.button(R::new(x + COL - 144, by, 144, 30), label, icon, Tone::Primary, false, true, Act::WNext);
+    let (label, icon) = if last { ("готово", "check") } else if wz.step == 0 { ("начать", "right") } else { ("дальше", "right") };
+    ui.button(R::new(x + COL - 148, by, 148, 30), label, icon, Tone::Primary, false, true, Act::WNext);
     if wz.ask {
         leave_sheet(ui, fr);
     }
@@ -390,6 +390,7 @@ impl App {
         if self.st.locked {
             return;
         }
+        let at = resolve_step(at);
         // ждёт незаконченный: вернуться в него, а не начинать заново (шаг задан — на него)
         if self.st.welcome_parked.is_some() {
             if self.st.modal != Some(Modal::Settings) {
@@ -404,11 +405,7 @@ impl App {
             return;
         }
         self.st.mods_here = Here::probe();
-        let here = self.st.mods_here;
-        let steam = has_steam();
-        // шаг «подключим к …»: niri или Hyprland; у sway и прочих конфиг остаётся их, подключать нечего
-        let linkable = crate::compcfg::linkable();
-        let steps: Vec<usize> = (0..ALL.len()).filter(|&i| here.shows(ALL[i].id) && (ALL[i].id != "games" || steam) && (ALL[i].id != "niri" || linkable)).collect();
+        let steps: Vec<usize> = (0..ALL.len()).collect();
         let mut mods = modules();
         probe_mods(&mut mods);
         let step = steps.iter().position(|&i| ALL[i].id == at).unwrap_or(0);
@@ -683,10 +680,7 @@ impl App {
                 let cur_id = w.cur().id;
                 probe_mods(&mut w.mods);
                 let here = Here::probe();
-                let steam = has_steam();
-                let linkable = crate::compcfg::linkable();
-                // пересобрать шаги мастера: например, после установки yami-greet появляется шаг «экран входа»
-                w.steps = (0..ALL.len()).filter(|&i| here.shows(ALL[i].id) && (ALL[i].id != "games" || steam) && (ALL[i].id != "niri" || linkable)).collect();
+                w.steps = (0..ALL.len()).collect();
                 if let Some(pos) = w.steps.iter().position(|&i| ALL[i].id == cur_id) {
                     w.step = pos;
                     w.seen = w.seen.max(pos);
@@ -713,7 +707,8 @@ impl App {
 /// для `yami-shell shot welcome:<шаг>[-состояние]`: мастер на шаге, модули и niri — выдуманные
 pub fn mock(st: &mut State, arg: &str) {
     let (id, state) = arg.split_once('-').unwrap_or((arg, ""));
-    let steps: Vec<usize> = (0..ALL.len()).filter(|&i| ALL[i].id != "login").collect();
+    let id = resolve_step(id);
+    let steps: Vec<usize> = (0..ALL.len()).collect();
     let step = steps.iter().position(|&i| ALL[i].id == id).unwrap_or(0);
     let mut mods = modules();
     for m in mods.iter_mut() {

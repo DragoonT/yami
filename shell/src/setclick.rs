@@ -117,6 +117,7 @@ impl App {
                     "scanlines" => s.scanlines = !s.scanlines,
                     "lock_sleep" => s.lock_sleep = !s.lock_sleep,
                     "finger_lock" => s.finger_lock = !s.finger_lock,
+                    "auto_rotate" => s.auto_rotate = !s.auto_rotate,
                     "osd_bright" => s.osd_bright = !s.osd_bright,
                     "osd_volume" => s.osd_volume = !s.osd_volume,
                     "osd_layout" => s.osd_layout = !s.osd_layout,
@@ -154,7 +155,18 @@ impl App {
                         return true;
                     }
                     "bar_float" => s.bar_float = !s.bar_float,
-                    "bar_islands" => s.bar_islands = !s.bar_islands,
+                    "bar_islands" => {
+                        s.bar_islands = !s.bar_islands;
+                        if s.bar_islands {
+                            s.bar_split = false;
+                        }
+                    }
+                    "bar_split" => {
+                        s.bar_split = !s.bar_split;
+                        if s.bar_split {
+                            s.bar_islands = false;
+                        }
+                    }
                     "widget_contrast" => s.widget_contrast = !s.widget_contrast,
                     "blur_shell" => s.blur_shell = !s.blur_shell,
                     "blur_term" => s.blur_term = !s.blur_term,
@@ -180,6 +192,8 @@ impl App {
                     "pointer_left" => s.pointer_left = !s.pointer_left,
                     "dock" => s.dock = !s.dock,
                     "dock_bounce" => s.dock_bounce = !s.dock_bounce,
+                    "dock_locked" => s.dock_locked = !s.dock_locked,
+                    "launcher_grid" => s.launcher_grid = !s.launcher_grid,
                     "dock_running" => s.dock_running = !s.dock_running,
                     "dock_labels" => s.dock_labels = !s.dock_labels,
                     "dock_launcher" => s.dock_launcher = !s.dock_launcher,
@@ -317,6 +331,28 @@ impl App {
                     self.dirty(&SKind::Modal);
                 }
                 "theme_rerun" => self.theme_rerun(),
+                "theme_revert" => self.theme_revert(),
+                "restyle_none" => {
+                    self.st.set.theme_apps.clear();
+                    self.st.set.cursor = "system".into();
+                    self.settings_changed();
+                    self.theme_rerun();
+                }
+                "restyle_basic" => {
+                    self.st.set.theme_apps = vec!["gtk".into(), "qt".into(), "kitty".into()];
+                    self.settings_changed();
+                    self.theme_rerun();
+                }
+                "restyle_all" => {
+                    self.st.set.theme_apps = crate::config::THEME_APPS.iter().map(|a| a.0.to_string()).collect();
+                    self.settings_changed();
+                    self.theme_rerun();
+                }
+                "open_confd" => {
+                    let d = crate::config::conf_dir();
+                    let _ = std::fs::create_dir_all(&d);
+                    App::open_dir(d.display().to_string());
+                }
                 "templates_open" => {
                     let d = crate::config::config_dir().join("yami/templates");
                     crate::prefs::templates_example(&d);
@@ -363,6 +399,9 @@ impl App {
                     s.preset = if plain { "plain" } else { "yami" }.into();
                     s.reveal = if plain { "fade" } else { "dither" }.into();
                     s.icon_pixel = !plain;
+                    if plain {
+                        s.tray_pixel = false;
+                    }
                     s.glass = if plain { 1.0 } else { 0.55 };
                     self.settings_changed();
                 }
@@ -667,6 +706,9 @@ impl App {
                 self.settings_changed();
             }
             Act::DockPin(id, _) => {
+                if self.st.set.dock_locked {
+                    return true;
+                }
                 let id = id.clone();
                 self.st.set.dock_pins.retain(|p| *p != id);
                 self.settings_changed();

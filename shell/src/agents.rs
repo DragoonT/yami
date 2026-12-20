@@ -38,9 +38,19 @@ fn keys_on() -> bool {
     AgentsCfg::load().shortcuts && crate::proc::have("yami-agents")
 }
 
-/// переписать, если файла нет или он наш; свой (без «# yami:») — не трогаем
+/// переписать, если файла нет или он наш; свой (без «# yami:») — не трогаем.
+/// Если `manage_portals == false` — чужие не трогаем, а помеченные `# yami:` аккуратно убираем.
 pub fn write_portals(s: &Settings) {
     let dir = crate::config::config_dir().join("xdg-desktop-portal");
+    if !s.manage_portals {
+        for name in ["niri-portals.conf", "hyprland-portals.conf", "sway-portals.conf"] {
+            let p = dir.join(name);
+            if std::fs::read_to_string(&p).is_ok_and(|t| t.starts_with("# yami:")) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+        return;
+    }
     // у каждого композитора свой файл (по XDG_CURRENT_DESKTOP): niri, Hyprland, sway — если он стоит
     let mut files = vec![("niri-portals.conf", portals_conf(s))];
     if crate::hyprcfg::wanted() {
@@ -76,6 +86,7 @@ pub fn toggle(s: &mut Settings, k: &str) -> bool {
         "lyrics_net" => &mut s.lyrics_net,
         "bt_reconnect" => &mut s.bt_reconnect,
         "portal_files" => &mut s.portal_files,
+        "manage_portals" => &mut s.manage_portals,
         _ => return false,
     };
     *v = !*v;
@@ -234,15 +245,19 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     }
     if here.files || here.agents {
         y = title(ui, b.x, y, b.w, "порталы");
-        let mut x = b.x;
-        if here.files {
-            ui.toggle(R::new(x, y, half, 40), "диалог файлов yami-files", "выкл — диалог GTK", s.portal_files, Act::SBool("portal_files"));
-            x = x2;
-        }
-        if here.agents {
-            ui.toggle(R::new(x, y, half, 40), "выбор экрана для трансляций", "выкл — окно GNOME", ag.screencast, Act::SBool("agent_cast"));
-        }
+        ui.toggle(R::new(b.x, y, b.w, 40), "управлять файлами порталов", "выкл — yami не создаёт *-portals.conf", s.manage_portals, Act::SBool("manage_portals"));
         y += 46;
+        if s.manage_portals {
+            let mut x = b.x;
+            if here.files {
+                ui.toggle(R::new(x, y, half, 40), "диалог файлов yami-files", "выкл — диалог GTK", s.portal_files, Act::SBool("portal_files"));
+                x = x2;
+            }
+            if here.agents {
+                ui.toggle(R::new(x, y, half, 40), "выбор экрана для трансляций", "выкл — окно GNOME", ag.screencast, Act::SBool("agent_cast"));
+            }
+            y += 46;
+        }
     }
     if here.agents {
         y = keys_section(ui, &ag, b, y);

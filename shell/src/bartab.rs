@@ -119,18 +119,21 @@ pub(crate) fn tab_bar(ui: &mut Ui, st: &State, b: R) {
         _ => {}
     }
     let mut y = title(ui, b.x, b.y, tw, "модули бара");
+    // живое мини-превью бара прямо над зонами (как в Hikari)
+    y = bar_preview(ui, st, R::new(b.x, y, b.w, 46));
     // подсказка — строкой ниже: рядом с кнопками разделов ей тесно на любом языке
-    ui.text_in(PX, R::new(b.x, y - 6, b.w, 20), "тащи мышкой между рядами, × убирает", t.text_faint);
-    y += 18;
+    ui.text_in(PX, R::new(b.x, y, b.w, 20), "тащи мышкой между рядами, × убирает", t.text_faint);
+    y += 22;
     let sides = [&s.bar_left, &s.bar_center, &s.bar_right];
     let mut areas = [R::new(0, 0, 0, 0); 3];
     let mut hit = vec![];
+    let lw = 96;
     for (si, list) in sides.iter().enumerate() {
-        ui.text_in(PX, R::new(b.x, y + 4, 76, 20), side_name(si, crate::bar::vert(&st.set)), t.red);
+        ui.text_in(PX, R::new(b.x, y + 4, lw - 6, 20), side_name(si, crate::bar::vert(&st.set)), t.red);
         // без перетаскиваемой фишки
         let items: Vec<(usize, &String)> = list.iter().enumerate().filter(|(i, _)| drag.and_then(|d| d.from) != Some((si, *i))).collect();
         let ws: Vec<i32> = items.iter().map(|(_, m)| chip_w(ui, m)).collect();
-        let mut area = R::new(b.x + 80, y, b.w - 80, 32);
+        let mut area = R::new(b.x + lw, y, b.w - lw, 32);
         let base = flow(&ws, area);
         // щель под фишку там, куда её несут: раскрывается ступенями по 2 px
         let mut shown_ws = ws.clone();
@@ -203,6 +206,91 @@ pub(crate) fn tab_bar(ui: &mut Ui, st: &State, b: R) {
     }
 }
 
+/// живое мини-превью бара с текущими цветами, формой и модулями
+fn bar_preview(ui: &mut Ui, st: &State, r: R) -> i32 {
+    let t = ui.t;
+    let s = &st.set;
+    ui.cv.pxbox(r, &BoxStyle::new(t.bg, t.border));
+    let inner = r.inset(4);
+    ui.cv.push_clip(inner);
+    if let Some(img) = &st.wall {
+        let k = (inner.w as f32 / img.w.max(1) as f32).max(inner.h as f32 / img.h.max(1) as f32);
+        let (dw, dh) = ((img.w as f32 * k).ceil() as i32, (img.h as f32 * k).ceil() as i32);
+        ui.cv.image_scaled(img, R::new(inner.x + (inner.w - dw) / 2, inner.y + (inner.h - dh) / 2, dw, dh), 1.0);
+    }
+    let bh = 22;
+    let pad = if s.bar_float || s.bar_islands { 6 } else { 0 };
+    let bar = R::new(inner.x + pad, inner.y + (inner.h - bh) / 2, inner.w - pad * 2, bh);
+    let draw_pill = |ui: &mut Ui, pr: R| {
+        ui.cv.pxbox(pr, &BoxStyle::new(t.glass_panel(), t.border).shadow(if s.bar_float || s.bar_islands { 2 } else { 0 }));
+    };
+    if !s.bar_islands {
+        draw_pill(ui, bar);
+    }
+    let chip_len = |m: &str| match m {
+        "sep" => 5,
+        "workspaces" => 36,
+        "tasks" => 54,
+        "clock" => 36,
+        "media" => 44,
+        _ => 18,
+    };
+    let draw_mod = |ui: &mut Ui, x: i32, m: &str| -> i32 {
+        let w = chip_len(m);
+        if m == "sep" {
+            ui.cv.fill(R::new(x + 2, bar.y + 6, 1, bar.h - 12), t.border);
+            return w + 3;
+        }
+        let mr = R::new(x, bar.y + 3, w, bar.h - 6);
+        if s.bar_islands {
+            draw_pill(ui, R::new(x - 2, bar.y, w + 4, bar.h));
+        }
+        let col = match m {
+            "launcher" | "workspaces" | "clock" => t.red,
+            "tasks" | "media" => t.surface_hi,
+            _ => t.text_faint.alpha(0.65),
+        };
+        if m == "workspaces" {
+            for i in 0..3 {
+                ui.cv.fill(R::new(mr.x + i * 11, mr.y + 4, 8, 8), if i == 0 { t.red } else { t.border });
+            }
+        } else if m == "clock" {
+            ui.cv.fill(R::new(mr.x + 2, mr.y + 5, mr.w - 4, 6), t.text_dim);
+        } else {
+            ui.cv.fill(R::new(mr.x + 2, mr.y + 4, mr.w - 4, 8), col);
+        }
+        w + if s.bar_islands { 8 } else { 4 }
+    };
+    // слева
+    let mut lx = bar.x + 6;
+    for m in &s.bar_left {
+        if lx > bar.x + bar.w / 2 - 20 {
+            break;
+        }
+        lx += draw_mod(ui, lx, m);
+    }
+    // справа
+    let rtot: i32 = s.bar_right.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
+    let mut rx = (bar.right() - 6 - rtot).max(lx + 10);
+    for m in &s.bar_right {
+        if rx + chip_len(m) > bar.right() - 4 {
+            break;
+        }
+        rx += draw_mod(ui, rx, m);
+    }
+    // по центру
+    let ctot: i32 = s.bar_center.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
+    let mut cx = (bar.x + (bar.w - ctot) / 2).max(lx + 6);
+    for m in &s.bar_center {
+        if cx + chip_len(m) > rx - 6 {
+            break;
+        }
+        cx += draw_mod(ui, cx, m);
+    }
+    ui.cv.pop_clip();
+    r.bottom() + 8
+}
+
 /// вкладка «бар» → вид: форма бара, отступы, разделители, вид часов и процессора
 fn tab_bar_look(ui: &mut Ui, st: &State, b: R, tw: i32) {
     let t = ui.t;
@@ -219,13 +307,16 @@ fn tab_bar_look(ui: &mut Ui, st: &State, b: R, tw: i32) {
     opt_btn(ui, R::new(rx, y + 4, rw, 26), "край экрана", edge, Act::SCycle("bar_pos"));
     ui.toggle(R::new(rx, y + 38, rw, 40), "плавает", "отступ от краёв, тень", s.bar_float, Act::SBool("bar_float"));
     ui.toggle(R::new(rx, y + 84, rw, 40), "островки", "каждый модуль — своя плашка", s.bar_islands, Act::SBool("bar_islands"));
+    ui.toggle(R::new(rx, y + 130, rw, 40), "раздельный", "три плашки: начало, центр, конец", s.bar_split, Act::SBool("bar_split"));
     let len = if crate::bar::vert(s) { "высота, %" } else { "ширина, %" };
-    num_btn(ui, R::new(rx, y + 130, rw, 26), len, s.num("bar_width_pc"), "bar_width_pc");
-    num_btn(ui, R::new(rx, y + 162, rw, 26), "отступ от краёв", s.num("bar_margin"), "bar_margin");
+    num_btn(ui, R::new(rx, y + 176, rw, 26), len, s.num("bar_width_pc"), "bar_width_pc");
+    num_btn(ui, R::new(rx, y + 208, rw, 26), "отступ от краёв", s.num("bar_margin"), "bar_margin");
     let align = if s.bar_center_align != "after-left" { "по центру" } else if crate::bar::vert(s) { "под верхними" } else { "за левыми" };
-    opt_btn(ui, R::new(rx, y + 194, rw, 26), "модули середины", align, Act::SCycle("bar_center_align"));
+    opt_btn(ui, R::new(rx, y + 240, rw, 26), "модули середины", align, Act::SCycle("bar_center_align"));
     let shape = if s.bar_islands {
         "островки модулей"
+    } else if s.bar_split {
+        "раздельный (3 плашки)"
     } else if crate::bar::strip(s) {
         if crate::bar::vert(s) { "столбец во всю высоту" } else { "полоса во всю ширину" }
     } else if s.bar_float {
@@ -233,10 +324,10 @@ fn tab_bar_look(ui: &mut Ui, st: &State, b: R, tw: i32) {
     } else {
         "плашка у края"
     };
-    ui.text_in(PX, R::new(rx + 4, y + 226, rw - 4, 20), shape, t.text_faint);
-    let mut bot = y + 246;
+    ui.text_in(PX, R::new(rx + 4, y + 272, rw - 4, 20), shape, t.text_faint);
+    let mut bot = y + 292;
     if crate::bar::vert(s) {
-        bot += ui.wrap(PX, R::new(rx + 4, y + 246, rw - 4, 40), "сбоку: левые модули сверху, правые снизу", t.text_faint, 2);
+        bot += ui.wrap(PX, R::new(rx + 4, y + 292, rw - 4, 40), "сбоку: левые модули сверху, правые снизу", t.text_faint, 2);
     }
     ui.wrap(PX, R::new(b.x + 4, y + mh + 4, mw - 8, 40), "щёлкни край на схеме — бар переедет туда", t.text_faint, 2);
     y = bot.max(y + mh + 24) + 10;

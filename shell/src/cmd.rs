@@ -97,7 +97,7 @@ fn help(y: &Sty, me: &str) {
     y.row("backup [save [LABEL] | restore FILE]", &crate::tf!("резервные копии всех настроек: список, снять, вернуть (сама — раз в сутки)", "backups of every setting: list, take one, restore (one a day by itself)", "cópias de todas as configurações: listar, salvar, restaurar (uma por dia sozinha)"));
     y.row("templates [force NAME]", &crate::tf!("свои шаблоны: отрисовать и показать, что вышло (force — перезаписать изменённый руками)", "your templates: render them and show what came out (force overwrites one changed by hand)", "seus modelos: renderizar e mostrar o resultado (force sobrescreve um alterado à mão)"));
     y.row("export | import FILE", &crate::tf!("все настройки одним файлом: переезд на новую систему", "every setting as one file: move to a new system", "todas as configurações num arquivo: migrar para outro sistema"));
-    y.row("config …", &crate::tf!("все настройки: list get set reset check path kdl", "every setting: list get set reset check path kdl", "todas as configurações: list get set reset check path kdl"));
+    y.row("config …", &crate::tf!("все настройки: list get set reset check path kdl files split merge", "every setting: list get set reset check path kdl files split merge", "todas as configurações: list get set reset check path kdl files split merge"));
     y.row("binds …", &crate::tf!("клавиши: list print write", "keybindings: list print write", "atalhos: list print write"));
     y.row("niri [connect|disconnect]", &crate::tf!("часть yami в конфиге niri: подключить одной строкой, убрать, состояние", "yami in niri's config: connect with one line, take out, status", "o yami na configuração do niri: conectar com uma linha, remover, estado"));
     y.row("hypr [connect|disconnect]", &crate::tf!("часть yami в конфиге Hyprland: подключить одной строкой, убрать, состояние", "yami in Hyprland's config: connect with one line, take out, status", "o yami na configuração do Hyprland: conectar com uma linha, remover, estado"));
@@ -124,7 +124,7 @@ fn help(y: &Sty, me: &str) {
 fn help_msg(y: &Sty) {
     y.section(&crate::tf!("команды шеллу", "shell commands", "comandos do shell"));
     for (c, ru, en) in [
-        ("launcher | clipboard", "программы / буфер обмена", "apps / clipboard history"),
+        ("launcher | clipboard | emoji", "программы / буфер обмена / эмодзи", "apps / clipboard / emoji picker"),
         ("launcher TEXT", "программы с набранным текстом: ?настройка, /файл, >команда", "apps with the text typed in: ?setting, /file, >command"),
         ("settings [tab]", "настройки (на вкладке)", "settings (on a tab)"),
         ("power | lock", "питание / заблокировать", "power menu / lock"),
@@ -137,7 +137,8 @@ fn help_msg(y: &Sty) {
         ("walls", "выбор обоев: картинки папки обоев", "wallpaper picker: the wallpaper folder's pictures"),
         ("media play-pause|next|previous|player", "плееру, что в баре; player — другой плеер", "to the player shown in the bar; player switches to another one"),
         ("profile", "следующий профиль питания", "next power profile"),
-        ("night", "ночной свет вкл-выкл", "night light on-off"),
+        ("night | autorotate", "ночной свет / автоповорот экрана", "night light / auto-rotate screen"),
+        ("touchpad on|off", "OSD состояния тачпада", "touchpad status OSD"),
         ("caffeine [on|off|toggle|30m]", "не засыпать (caffeine)", "stay awake (caffeine)"),
         ("control", "центр управления", "control center"),
         ("bright up|down|+N|-N|N", "яркость: экран ноутбука, иначе монитор по DDC/CI", "brightness: the laptop screen, else a monitor over DDC/CI"),
@@ -151,7 +152,7 @@ fn help_msg(y: &Sty) {
 
 fn help_open(y: &Sty) {
     y.section(&crate::tf!("что открыть", "what to open", "o que abrir"));
-    y.row("launcher clipboard power walls", "");
+    y.row("launcher clipboard emoji power walls", "");
     y.row("settings[:tab]", &crate::settings::tabs().map(|t| t.id).collect::<Vec<_>>().join(" "));
     y.row("screenshot[:area|window|screen]", "");
     y.row(&crate::popups::KINDS.join(" "), &crate::tf!("всплывашки бара", "bar popups", "painéis da barra"));
@@ -186,7 +187,8 @@ pub fn msg_ok(cmd: &str) -> bool {
     match head {
         // лаунчер с набранным текстом: любые слова
         "launcher" => true,
-        "clipboard" | "power" | "lock" | "bar" | "stacking" | "minimize" | "restore" | "edit" | "reload" | "quit" | "ping" | "restart" | "profile" | "night" | "walls" | "cast-hide" | "control" => one(&mut w),
+        "clipboard" | "emoji" | "power" | "lock" | "bar" | "stacking" | "minimize" | "restore" | "edit" | "reload" | "quit" | "ping" | "restart" | "profile" | "night" | "autorotate" | "walls" | "cast-hide" | "control" => one(&mut w),
+        "touchpad" => w.next().is_some_and(|a| matches!(a, "on" | "off" | "1" | "0" | "true" | "false")) && one(&mut w),
         // яркость: up, down, +N, -N, N (проценты, «%» можно)
         "bright" => w.next().is_some_and(|a| matches!(a, "up" | "down") || a.trim_end_matches('%').trim_start_matches(['+', '-']).parse::<u32>().is_ok_and(|n| n <= 100)) && one(&mut w),
         "settings" => w.next().is_none_or(|t| crate::settings::find(t).is_some()) && one(&mut w),
@@ -215,7 +217,7 @@ fn send(y: &Sty, cmd: &str) -> i32 {
 fn open(y: &Sty, what: &str) -> i32 {
     let (a, b) = what.split_once(':').unwrap_or((what, ""));
     let cmd = match a {
-        "launcher" | "clipboard" | "power" | "lock" | "walls" => a.to_string(),
+        "launcher" | "clipboard" | "emoji" | "power" | "lock" | "walls" => a.to_string(),
         "settings" if b.is_empty() => "settings".into(),
         "settings" => format!("settings {b}"),
         "screenshot" => format!("screenshot {}", if b.is_empty() { "area" } else { b }).trim().to_string(),

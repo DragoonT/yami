@@ -225,6 +225,7 @@ pub const BINDS: &[Bind] = &[
     // без yami-files — файловый менеджер по умолчанию (kdl подменяет действие)
     b("files", "shell", "Mod+E", "", r#"spawn "yami-files";"#, "файлы", "Files", true),
     b("clipboard", "shell", "Mod+V", NR, r#"spawn "yami-shell" "msg" "clipboard";"#, "буфер обмена", "Clipboard", true),
+    b("emoji", "shell", "Mod+Period", NR, r#"spawn "yami-shell" "msg" "emoji";"#, "эмодзи", "Emoji picker", false),
     b("control", "shell", "Mod+A", NR, r#"spawn "yami-shell" "msg" "control";"#, "панель управления", "Control center", true),
     b("settings", "shell", "Mod+S", NR, r#"spawn "yami-shell" "msg" "settings";"#, "настройки шелла", "Shell settings", true),
     // без клавиши по умолчанию: назначается в настройках → клавиши, ничьё сочетание не занимает

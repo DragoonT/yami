@@ -185,7 +185,7 @@ file for one run. The files are reread when they change.
 | `iconTint` | `false` | pixel icons in four tones of the palette instead of their own colours |
 | `fetchFull` | `false` | fastfetch with the hardware (kernel, packages, CPU, GPU, memory, disk, display); off: who, OS, wm, shell, terminal, uptime |
 | `lang` | `""` | `ru`, `en`, `pt-BR`, `es`, `de`, `fr`, `uk`, `pl`, or empty to follow `LC_ALL`, `LC_MESSAGES`, then `$LANG`; locale names such as `pt_BR.UTF-8`, `pt` or `de_AT` are also accepted; a line not translated yet shows in English |
-| `themeApps` | all of them | the other programs `yami recolor` recolours (settings → color → apps, the installer's `--restyle`): `gtk` (gtk.css, settings.ini, gsettings), `qt` (qt6ct, the KDE colour scheme, kdeglobals), `kitty` (its colours and font; off takes the `include yami.conf` line out of `kitty.conf`), `fastfetch` (its `config.jsonc` while that is yami's; your own one is kept and yami's look goes to `yami.jsonc` next to it), `btop`, `firefox` (menus), `mangohud` (only a config yami wrote), `foot` (`foot/yami-colors.ini` and an `include=~/…` line at the end of `foot.ini` under its own `[main]`, so it wins over colours set above; new windows), `cava` (a gradient in the `[color]` section of its config, open cava reloads at once), `starship` (a `[palettes.yami]` table that also retints `red`, `green` and the other names, and `palette = "yami"` unless you chose another palette). A program left out is not touched. Up to 2.6 it was `appThemes` (foot, cava and starship only), read once and carried over |
+| `themeApps` | `[]` (opt-in) | other programs and compositor borders `yami recolor` styles (settings → color → apps, `--restyle`): `gtk`, `qt`, `niri`, `hyprland` (live IPC borders, no config edits, cleanly restored on disable/exit), `kitty`, `ghostty`, `foot`, `alacritty`, `fuzzel`, `tmux`, `fastfetch`, `btop`, `firefox`, `mangohud`, `cava`, `starship`, `nvim`, `zed`, `vscode`, `yazi`, `bat`, `discord`, `telegram`, `spicetify`. Empty by default: yami leaves every external app untouched until enabled. |
 
 ### Apps in the palette colours
 
@@ -298,7 +298,7 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `winLeft`, `winRight`, `winTop`, `winBottom` | `8` each | from the screen edge to the windows, px (0–128; the top one from the bar): niri `struts` = edge − gap. Struts in your niri `config.kdl` replace these whole |
 | `winRadius` | `0` | window corner radius, px (0–24; 0 square, like pixels): niri `geometry-corner-radius` with `clip-to-geometry`, the border follows it. Games stay square; fullscreen and maximized windows are square anyway; in desk mode with title bars only the bottom corners of floating windows round, so the shell's title bar joins without a gap |
 | `winBorder` | `2` | window border width, px (0–8; 0: none); its colours come from the palette |
-| `cursor`, `cursorSize` | `"yami"`, `24` | `yami` (pixel, in the palette), the name of any installed cursor set (settings → look → cursor, `yami cursor`), or `system` (yami leaves the cursor alone) |
+| `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → look → cursor, `yami cursor`) |
 | `dock` | `true` | show the dock |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |
 | `dockHide` | `"smart"` | `never` `smart` (visible on an empty desk) `always` |

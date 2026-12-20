@@ -233,6 +233,12 @@ pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, _h: i32) {
         ui.text_in(PX, R::new(34, 8, 120, 20), "яркость", t.text_dim);
         ui.text_right(PX, R::new(12, 8, fr.w - 24, 20), &format!("{}%", (v * 100.0).round()), t.text);
         ui.cv.gauge(R::new(12, 34, fr.w - 24, 10), 20, v, t.red, t.surface_hi.lerp(t.border, 0.45), 2);
+    } else if kind == "kbd-bright" {
+        let v = st.kbd_bright.unwrap_or(0.0);
+        ui.cv.icon("bulb", 12, 11, 2, t.red);
+        ui.text_in(PX, R::new(34, 8, 150, 20), "подсветка клавиш", t.text_dim);
+        ui.text_right(PX, R::new(12, 8, fr.w - 24, 20), &format!("{}%", (v * 100.0).round()), t.text);
+        ui.cv.gauge(R::new(12, 34, fr.w - 24, 10), 20, v, t.red, t.surface_hi.lerp(t.border, 0.45), 2);
     } else if kind == "curtain" {
         let on = st.curtain.is_some();
         ui.cv.icon(if on { "lock" } else { "eye" }, 12, 11, 2, t.red);

@@ -907,15 +907,15 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.header(head, "", if l.clip { "буфер обмена" } else { "программы" }, &l.items.len().to_string());
     let mut bx = head.right() - 6;
     let mut btn = |ui: &mut Ui, label: &str, icon: &str, tone: Tone, sel: bool, act: Act| {
-        let bw = if label.is_empty() { 22 } else { ui.w(PX, label) + 12 + if icon.is_empty() { 0 } else { 18 } };
+        let bw = if label.is_empty() { 24 } else { ui.w(PX, label) + 12 + if icon.is_empty() { 0 } else { 18 } };
         bx -= bw;
         ui.button(R::new(bx, head.y + 5, bw, 20), label, icon, tone, sel, true, act);
         bx -= 6;
     };
     btn(ui, "", "close", Tone::Danger, false, Act::CloseModal);
-    btn(ui, "", "emoji", Tone::Ghost, false, Act::EmojiOpen);
+    btn(ui, "", "emoji", Tone::Plain, false, Act::EmojiOpen);
     if !l.clip {
-        btn(ui, "", if st.set.launcher_grid { "menu" } else { "grid" }, Tone::Ghost, st.set.launcher_grid, Act::SBool("launcher_grid"));
+        btn(ui, "", if st.set.launcher_grid { "menu" } else { "grid" }, Tone::Plain, st.set.launcher_grid, Act::SBool("launcher_grid"));
     }
     btn(ui, "БУФЕР", "", Tone::Plain, l.clip, Act::LTab(true));
     btn(ui, "ПРОГРАММЫ", "", Tone::Plain, !l.clip, Act::LTab(false));
@@ -929,7 +929,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let field = R::new(fx, head.bottom() + 13, fr.w - 28, 32);
     ui.field(field, &l.field, if l.clip { "ищи в буфере… Enter — скопировать" } else { "напиши… Enter — запустить" }, true, false, Act::Block);
 
-    // список или пиксельная сетка приложений (из Hikari)
+    // список или пиксельная сетка приложений
     let list = R::new(fx, field.bottom() + 8, fr.w - 28, fr.h - field.bottom() - 8 - 34);
     let grid_on = st.set.launcher_grid && !l.clip && !l.items.is_empty() && l.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
     if grid_on {

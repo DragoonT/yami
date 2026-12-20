@@ -442,12 +442,11 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
         "clock" => {
             panel(ui, w, r);
             let tm = local_now();
-            let big = match w.size.as_str() {
+            let mut big: u16 = match w.size.as_str() {
                 "s" => 48,
                 "l" => 96,
                 _ => 64,
             };
-            let face = font::px(big);
             let pad = if w.frame { 14 } else { 4 };
             let inner_w = r.w - 2 * pad;
             let y = pad;
@@ -462,7 +461,15 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             let hour = if st.set.clock_12 { format!("{h_val}") } else { format!("{h_val:02}") };
             let min = format!("{:02}", tm.min);
             let suf = if st.set.clock_12 { if tm.hour < 12 { " AM" } else { " PM" } } else { "" };
-            let time_w = ui.w(face, &hour) + ui.w(face, ":") + ui.w(face, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
+            // широкие шрифты (Monocraft и т.п.): уменьшаем кегль ступенями, пока время не влезет в рамку
+            let (face, time_w) = loop {
+                let f = font::px(big);
+                let tw = ui.w(f, &hour) + ui.w(f, ":") + ui.w(f, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
+                if tw <= inner_w || big <= 24 {
+                    break (f, tw);
+                }
+                big = big.saturating_sub(8);
+            };
             let x0 = match w.align.as_str() {
                 "center" => pad + (inner_w - time_w) / 2,
                 "right" => pad + inner_w - time_w,
@@ -478,7 +485,15 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             }
             let mut yy = y + ui.f.line(face) + 6;
             if w.date {
-                let s = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]));
+                let mon_name = crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]);
+                let full = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, mon_name);
+                // дата ступенями короче, если не влезает при широком шрифте
+                let s = if ui.w(PX, &full) <= inner_w {
+                    full
+                } else {
+                    let mid = format!("{} {mon_name}", tm.day);
+                    if ui.w(PX, &mid) <= inner_w { mid } else { format!("{:02}.{:02}", tm.day, tm.mon) }
+                };
                 match w.align.as_str() {
                     "center" => {
                         ui.text_center(PX, R::new(pad, yy, inner_w, 18), &s, t.text_dim);

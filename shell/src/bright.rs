@@ -17,10 +17,25 @@ const SO_ATTACH_FILTER: i32 = 26;
 const MAGIC: u32 = 0xfeed_cafe;
 /// MurmurHash2 слова «backlight» — так libudev кладёт подсистему в заголовок (тест ниже)
 const BACKLIGHT: u32 = 0xc370_b302;
+/// MurmurHash2 слова «leds» — подсветка клавиатуры (kbd_backlight / kbd_zoned_backlight-*)
+const LEDS: u32 = 0x2903_c6c3;
 
-/// подсветка есть: хоть одно устройство в /sys/class/backlight
+/// подсветка есть: экран (/sys/class/backlight) или клавиатура (/sys/class/leds/*kbd_backlight*)
 pub fn present() -> bool {
-    std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d| d.next().is_some())
+    std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d| d.next().is_some()) || kbd_present()
+}
+
+pub fn kbd_present() -> bool {
+    std::fs::read_dir("/sys/class/leds").is_ok_and(|d| d.flatten().any(|e| is_kbd_led(&e.file_name().to_string_lossy())))
+}
+
+/// LED-устройство подсветки клавиатуры (ThinkPad, Asus, Apple, ноутбуки с зональной подсветкой)
+pub fn is_kbd_led(name: &str) -> bool {
+    let f = name.rsplit(':').next().unwrap_or_default();
+    f == "kbd_backlight"
+        || f.starts_with("kbd_backlight-")
+        || f.starts_with("kbd_zoned_backlight-")
+        || f.strip_prefix("kbd_backlight_").is_some_and(|n| n.parse::<u32>().is_ok())
 }
 
 /// подсветка, которой управлять (имя, папка): как у systemd — прошивка, потом платформа, потом «сырая»
@@ -108,7 +123,17 @@ fn open() -> Option<OwnedFd> {
         }
         let f = |code: u16, jt: u8, jf: u8, k: u32| libc::sock_filter { code, jt, jf, k };
         let (ld, jeq, ret) = (0x20, 0x15, 0x06);
-        let prog = [f(ld, 0, 0, 8), f(jeq, 1, 0, MAGIC), f(ret, 0, 0, 0), f(ld, 0, 0, 24), f(jeq, 1, 0, BACKLIGHT), f(ret, 0, 0, 0), f(ret, 0, 0, 0xffff_ffff)];
+        // пропускаем только подсистемы backlight и leds — в простое нить спит с нулём пробуждений
+        let prog = [
+            f(ld, 0, 0, 8),
+            f(jeq, 1, 0, MAGIC),
+            f(ret, 0, 0, 0),
+            f(ld, 0, 0, 24),
+            f(jeq, 2, 0, BACKLIGHT),
+            f(jeq, 1, 0, LEDS),
+            f(ret, 0, 0, 0),
+            f(ret, 0, 0, 0xffff_ffff),
+        ];
         let fp = libc::sock_fprog { len: prog.len() as u16, filter: prog.as_ptr() as *mut _ };
         // фильтр не встал — тогда не будить шелл на каждое событие системы: без него не работаем
         if libc::setsockopt(fd.as_raw_fd(), libc::SOL_SOCKET, SO_ATTACH_FILTER, &fp as *const _ as *const libc::c_void, std::mem::size_of::<libc::sock_fprog>() as u32) < 0 {
@@ -164,9 +189,20 @@ pub fn spawn(tx: Sender<Msg>) {
                 }
             }
             let Some(dp) = devpath(&b[..n as usize]) else { continue };
+            let leaf = dp.rsplit('/').next().unwrap_or("");
+            if dp.contains("/leds/") {
+                if !is_kbd_led(leaf) {
+                    continue;
+                }
+                let Some(v) = level(&Path::new("/sys").join(dp.trim_start_matches('/'))) else { continue };
+                if tx.send(Msg::KbdBright(v)).is_err() {
+                    return;
+                }
+                continue;
+            }
             // на ноутбуках с hybrid-GPU пропускаем uevent вторичного устройства подсветки
             if let Some(ref want) = primary_name {
-                if dp.rsplit('/').next() != Some(want.as_str()) {
+                if leaf != want.as_str() {
                     continue;
                 }
             }
@@ -209,6 +245,11 @@ mod tests {
     fn backlight_hash() {
         assert_eq!(murmur2(b"block"), 0xf003_1db7);
         assert_eq!(murmur2(b"backlight"), super::BACKLIGHT);
+        assert_eq!(murmur2(b"leds"), super::LEDS);
+        assert!(super::is_kbd_led("tpacpi::kbd_backlight"));
+        assert!(super::is_kbd_led("asus::kbd_backlight"));
+        assert!(super::is_kbd_led("rgb:kbd_zoned_backlight-1"));
+        assert!(!super::is_kbd_led("input3::capslock"));
     }
 
     #[test]

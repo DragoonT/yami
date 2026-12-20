@@ -87,7 +87,7 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     // пустое место бара (модули — поверх): ПКМ — панель управления
     ui.zone(R::new(0, 0, w, H), Act::BarBg, Cur::Default);
     let w = if set.bar_islands || set.bar_split {
-        // островки (#54) и раздельный бар (Hikari): поверхность прозрачна, плашки рисуют группы или модули
+        // островки (#54) и раздельный бар: поверхность прозрачна, плашки рисуют группы или модули
         (w - SHADE).max(1)
     } else if strip(set) {
         ui.cv.blur_rect(R::new(0, 0, w, H), 0);
@@ -523,7 +523,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             if !measure {
                 let r = R::new(x, 0, w, H - 1);
                 let hov = ui.hover(r);
-                // эквалайзер выбранного вида (bars/line/blocks/wave/dots, #13 + Hikari)
+                // эквалайзер выбранного вида (bars/line/blocks/wave/dots, #13)
                 let eq = st.set.media_viz != "off";
                 if eq {
                     let bars: Vec<f32> = (0..5).map(|i| if me.playing() { st.viz.get(i * 4 + 2).copied().unwrap_or(0.0) } else { 0.08 }).collect();

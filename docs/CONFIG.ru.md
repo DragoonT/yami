@@ -185,7 +185,7 @@ yami hypr status | connect [--replace] | disconnect | write    # то же дл�
 | `iconTint` | `false` | пиксельные значки в четырёх тонах палитры вместо своих цветов |
 | `fetchFull` | `false` | fastfetch с железом (ядро, пакеты, CPU, GPU, память, диск, дисплей); выключено — кто, ОС, wm, оболочка, терминал, время работы |
 | `lang` | `""` | `ru`, `en`, `pt-BR`, `es`, `de`, `fr`, `uk`, `pl` или пусто — по `LC_ALL`, `LC_MESSAGES`, затем `$LANG`; также принимаются имена локалей вроде `pt_BR.UTF-8`, `pt` или `de_AT`; строка, ещё не переведённая, показывается по-английски |
-| `themeApps` | все | какие чужие программы `yami recolor` красит (настройки → цвет → программы, `--restyle` установщика): `gtk` (gtk.css, settings.ini, gsettings), `qt` (qt6ct, цветовая схема KDE, kdeglobals), `kitty` (цвета и шрифт; выключенный — строка `include yami.conf` уходит из `kitty.conf`), `fastfetch` (его `config.jsonc`, пока тот от yami; твой остаётся, а вид yami ложится рядом в `yami.jsonc`), `btop`, `firefox` (меню), `mangohud` (только конфиг, который написал yami), `foot` (`foot/yami-colors.ini` и строка `include=~/…` в конце `foot.ini` под своей `[main]`, так что она перекрывает цвета выше; для новых окон), `cava` (градиент в секции `[color]` её конфига, открытая cava перечитывает сразу), `starship` (таблица `[palettes.yami]`, которая перекрашивает и `red`, `green` и другие имена, и `palette = "yami"`, если ты не выбрал другую палитру). Невыбранную программу yami не трогает. До 2.6 включительно — `appThemes` (только foot, cava и starship), его читают один раз и переносят |
+| `themeApps` | `[]` (по выбору) | какие чужие программы и рамки композитора `yami recolor` красит (настройки → цвет → программы, `--restyle`): `gtk`, `qt`, `niri`, `hyprland` (живые рамки по IPC без правки конфига и с чистым откатом), `kitty`, `ghostty`, `foot`, `alacritty`, `fuzzel`, `tmux`, `fastfetch`, `btop`, `firefox`, `mangohud`, `cava`, `starship`, `nvim`, `zed`, `vscode`, `yazi`, `bat`, `discord`, `telegram`, `spicetify`. По умолчанию пусто: yami не трогает сторонние программы, пока их не включишь. |
 
 ### Программы в цветах палитры
 
@@ -298,7 +298,7 @@ text-color={{text}}
 | `winLeft`, `winRight`, `winTop`, `winBottom` | `8` у каждого | от края экрана до окон, px (0–128; верхний — от бара): `struts` niri = край − промежуток. Struts в твоём `config.kdl` niri заменяют эти целиком |
 | `winRadius` | `0` | скругление углов окон, px (0–24; 0 прямые, как пиксели): `geometry-corner-radius` niri с `clip-to-geometry`, рамка идёт по нему же. Игры остаются прямыми; окна на весь экран и развёрнутые прямые и так; в режиме «стол» с заголовками скругляются только нижние углы плавающих окон, чтобы заголовок шелла прилегал без щели |
 | `winBorder` | `2` | толщина рамки окна, px (0–8; 0 — без рамки); её цвета берутся из палитры |
-| `cursor`, `cursorSize` | `"yami"`, `24` | `yami` (пиксельный, в палитре), имя любого установленного набора курсоров (настройки → вид → курсор, `yami cursor`) или `system` (yami курсор не трогает) |
+| `cursor`, `cursorSize` | `"system"`, `24` | `system` (по умолчанию: yami курсор не трогает), `yami` (пиксельный, в палитре) или имя любого установленного набора курсоров (настройки → вид → курсор, `yami cursor`) |
 | `dock` | `true` | показывать док |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |
 | `dockHide` | `"smart"` | `never` `smart` (виден на пустом столе) `always` |

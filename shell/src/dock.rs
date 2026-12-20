@@ -98,7 +98,7 @@ fn cell_for(st: &State, n: usize) -> (i32, i32) {
     let base_cell = base_sz + 12;
     let sl = slots(st, n).max(1);
     let extra = 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 };
-    // усадка переполненного дока (из Hikari): не вылезаем за разумный предел монитора
+    // усадка переполненного дока: не вылезаем за разумный предел монитора
     let limit = if vertical(st) { 680 } else { 1160 };
     if sl * base_cell + extra > limit {
         let c = ((limit - extra) / sl).max(28);

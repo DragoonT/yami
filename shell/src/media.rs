@@ -268,7 +268,12 @@ fn art_queue() -> &'static ArtQueue {
                 None
             };
             let img = data.and_then(|d| crate::icons::decode(&d, crate::icons::MAX_DECODE)).map(|i| {
-                let small = image::imageops::resize(&i.to_rgba8(), 32, 32, image::imageops::FilterType::Triangle);
+                // неквадратная обложка (YouTube 16:9 и т.п.) обрезается по центру, а не сплющивается
+                let rgba = i.to_rgba8();
+                let (rw, rh) = rgba.dimensions();
+                let side = rw.min(rh).max(1);
+                let crop = image::imageops::crop_imm(&rgba, (rw - side) / 2, (rh - side) / 2, side, side);
+                let small = image::imageops::resize(&*crop, 32, 32, image::imageops::FilterType::Triangle);
                 let big = image::imageops::resize(&small, 64, 64, image::imageops::FilterType::Nearest);
                 crate::icons::from_rgba(&big)
             });

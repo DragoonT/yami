@@ -139,6 +139,15 @@ impl App {
                     self.show_osd("bright");
                 }
             }
+            Msg::KbdBright(v) => {
+                if self.st.kbd_bright.is_some_and(|old| (old - v).abs() < 0.001) {
+                    return;
+                }
+                self.st.kbd_bright = Some(v);
+                if self.st.set.osd_bright {
+                    self.show_osd("kbd-bright");
+                }
+            }
             Msg::Ddc(d) => self.ddc_found(d),
             Msg::DdcVal(bus, v) => {
                 if let Some(m) = self.st.ddc.mons.iter_mut().find(|m| m.bus == bus) {

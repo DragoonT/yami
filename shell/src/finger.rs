@@ -349,14 +349,16 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         return;
     }
     if !f.present {
-        ui.wrap(PX, R::new(b.x, y, b.w, 60), "сканер отпечатков не найден (или служба fprintd не запущена: установи fprintd)", t.text_faint, 3);
-        y += 56;
-        ui.button(R::new(b.x, y, 160, 26), "проверить снова", "reload", Tone::Ghost, false, true, Act::FingerOp("probe"));
+        let wh = ui.wrap(PX, R::new(b.x, y, b.w, 60), "сканер отпечатков не найден (или служба fprintd не запущена: установи fprintd)", t.text_faint, 3);
+        y += wh + 12;
+        let bw = (ui.w(PX, "проверить снова") + 38).max(168);
+        ui.button(R::new(b.x, y, bw, 26), "проверить снова", "reload", Tone::Plain, false, true, Act::FingerOp("probe"));
         return;
     }
+    let rw = (ui.w(PX, "обновить") + 36).max(112);
     ui.cv.icon("finger", b.x, y + 3, 2, t.red);
-    ui.text_in(PX, R::new(b.x + 22, y, b.w - 130, 20), &f.device_name, t.text);
-    ui.button(R::new(b.right() - 104, y - 2, 104, 24), "обновить", "reload", Tone::Ghost, false, f.enrolling.is_none(), Act::FingerOp("probe"));
+    ui.text_in(PX, R::new(b.x + 22, y, (b.w - rw - 32).max(80), 20), &f.device_name, t.text);
+    ui.button(R::new(b.right() - rw, y - 2, rw, 24), "обновить", "reload", Tone::Plain, false, f.enrolling.is_none(), Act::FingerOp("probe"));
     y += 28;
 
     // карта двух рук

@@ -600,6 +600,8 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
         "popup" => {
             if arg == "profile" {
                 st.prof = crate::profile::Prof { present: true, active: "performance".into(), list: vec!["power-saver".into(), "balanced".into(), "performance".into()], degraded: String::new() };
+                st.sys.bat = Some(crate::sys::Bat { pct: 47, charging: false, plugged: false, mins: Some(137), charge_limit: Some(80), health: Some(94) });
+                st.bat_hist = crate::bathist::BatHistory::mock(crate::bathist::now_unix());
             }
             if arg == "net" || arg == "wifi" {
                 mock_net(st, arg == "wifi");

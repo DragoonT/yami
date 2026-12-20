@@ -120,8 +120,12 @@ impl App {
                 let z = self.zone_at(sid, x, y);
                 let (sx, sy) = self.surfs.get(&sid).map(|s| s.applied).unwrap_or((0, 0));
                 if let Some(z) = z {
-                    // тащим от того места, где поверхность реально стоит
-                    let start = (sx, sy);
+                    // тащим от того места, где поверхность реально стоит (для ресайза виджета — его исходный размер)
+                    let start = if matches!(z.act, Act::WResize(_)) {
+                        self.surfs.get(&sid).map(|s| ((s.w - 4).max(120), (s.h - 4).max(56))).unwrap_or((300, 120))
+                    } else {
+                        (sx, sy)
+                    };
                     self.press = Some(Press { sid, act: z.act.clone(), button, x, y, zone: z.r, ax: x + sx as f64, ay: y + sy as f64, moved: false, start, origin: (sx, sy) });
                     if z.act.is_drag() && button == 0x110 {
                         // в режиме «стол» сразу фокусируем и поднимаем окно при нажатии на заголовок/ручку (#69)
@@ -129,7 +133,7 @@ impl App {
                             self.st.niri.focus_window(id);
                         }
                         self.on_drag(x, y);
-                        self.set_cursor(if matches!(z.act, Act::TSize(_)) { Cur::Resize } else { Cur::Grab });
+                        self.set_cursor(if matches!(z.act, Act::TSize(_) | Act::WResize(_)) { Cur::Resize } else { Cur::Grab });
                     }
                 } else {
                     // клик мимо панели — по затемнению или ловцу: закрыть
@@ -311,10 +315,12 @@ impl App {
             }
             Act::Bright(-1) => self.control_drag(&Act::CtlBright, frac),
             Act::Bright(i) => self.ddc_drag(i as usize, frac),
-            // панель управления: ползунки стоят, клетки снизу вверх
+            // панель управления: горизонтальные ползунки с заливкой от значка слева
             Act::CtlVol | Act::CtlBright => {
-                let fy = (1.0 - (y - zone.y as f64) / zone.h.max(1) as f64).clamp(0.0, 1.0) as f32;
-                self.control_drag(&act, fy);
+                let left = (zone.x + 2 + crate::control::HSLIDER_ICON_W) as f64;
+                let span = (zone.w - 4 - crate::control::HSLIDER_ICON_W).max(1) as f64;
+                let fx = ((x - left) / span).clamp(0.0, 1.0) as f32;
+                self.control_drag(&act, fx);
             }
             Act::MicSlider => audio::set_mic(frac as f64),
             Act::AppVol(i) => audio::set_stream(i, frac as f64),
@@ -353,6 +359,36 @@ impl App {
             Act::DispDrag(i) => {
                 if p.moved {
                     self.disp_drag(i, dx, dy);
+                }
+                return;
+            }
+            Act::WResize(id) => {
+                if p.moved {
+                    let step = if self.mods.shift { 2 } else { 8 };
+                    let (lx, ly) = (x - p.x, y - p.y);
+                    let Some((out, sx, sy)) = self.surfs.get(&sid).map(|s| (s.output.clone(), s.margin.0, s.margin.1)) else { return };
+                    let (ow, oh) = self.output_size(&out);
+                    let kind = self.st.set.widgets.iter().find(|w| w.id == id).map(|w| w.kind.clone()).unwrap_or_default();
+                    let (min_w, min_h) = crate::widgets::min_size(&kind);
+                    let max_w = (ow - sx - 4).clamp(min_w, 1600);
+                    let max_h = (oh - sy - 4).clamp(min_h, 1000);
+                    let nw = (((start.0 as f64 + lx).round() as i32) / step * step).clamp(min_w, max_w);
+                    let nh = (((start.1 as f64 + ly).round() as i32) / step * step).clamp(min_h, max_h);
+                    let changed = if let Some(w) = self.st.set.widget_mut(id) {
+                        let ch = w.w != nw || w.h != nh;
+                        w.w = nw;
+                        w.h = nh;
+                        ch
+                    } else {
+                        false
+                    };
+                    if changed {
+                        if let Some(s) = self.surfs.get_mut(&sid) {
+                            s.layer.set_size((nw + 4) as u32, (nh + 4) as u32);
+                            s.layer.commit();
+                            s.dirty = true;
+                        }
+                    }
                 }
                 return;
             }
@@ -433,12 +469,17 @@ impl App {
             self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Widget(_)));
         }
         if let Act::SSlider(..) = p.act {
-            // ползунок отпустили: теперь пересчитать обои (если это был их ползунок)
+            // ползунок отпустили: теперь пересчитать обои и маску переднего плана
             self.sync_wall();
+            self.sync_wall_obj();
         }
-        if let Act::WDrag(_) = p.act {
-            // виджет переставили: обои под ним другие; крест гаснет
-            self.widget_contrast();
+        if let Act::WDrag(_) | Act::WResize(_) = p.act {
+            // виджет переставили или изменили размер: сохранить настройки, обновить контраст, погасить крест
+            if matches!(p.act, Act::WResize(_)) {
+                self.settings_changed();
+            } else {
+                self.widget_contrast();
+            }
             if self.st.snap_cross != (false, false) {
                 self.st.snap_cross = (false, false);
                 self.dirty(&SKind::EditGrid);

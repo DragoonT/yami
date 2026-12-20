@@ -148,6 +148,7 @@ impl App {
         }
         if self.st.modal == Some(Modal::Settings) {
             self.sets_free();
+            self.st.wall_obj_prev = None;
             self.welcome_park();
             self.st.wifi_target.clear();
             self.st.wifi_pass.wipe();
@@ -189,7 +190,12 @@ impl App {
         match kind {
             "net" => net::refresh_wifi(self.tx.clone()),
             "bt" => net::refresh_bt(self.tx.clone()),
-            "profile" => crate::profile::refresh(None, self.tx.clone()),
+            "profile" => {
+                crate::profile::refresh(None, self.tx.clone());
+                if self.st.sys.bat.is_some() && !self.st.bat_hist.loaded {
+                    self.st.bat_hist.load();
+                }
+            }
             "cal" => self.st.cal_month = 0,
             "bright" | "control" => self.ddc_want(true),
             _ => {}

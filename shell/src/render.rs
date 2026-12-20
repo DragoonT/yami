@@ -19,7 +19,7 @@ impl App {
         }
         // окно на весь экран (игра): что под ним, не рисуем — останется грязным до выхода из него
         let covered = if self.st.game.fullscreen { Some(self.focus_out()) } else { None };
-        let under = |s: &Surf| covered.as_deref() == Some(s.output.as_str()) && matches!(s.kind, SKind::Bar | SKind::Widget(_) | SKind::Dock | SKind::Wall | SKind::Title(_) | SKind::Grip(_));
+        let under = |s: &Surf| covered.as_deref() == Some(s.output.as_str()) && matches!(s.kind, SKind::Bar | SKind::Widget(_) | SKind::Dock | SKind::Wall | SKind::WallObj | SKind::Title(_) | SKind::Grip(_));
         // всплывашка перерисовывается — значит, её данные поменялись, и размер (строки сетей, устройств,
         // программ трея, время трека) мог тоже; resize_popup ничего не делает, если он тот же
         if self.surfs.values().any(|s| s.kind == SKind::Popup && s.dirty && !s.closing) {
@@ -71,7 +71,7 @@ impl App {
             self.surfs.insert(id, s);
             return;
         };
-        let single = matches!(s.kind, SKind::Wall | SKind::Curtain | SKind::EditGrid);
+        let single = matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain | SKind::EditGrid);
         if s.pool.as_ref().is_none_or(|p| p.len() < need || (single && p.len() > need) || p.len() > need.saturating_mul(4)) {
             let cap = if single {
                 need
@@ -159,6 +159,7 @@ impl App {
             let (w, h) = (s.w, s.h - rise);
             match &s.kind {
                 SKind::Wall => crate::wall::draw(&mut ui, st, w, h),
+                SKind::WallObj => crate::wallobj::draw(&mut ui, st, w, h),
                 SKind::Bar => crate::bar::draw(&mut ui, st, &s.output, w, h),
                 SKind::Dim => {
                     // затемнение цветом фона темы, а не чёрным: стол остаётся виден
@@ -192,7 +193,7 @@ impl App {
                 SKind::CurtainBadge => crate::curtain::draw_badge(&mut ui, w, h),
             }
             // развёртка — только панели: не обои, не оверлей скриншота, не шторка
-            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Wall | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::Title(_) | SKind::Grip(_)) {
+            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Wall | SKind::WallObj | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::Title(_) | SKind::Grip(_)) {
                 ui.cv.scanlines(if st.t.light { 0.06 } else { 0.22 });
             }
             if k < 1.0 && !matches!(s.kind, SKind::Dim | SKind::Catcher) {
@@ -213,7 +214,7 @@ impl App {
         }
         // тот же кадр, что уже у композитора (часы без секунд, датчики не сдвинулись): не отдавать —
         // композитору нечего пересобирать. Обои, скриншот и шторка рисуются один раз и так
-        let hash = if s.anim || done_closing || matches!(s.kind, SKind::Wall | SKind::Curtain) { 0 } else { frame_hash(buf, [s.w, s.h, pw, ph]) };
+        let hash = if s.anim || done_closing || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain) { 0 } else { frame_hash(buf, [s.w, s.h, pw, ph]) };
         if hash != 0 && hash == s.drawn && s.input == s.input_set && blur == s.blur_set {
             drop(buffer);
             self.scratch = if scratch.capacity() > 1 << 20 { Vec::new() } else { scratch };
@@ -226,7 +227,7 @@ impl App {
             crate::gfx::upscale(&scratch, bw, bh, dst, pw, ph);
         }
         // большой холст (обои, шторка) не держим; временный HiDPI-холст сохраняем только пока идёт анимация
-        let keep_big = s.anim && !matches!(s.kind, SKind::Wall | SKind::Curtain);
+        let keep_big = s.anim && !matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain);
         self.scratch = if scratch.capacity() > 1 << 20 && !keep_big { Vec::new() } else { scratch };
         let surf = s.layer.wl_surface().clone();
         if let Some(vp) = &s.viewport {
@@ -268,7 +269,7 @@ impl App {
             self.destroy(id);
             return;
         }
-        let wants_frame = s.anim || matches!(s.kind, SKind::Wall | SKind::Curtain);
+        let wants_frame = s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain);
         if wants_frame {
             surf.frame(&self.qh, surf.clone());
             s.frame_pending = true;
@@ -276,7 +277,7 @@ impl App {
         let _ = buffer.attach_to(&surf);
         s.layer.commit();
         // обои и шторка рисуются один раз: буфер у композитора, свой не держим
-        if matches!(s.kind, SKind::Wall | SKind::Curtain) {
+        if matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain) {
             s.release_pool = true;
         }
         let curtain = (s.kind == SKind::Curtain).then(|| s.output.clone());

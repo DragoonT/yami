@@ -165,6 +165,7 @@ impl App {
             Act::PowerDo(i) => self.power_do(i),
             // ── меню ────────────────────────────────────────────────────────
             Act::Menu(i) => self.menu_pick(i),
+            Act::MenuChip(r, c) => self.menu_chip(r, c),
             Act::MenuBack => self.menu_pick(0),
             // ── всплывашки ──────────────────────────────────────────────────
             Act::CalMonth(d) => {
@@ -172,7 +173,7 @@ impl App {
             }
             Act::VolSlider | Act::MicSlider | Act::AppVol(_) | Act::CtlVol | Act::CtlBright | Act::Bright(_) => {}
             Act::CtlPage(k) => self.control_page(k),
-            Act::CtlBack => self.control_back(),
+            Act::CtlTab(k) => self.control_tab(k),
             Act::BarBg => match button {
                 RMB => {
                     // у бокового бара панель встаёт напротив щелчка, а не у начала бара
@@ -334,10 +335,24 @@ impl App {
                     self.open_widget_menu(id);
                 }
             }
+            Act::WQuickMenu(id) => {
+                if button == RMB {
+                    self.open_widget_menu(id);
+                }
+            }
+            Act::WResize(_) => {}
             Act::EditDone => self.set_editing(false),
             Act::LockField => {}
             Act::Prof(p) => self.prof_set(p),
             Act::BatLimit(v) => self.bat_limit_set(v),
+            Act::BatGraph(k) => {
+                match k {
+                    "hours" => self.st.bat_hist.hours = if self.st.bat_hist.window_hours() == 24 { 6 } else { 24 },
+                    "style" => self.st.bat_hist.bars = !self.st.bat_hist.bars,
+                    _ => {}
+                }
+                self.dirty(&SKind::Popup);
+            }
             Act::FingerPick(_) | Act::FingerOp(_) => self.finger_click(&a),
             Act::Disp(_) | Act::DispSel(_) | Act::DispDrag(_) => self.disp_click(&a),
             _ => {}
@@ -354,6 +369,13 @@ impl App {
             Act::CtlVol => audio::step_volume(if up { 1 } else { -1 }),
             // яркость: колёсико над модулем бара, ползунками панели и всплывашки — шаг 5 %
             Act::CtlBright | Act::Popup("bright") => self.bright_cmd(if up { "up" } else { "down" }),
+            // вертикальная рейка панели управления: колесо листает вкладки
+            Act::CtlTab(_) => {
+                if let Some(cur) = self.st.popup.as_ref().map(|p| p.kind) {
+                    let next = crate::control::rail_step(&self.st, cur, up);
+                    self.control_tab(next);
+                }
+            }
             Act::Bright(-1) => {
                 if let Some(v) = self.st.bright {
                     self.control_drag(&Act::CtlBright, (v + if up { 0.05 } else { -0.05 }).clamp(0.0, 1.0));

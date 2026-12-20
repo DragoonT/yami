@@ -234,7 +234,7 @@ mod tests {
         assert_ne!(bar.last().map(String::as_str), Some("sep"));
 
         let tiles = filter_control_tiles(["wifi", "bt", "dnd", "night", "mic", "theme"].map(String::from).to_vec(), &desktop);
-        assert_eq!(tiles, vec!["dnd", "night", "mic", "theme", "caffeine", "mute"]);
+        assert_eq!(tiles, vec!["dnd", "night", "mic", "theme", "caffeine"]);
     }
 
     #[test]

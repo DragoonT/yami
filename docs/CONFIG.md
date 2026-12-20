@@ -172,6 +172,11 @@ file for one run. The files are reread when they change.
 | `wallFit` | `"fill"` | `fill`: cover the screen, crop the rest; `fit`: the whole image, margins in the background colour |
 | `wallPixel` | `1` | pixel cells of your image: 1 as is, 2…8 → cells of 2, 3, 4, 6, 8, 12, 16 px |
 | `wallTone` | `""` | colouring of your image: `""` as is, `tint` the accent's shades, `palette` palette tones with Bayer dithering |
+| `wallMask` | `""` | optional path to a custom PNG foreground mask for clock-behind-subject (`depthBehind`); empty = built-in automatic cutout cached in `~/.cache/yami/wallmask/` |
+| `wallMaskThresh` | `0.38` | automatic foreground cutout threshold (`0.05`…`0.95`) |
+| `wallMaskGrow` | `1` | expand or shrink the foreground mask edge in pixels (`-8`…`8`) |
+| `wallMaskFeather` | `1` | soften the foreground mask edge in pixels (`0`…`6`) |
+| `wallMaskInvert` | `false` | swap foreground and background in the wallpaper depth mask |
 | `wallDim` | `0.0` | darken the wallpaper towards the background colour, 0…0.8 |
 | `wallAccent` | `false` | take the accent from your image, again with every new one; the whole palette follows it (background, panels, borders, the 16 terminal colours, every recoloured program and template). Settings → color → «palette from the wallpaper» or `yami palette wallpaper`; picking a colour by hand (also `yami config set accent`) turns it off |
 | `wallScheme` | `tonal` | how the wallpaper's colour becomes the accent: `tonal`, `vibrant` (the most saturated hue), `content` (as in the picture), `muted`, `mono` |
@@ -448,10 +453,11 @@ with the dark variant, and every letter gets a hard one-font-pixel shadow in the
 clock stays readable on bright or busy wallpapers. Measured on the prepared wallpaper image after a
 new wallpaper, a move, or a settings change.
 
-`widgets` is a list of `{"id", "kind", "on", "x", "y", "source", "style", "anim", "size",
-"color", "frame", "label", "seconds", "date", "align", "text"}`: `kind` is `clock` `graph` `net` `media`
+`widgets` is a list of `{"id", "kind", "on", "x", "y", "w", "h", "source", "style", "anim", "size",
+"color", "frame", "label", "seconds", "date", "align", "clockStyle", "plateShape", "plateTone",
+"plateShadow", "opacity", "depthBehind", "text"}`: `kind` is `clock` `graph` `net` `media`
 `cal` `weather` `bt` `script` `note` (`bt`: the connected Bluetooth devices with their battery, a click opens settings → bluetooth); graphs take `source` `cpu` `ram` `temp` `gpu` `swap` and
-`style` `bars` `line` `blocks` `wave` `dots`; a `script` widget takes the script's file name as
+`style` `bars` `line` `blocks` `wave` `dots`; clocks take `clockStyle` `digits` `stack` `outline` `day` `analog` `arc` and `depthBehind` (places the clock behind the wallpaper subject); `w`/`h` of `0` uses the `size` preset, otherwise sets custom pixel dimensions (also resizable by dragging the bottom-right corner in edit mode); a `script` widget takes the script's file name as
 `source`. `x`/`y` of -1 means the default place. Easier to arrange with the
 mouse: settings → widgets, edit mode.
 

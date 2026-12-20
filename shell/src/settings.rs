@@ -341,7 +341,10 @@ impl App {
         match self.st.stab {
             "games" => self.st.game_probe = crate::gameboost::probe(),
             "system" => self.st.niri_link = crate::compcfg::status(),
-            "wall" => self.st.skwd_here = crate::skwd::installed(),
+            "wall" => {
+                self.st.skwd_here = crate::skwd::installed();
+                self.sync_wall_obj();
+            }
             "login" => self.st.login_probe = crate::login::probe(),
             "finger" => self.finger_probe(),
             "look" if self.st.sets.is_none() => self.sets_load(),

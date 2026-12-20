@@ -215,6 +215,21 @@ pub struct Widget {
     pub text: String,
     /// часы: выравнивание текста (left | center | right)
     pub align: String,
+    /// свой размер виджета в пикселях (0 — авто по пресету s/m/l)
+    pub w: i32,
+    pub h: i32,
+    /// стиль циферблата часов: digits | stack | outline | day | analog | arc
+    pub clock_style: String,
+    /// форма подложки: square | round | line
+    pub plate_shape: String,
+    /// заливка подложки: glass | solid | tint | clear
+    pub plate_tone: String,
+    /// тень подложки: hard | soft | none
+    pub plate_shadow: String,
+    /// непрозрачность виджета (0.2..=1.0)
+    pub opacity: f32,
+    /// рисовать часы за объектом на обоях (глубина)
+    pub depth_behind: bool,
 }
 
 impl Default for Widget {
@@ -236,6 +251,14 @@ impl Default for Widget {
             date: true,
             text: String::new(),
             align: "left".into(),
+            w: 0,
+            h: 0,
+            clock_style: "digits".into(),
+            plate_shape: "square".into(),
+            plate_tone: "glass".into(),
+            plate_shadow: "hard".into(),
+            opacity: 1.0,
+            depth_behind: false,
         }
     }
 }
@@ -348,6 +371,16 @@ pub struct Settings {
     pub wall_fit: String,
     /// окраска своих обоев: "" — как есть, "tint" — оттенок акцента, "palette" — тона палитры с дизерингом
     pub wall_tone: String,
+    /// своя PNG-маска переднего плана обоев (для часов за объектом); пусто — автовырезание
+    pub wall_mask: String,
+    /// порог автовырезания объекта на обоях (0.05..=0.95)
+    pub wall_mask_thresh: f32,
+    /// расширение/сжатие края маски переднего плана (-8..=8 px)
+    pub wall_mask_grow: i32,
+    /// мягкость края маски (0..=6 px)
+    pub wall_mask_feather: i32,
+    /// инвертировать маску (поменять местами объект и фон)
+    pub wall_mask_invert: bool,
     /// затемнение обоев к фону темы: 0 — нет, 0.8 — почти фон
     pub wall_dim: f32,
     /// акцент (а с ним вся палитра) берётся из своих обоев
@@ -815,6 +848,11 @@ impl Default for Settings {
             wall_kanji: true,
             wall_fit: "fill".into(),
             wall_tone: String::new(),
+            wall_mask: String::new(),
+            wall_mask_thresh: 0.38,
+            wall_mask_grow: 1,
+            wall_mask_feather: 1,
+            wall_mask_invert: false,
             wall_dim: 0.0,
             wall_accent: false,
             wall_scheme: "tonal".into(),
@@ -1131,11 +1169,36 @@ impl Settings {
         let mut wids = std::collections::HashSet::new();
         self.widgets.retain(|w| w.id > 0 && wids.insert(w.id));
         self.widgets.truncate(32);
-        for w in self.widgets.iter_mut().filter(|w| w.kind == "script") {
-            if !crate::plugins::name_ok(&w.source) {
+        for w in self.widgets.iter_mut() {
+            if w.kind == "script" && !crate::plugins::name_ok(&w.source) {
                 w.source.clear();
             }
+            if w.w != 0 {
+                w.w = w.w.clamp(120, 1600);
+            }
+            if w.h != 0 {
+                w.h = w.h.clamp(56, 1000);
+            }
+            if !matches!(w.clock_style.as_str(), "digits" | "stack" | "outline" | "day" | "analog" | "arc") {
+                w.clock_style = "digits".into();
+            }
+            if !matches!(w.plate_shape.as_str(), "square" | "round" | "line") {
+                w.plate_shape = "square".into();
+            }
+            if !matches!(w.plate_tone.as_str(), "glass" | "solid" | "tint" | "clear") {
+                w.plate_tone = "glass".into();
+            }
+            if !matches!(w.plate_shadow.as_str(), "hard" | "soft" | "none") {
+                w.plate_shadow = "hard".into();
+            }
+            w.opacity = if w.opacity.is_finite() { w.opacity.clamp(0.2, 1.0) } else { 1.0 };
         }
+        self.wall_mask.retain(|c| !c.is_control());
+        if self.wall_mask.len() > 1024 {
+            self.wall_mask.clear();
+        }
+        self.wall_mask_grow = self.wall_mask_grow.clamp(-8, 8);
+        self.wall_mask_feather = self.wall_mask_feather.clamp(0, 6);
         self.bar_outputs.dedup();
         self.bar_outputs.truncate(16);
         self.cursor_size = self.cursor_size.clamp(16, 96);
@@ -1160,6 +1223,7 @@ impl Settings {
         self.curtain_cell = self.curtain_cell.clamp(4, 128);
         self.wall_pixel = self.wall_pixel.clamp(1, 64);
         let fin = |v: f32, d: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        self.wall_mask_thresh = fin(self.wall_mask_thresh, 0.38, 0.05, 0.95);
         // как у ползунка: ниже 0.15 панели почти невидимы, а тень и размытие под ними — «битые рамки» (#8)
         self.glass = fin(self.glass, 0.78, 0.15, 1.0);
         self.tint = fin(self.tint, 1.0, 0.0, 2.0);

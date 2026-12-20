@@ -110,14 +110,15 @@ pub enum Act {
     SWsComp(&'static str),
     // меню
     Menu(usize),
+    MenuChip(usize, usize),
     MenuBack,
     // всплывашки
     CalMonth(i32),
     /// ползунок яркости во всплывашке: -1 — подсветка ноутбука, N — монитор N по DDC/CI (ddc.rs)
     Bright(i32),
-    /// панель управления: открыть её страницу (net bt sound bright) или вернуться (#39)
+    /// панель управления: открыть её страницу (net bt sound bright) или вкладку с рейки (#39)
     CtlPage(&'static str),
-    CtlBack,
+    CtlTab(&'static str),
     VolSlider,
     /// панель управления (control.rs): вертикальные ползунки громкости и яркости
     CtlVol,
@@ -228,7 +229,9 @@ pub enum Act {
     MDrag,
     // виджеты
     WDrag(u32),
+    WResize(u32),
     WMenu(u32),
+    WQuickMenu(u32),
     EditDone,
     DockItem(usize),
     DockLauncher,
@@ -237,6 +240,7 @@ pub enum Act {
     LockField,
     Prof(String),
     BatLimit(u8),
+    BatGraph(&'static str),
     FingerPick(&'static str),
     FingerOp(&'static str),
     Disp(&'static str),
@@ -253,7 +257,7 @@ pub enum Act {
 
 impl Act {
     pub fn is_drag(&self) -> bool {
-        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_))
+        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_))
     }
 }
 

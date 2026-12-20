@@ -717,10 +717,9 @@ fn menu_item(v: &Value, svc: &str, mpath: &str, depth: usize, budget: &mut usize
         icon: st("icon-name"),
         check,
         enabled: bl("enabled", true),
-        sep: false,
-        danger: false,
         act: Some(MAct::Tray(svc.to_string(), mpath.to_string(), *id)),
         children,
+        ..Default::default()
     })
 }
 

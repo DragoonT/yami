@@ -8,7 +8,7 @@ use crate::gfx::{BoxStyle, C, R};
 use crate::settings::{num_btn, opt_btn, title};
 use crate::theme::{parse_hex, PRESETS, WHITE};
 use crate::ui::{Act, Cur, Tone, Ui};
-use crate::widgets::{self, name_of, ALIGNS, ANIMS, COLORS, KINDS, SIZES, SOURCES, STYLES};
+use crate::widgets::{self, name_of, ALIGNS, ANIMS, CLOCK_STYLES, COLORS, KINDS, PLATE_SHADOWS, PLATE_SHAPES, PLATE_TONES, SIZES, SOURCES, STYLES};
 
 pub(crate) fn tab_color(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
@@ -215,6 +215,8 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
         }
         "media" => row(ui, &mut y, "эквалайзер", name_of(STYLES, &w.style), "style"),
         "clock" => {
+            row(ui, &mut y, "циферблат", name_of(CLOCK_STYLES, &w.clock_style), "clock_style");
+            row(ui, &mut y, "слой", if w.depth_behind { "за объектом" } else { "спереди" }, "depth_behind");
             row(ui, &mut y, "выравнивание", name_of(ALIGNS, &w.align), "align");
         }
         "script" => {
@@ -229,7 +231,28 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
         _ => {}
     }
     row(ui, &mut y, "размер", name_of(SIZES, &w.size), "size");
-    row(ui, &mut y, "цвет", name_of(COLORS, &w.color), "color");
+    // своя ширина и высота в пикселях (плюс кнопка «авто» к пресету)
+    let (cw, ch) = widgets::size_of(w);
+    let custom_sz = w.w > 0 || w.h > 0;
+    let sz_lbl = format!("{}×{}", cw - 4, ch - 4);
+    ui.text_in(PX, R::new(px, y, 120, 26), &crate::tf!("свой: {}", "custom: {}", "tam.: {}", sz_lbl), t.text_dim);
+    let mut sx = px + pw;
+    if custom_sz {
+        let aw = ui.w(PX, "авто") + 14;
+        sx -= aw;
+        ui.button(R::new(sx, y, aw, 24), "авто", "", Tone::Plain, false, true, Act::SWidgetOpt(id, "size_auto"));
+        sx -= 6;
+    }
+    for (lbl, key) in [("H+", "h_plus"), ("H−", "h_minus"), ("W+", "w_plus"), ("W−", "w_minus")] {
+        let bw = 34;
+        sx -= bw;
+        ui.button(R::new(sx, y, bw, 24), lbl, "", Tone::Plain, false, true, Act::SWidgetOpt(id, key));
+        sx -= 4;
+    }
+    y += 30;
+    let col_lbl = if crate::theme::parse_hex(&w.color).is_some() { w.color.as_str() } else { name_of(COLORS, &w.color) };
+    row(ui, &mut y, "цвет", col_lbl, "color");
+    row(ui, &mut y, "видимость", &format!("{}%", (w.opacity * 100.0).round() as i32), "opacity");
     y += 4;
     ui.toggle(R::new(px, y, if w.kind == "clock" { pw / 3 } else { pw / 2 }, 26), "подложка", "", w.frame, Act::SWidgetOpt(id, "frame"));
     if matches!(w.kind.as_str(), "graph" | "net" | "media") {
@@ -239,7 +262,13 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
         ui.toggle(R::new(px + pw / 3, y, pw / 3, 26), "секунды", "", w.seconds, Act::SWidgetOpt(id, "seconds"));
         ui.toggle(R::new(px + pw * 2 / 3, y, pw / 3, 26), "дата", "", w.date, Act::SWidgetOpt(id, "date"));
     }
-    y += 40;
+    y += 34;
+    if w.frame {
+        row(ui, &mut y, "форма", name_of(PLATE_SHAPES, &w.plate_shape), "plate_shape");
+        row(ui, &mut y, "фон", name_of(PLATE_TONES, &w.plate_tone), "plate_tone");
+        row(ui, &mut y, "тень", name_of(PLATE_SHADOWS, &w.plate_shadow), "plate_shadow");
+    }
+    y += 6;
     // живое превью графика
     if matches!(w.kind.as_str(), "graph" | "net") {
         let r = R::new(px, y, pw, 70);

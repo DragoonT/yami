@@ -21,24 +21,108 @@ pub const SOURCES: &[(&str, &str)] = &[("cpu", "процессор"), ("ram", "�
 pub const STYLES: &[(&str, &str)] = &[("bars", "столбики"), ("line", "линия"), ("blocks", "клетки"), ("wave", "волна"), ("dots", "точки")];
 pub const ANIMS: &[(&str, &str)] = &[("scroll", "бегущий"), ("rise", "рост"), ("flicker", "мерцание"), ("none", "без анимации")];
 pub const SIZES: &[(&str, &str)] = &[("s", "маленький"), ("m", "средний"), ("l", "большой")];
-pub const COLORS: &[(&str, &str)] = &[("accent", "акцент"), ("bright", "яркий"), ("ok", "зелёный"), ("warn", "жёлтый"), ("text", "белый")];
+pub const COLORS: &[(&str, &str)] = &[
+    ("accent", "акцент"),
+    ("bright", "яркий"),
+    ("text", "белый"),
+    ("ok", "зелёный"),
+    ("warn", "жёлтый"),
+    ("wall", "из обоев"),
+    ("rose", "розовый"),
+    ("pink", "фуксия"),
+    ("violet", "фиолет"),
+    ("cyan", "голубой"),
+    ("mint", "мятный"),
+];
 pub const ALIGNS: &[(&str, &str)] = &[("left", "слева"), ("center", "по центру"), ("right", "справа")];
+pub const CLOCK_STYLES: &[(&str, &str)] = &[
+    ("digits", "цифры"),
+    ("stack", "в два ряда"),
+    ("outline", "контур"),
+    ("day", "день"),
+    ("analog", "стрелки"),
+    ("arc", "шкала"),
+];
+pub const PLATE_SHAPES: &[(&str, &str)] = &[("square", "прямые"), ("round", "мягкие"), ("line", "полоса")];
+pub const PLATE_TONES: &[(&str, &str)] = &[("glass", "стекло"), ("solid", "плотная"), ("tint", "в тон"), ("clear", "рамка")];
+pub const PLATE_SHADOWS: &[(&str, &str)] = &[("hard", "резкая"), ("soft", "мягкая"), ("none", "нет")];
 
 pub fn name_of(list: &[(&'static str, &'static str)], id: &str) -> &'static str {
     list.iter().find(|x| x.0 == id).map(|x| x.1).unwrap_or("?")
 }
 
+/// цвет виджета: системный, из палитры или произвольный #RRGGBB
 pub fn color(t: &Theme, c: &str) -> C {
+    if let Some(rgb) = crate::theme::parse_hex(c) {
+        return C::hex(rgb);
+    }
     match c {
         "bright" => t.ember,
         "ok" => t.ok,
         "warn" => t.warn,
         "text" => t.text,
+        "wall" => t.red.lerp(t.ember, 0.35),
+        "rose" => C::hex(0xf43f5e),
+        "pink" => C::hex(0xec4899),
+        "violet" => C::hex(0xa855f7),
+        "cyan" => C::hex(0x38bdf8),
+        "mint" => C::hex(0x34d399),
         _ => t.red,
     }
 }
 
-pub fn size_of(w: &Widget) -> (i32, i32) {
+/// быстрый акцентный цвет текущих обоев (самый насыщенный тон на сетке 24×16, 0 аллокаций)
+fn wall_dominant(img: &crate::gfx::Img) -> Option<u32> {
+    if img.w <= 0 || img.h <= 0 || img.px.is_empty() {
+        return None;
+    }
+    let sx = (img.w / 24).max(1) as usize;
+    let sy = (img.h / 16).max(1) as usize;
+    let (mut best_rgb, mut best_score) = (0u32, -1.0f32);
+    for y in (0..img.h as usize).step_by(sy) {
+        for x in (0..img.w as usize).step_by(sx) {
+            let p = img.px[y * img.w as usize + x];
+            let (r, g, b) = (((p >> 16) & 255) as f32, ((p >> 8) & 255) as f32, (p & 255) as f32);
+            let mx = r.max(g).max(b);
+            let mn = r.min(g).min(b);
+            let sat = if mx > 1.0 { (mx - mn) / mx } else { 0.0 };
+            let luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+            // избегаем совсем чёрных и пересвеченных белых тонов
+            let score = sat * (1.0 - (luma - 0.55).abs() * 1.6);
+            if score > best_score {
+                best_score = score;
+                best_rgb = p & 0x00ff_ffff;
+            }
+        }
+    }
+    (best_score > 0.15).then_some(best_rgb)
+}
+
+/// цвет виджета с учётом доминирующего цвета текущих обоев (для варианта "wall")
+pub fn color_for(st: &State, t: &Theme, c: &str) -> C {
+    if c == "wall" {
+        if let Some(img) = &st.wall {
+            if let Some(rgb) = wall_dominant(img) {
+                return C::hex(rgb);
+            }
+        }
+    }
+    color(t, c)
+}
+
+/// безопасный минимальный размер виджета (без учёта тени +4)
+pub fn min_size(kind: &str) -> (i32, i32) {
+    match kind {
+        "clock" => (152, 72),
+        "cal" => (216, 200),
+        "media" => (240, 96),
+        "weather" => (192, 84),
+        "graph" | "net" => (160, 72),
+        _ => (160, 64),
+    }
+}
+
+pub fn preset_size(w: &Widget) -> (i32, i32) {
     let k = match w.size.as_str() {
         "s" => 0,
         "l" => 2,
@@ -55,18 +139,64 @@ pub fn size_of(w: &Widget) -> (i32, i32) {
         "script" => ((220, 64), (300, 110), (400, 160)),
         _ => ((200, 100), (300, 140), (400, 200)),
     };
-    let (w, h) = [a, b, c][k];
-    (w + 4, h + 4)
+    [a, b, c][k]
+}
+
+pub fn size_of(w: &Widget) -> (i32, i32) {
+    let (pw, ph) = preset_size(w);
+    let (mw, mh) = min_size(&w.kind);
+    let ww = if w.w > 0 { w.w.clamp(mw, 1600) } else { pw };
+    let hh = if w.h > 0 { w.h.clamp(mh, 1000) } else { ph };
+    (ww + 4, hh + 4)
 }
 
 pub fn set_opt(w: &mut Widget, key: &str, val: &str) {
+    let (mw, mh) = min_size(&w.kind);
     match key {
         "source" => w.source = val.into(),
         "style" => w.style = val.into(),
         "anim" => w.anim = val.into(),
-        "size" => w.size = val.into(),
+        "size" => {
+            w.size = val.into();
+            w.w = 0;
+            w.h = 0;
+        }
+        "size_auto" => {
+            w.w = 0;
+            w.h = 0;
+        }
+        "w_delta" => {
+            let d: i32 = val.parse().unwrap_or(0);
+            let base = if w.w > 0 { w.w } else { preset_size(w).0 };
+            w.w = (base + d).clamp(mw, 1600);
+        }
+        "h_delta" => {
+            let d: i32 = val.parse().unwrap_or(0);
+            let base = if w.h > 0 { w.h } else { preset_size(w).1 };
+            w.h = (base + d).clamp(mh, 1000);
+        }
         "color" => w.color = val.into(),
         "align" => w.align = val.into(),
+        "clock_style" => w.clock_style = val.into(),
+        "plate_shape" => w.plate_shape = val.into(),
+        "plate_tone" => w.plate_tone = val.into(),
+        "plate_shadow" => w.plate_shadow = val.into(),
+        "opacity" => {
+            if let Ok(v) = val.parse::<f32>() {
+                w.opacity = v.clamp(0.2, 1.0);
+            }
+        }
+        "depth_behind" => {
+            w.depth_behind = match val {
+                "1" | "true" => true,
+                "0" | "false" => false,
+                _ => !w.depth_behind,
+            };
+            // часы за объектом — по умолчанию без подложки, чтобы персонаж перекрывал сами цифры
+            if w.depth_behind && val == "1" {
+                w.frame = false;
+            }
+        }
         "frame" => w.frame = !w.frame,
         "label" => w.label = !w.label,
         "seconds" => w.seconds = !w.seconds,
@@ -76,51 +206,122 @@ pub fn set_opt(w: &mut Widget, key: &str, val: &str) {
     }
 }
 
-/// меню виджета: всё, что у него настраивается
+/// живое меню виджета: секции, чипы, размер W×H, стиль циферблата, глубина, подложка (не закрывается при правках)
 pub fn widget_menu(w: &Widget) -> Vec<MItem> {
     let id = w.id;
     let pick = |key: &'static str, list: &[(&'static str, &'static str)], cur: &str| -> Vec<MItem> {
-        list.iter().map(|(v, n)| MItem::new(n, "", MAct::Widget(id, key, v.to_string())).check(*v == cur)).collect()
+        list.iter().map(|(v, n)| MItem::new(n, "", MAct::Widget(id, key, v.to_string())).check(*v == cur).keep()).collect()
     };
     let mut items = vec![];
     match w.kind.as_str() {
         "graph" => {
+            items.push(MItem::head("график"));
             items.push(MItem::sub(&crate::tf!("источник: {}", "source: {}", "origem: {}", crate::i18n::tr(name_of(SOURCES, &w.source))), "chart", pick("source", SOURCES, &w.source)));
             items.push(MItem::sub(&crate::tf!("вид: {}", "style: {}", "estilo: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "grid", pick("style", STYLES, &w.style)));
             items.push(MItem::sub(&crate::tf!("анимация: {}", "animation: {}", "animação: {}", crate::i18n::tr(name_of(ANIMS, &w.anim))), "eye", pick("anim", ANIMS, &w.anim)));
         }
         "net" => {
+            items.push(MItem::head("сеть"));
             items.push(MItem::sub(&crate::tf!("вид: {}", "style: {}", "estilo: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "grid", pick("style", STYLES, &w.style)));
             items.push(MItem::sub(&crate::tf!("анимация: {}", "animation: {}", "animação: {}", crate::i18n::tr(name_of(ANIMS, &w.anim))), "eye", pick("anim", ANIMS, &w.anim)));
         }
         "media" => {
+            items.push(MItem::head("музыка"));
             items.push(MItem::sub(&crate::tf!("эквалайзер: {}", "equalizer: {}", "equalizador: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "music", pick("style", STYLES, &w.style)));
         }
         "script" => {
-            // скрипты — те же, что модули бара: ~/.config/yami/scripts
-            let names: Vec<MItem> = crate::plugins::scripts().into_iter().map(|n| MItem::new(&n, "", MAct::Widget(id, "source", n.clone())).check(n == w.source)).collect();
+            let names: Vec<MItem> = crate::plugins::scripts().into_iter().map(|n| MItem::new(&n, "", MAct::Widget(id, "source", n.clone())).check(n == w.source).keep()).collect();
             if !names.is_empty() {
                 items.push(MItem::sub(&crate::tf!("скрипт: {}", "script: {}", "script: {}", if w.source.is_empty() { "—" } else { &w.source }), "term", names));
             }
         }
         "clock" => {
+            items.push(MItem::head("циферблат"));
             items.push(MItem::sub(
-                &crate::tf!("выравнивание: {}", "align: {}", "alinhamento: {}", crate::i18n::tr(name_of(ALIGNS, &w.align))),
-                "left",
-                pick("align", ALIGNS, &w.align),
+                &crate::tf!("вид: {}", "style: {}", "estilo: {}", crate::i18n::tr(name_of(CLOCK_STYLES, &w.clock_style))),
+                "clock",
+                pick("clock_style", CLOCK_STYLES, &w.clock_style),
             ));
-            items.push(MItem::new("секунды", "", MAct::Widget(id, "seconds", String::new())).check(w.seconds));
-            items.push(MItem::new("дата", "", MAct::Widget(id, "date", String::new())).check(w.date));
+            items.push(MItem::chips(
+                "слой",
+                vec![
+                    ("спереди".into(), MAct::Widget(id, "depth_behind", "0".into()), !w.depth_behind),
+                    ("за объектом".into(), MAct::Widget(id, "depth_behind", "1".into()), w.depth_behind),
+                ],
+            ));
+            items.push(MItem::chips(
+                "край",
+                vec![
+                    ("←".into(), MAct::Widget(id, "align", "left".into()), w.align == "left"),
+                    ("•".into(), MAct::Widget(id, "align", "center".into()), w.align == "center"),
+                    ("→".into(), MAct::Widget(id, "align", "right".into()), w.align == "right"),
+                ],
+            ));
+            items.push(MItem::new("секунды", "", MAct::Widget(id, "seconds", String::new())).check(w.seconds).keep());
+            items.push(MItem::new("дата", "", MAct::Widget(id, "date", String::new())).check(w.date).keep());
         }
         _ => {}
     }
-    items.push(MItem::sub(&crate::tf!("размер: {}", "size: {}", "tamanho: {}", crate::i18n::tr(name_of(SIZES, &w.size))), "max", pick("size", SIZES, &w.size)));
-    items.push(MItem::sub(&crate::tf!("цвет: {}", "color: {}", "cor: {}", crate::i18n::tr(name_of(COLORS, &w.color))), "image", pick("color", COLORS, &w.color)));
-    items.push(MItem::new("подложка", "", MAct::Widget(id, "frame", String::new())).check(w.frame));
+
+    items.push(MItem::head("размер"));
+    let custom_sz = w.w > 0 || w.h > 0;
+    items.push(MItem::chips(
+        "пресет",
+        vec![
+            ("S".into(), MAct::Widget(id, "size", "s".into()), !custom_sz && w.size == "s"),
+            ("M".into(), MAct::Widget(id, "size", "m".into()), !custom_sz && w.size == "m"),
+            ("L".into(), MAct::Widget(id, "size", "l".into()), !custom_sz && w.size == "l"),
+        ],
+    ));
+    let (cw, ch) = size_of(w);
+    let mut w_chips = vec![
+        ("−".into(), MAct::Widget(id, "w_delta", "-32".into()), false),
+        ("+".into(), MAct::Widget(id, "w_delta", "32".into()), false),
+    ];
+    if custom_sz {
+        w_chips.push(("авто".into(), MAct::Widget(id, "size_auto", String::new()), false));
+    }
+    items.push(MItem::chips(&crate::tf!("ширина {}", "width {}", "largura {}", cw - 4), w_chips));
+    items.push(MItem::chips(
+        &crate::tf!("высота {}", "height {}", "altura {}", ch - 4),
+        vec![
+            ("−".into(), MAct::Widget(id, "h_delta", "-24".into()), false),
+            ("+".into(), MAct::Widget(id, "h_delta", "24".into()), false),
+        ],
+    ));
+
+    items.push(MItem::head("вид"));
+    let col_name = if crate::theme::parse_hex(&w.color).is_some() { w.color.as_str() } else { crate::i18n::tr(name_of(COLORS, &w.color)) };
+    items.push(MItem::sub(&crate::tf!("цвет: {}", "color: {}", "cor: {}", col_name), "image", pick("color", COLORS, &w.color)));
+    items.push(MItem::chips(
+        "видимость",
+        vec![
+            ("50%".into(), MAct::Widget(id, "opacity", "0.5".into()), (w.opacity - 0.5).abs() < 0.12),
+            ("75%".into(), MAct::Widget(id, "opacity", "0.75".into()), (w.opacity - 0.75).abs() < 0.12),
+            ("100%".into(), MAct::Widget(id, "opacity", "1.0".into()), w.opacity >= 0.9),
+        ],
+    ));
+    items.push(MItem::new("подложка", "", MAct::Widget(id, "frame", String::new())).check(w.frame).keep());
+    if w.frame {
+        items.push(MItem::chips(
+            "форма",
+            PLATE_SHAPES.iter().map(|(k, n)| ((*n).to_string(), MAct::Widget(id, "plate_shape", (*k).to_string()), w.plate_shape == *k)).collect(),
+        ));
+        items.push(MItem::chips(
+            "фон",
+            PLATE_TONES.iter().map(|(k, n)| ((*n).to_string(), MAct::Widget(id, "plate_tone", (*k).to_string()), w.plate_tone == *k)).collect(),
+        ));
+        items.push(MItem::chips(
+            "тень",
+            PLATE_SHADOWS.iter().map(|(k, n)| ((*n).to_string(), MAct::Widget(id, "plate_shadow", (*k).to_string()), w.plate_shadow == *k)).collect(),
+        ));
+    }
     if matches!(w.kind.as_str(), "graph" | "net" | "media") {
-        items.push(MItem::new("подпись", "", MAct::Widget(id, "label", String::new())).check(w.label));
+        items.push(MItem::new("подпись", "", MAct::Widget(id, "label", String::new())).check(w.label).keep());
     }
     items.push(MItem::sep());
+    items.push(MItem::new("расставить и размер", "drag", MAct::WidgetEdit));
+    items.push(MItem::new("дублировать", "grid", MAct::WidgetDup(id)));
     items.push(MItem::new("спрятать", "eye", MAct::Widget(id, "on", String::new())));
     items.push(MItem::new("убрать совсем", "trash", MAct::WidgetDel(id)).danger());
     items
@@ -385,10 +586,243 @@ pub fn viz(ui: &mut Ui, r: R, bands: &[f32], style: &str, c: C, idle: bool) {
     }
 }
 
-fn panel(ui: &mut Ui, w: &Widget, r: R) {
+fn panel(ui: &mut Ui, w: &Widget, r: R, c: C) {
     let t = ui.t;
-    if w.frame {
-        ui.cv.pxbox(r, &BoxStyle::new(t.glass_bg(), t.border).shadow(4));
+    if !w.frame {
+        return;
+    }
+    let bg = match w.plate_tone.as_str() {
+        "solid" => t.panel,
+        "tint" => t.panel.lerp(c, 0.16).alpha(0.88),
+        "clear" => C(0),
+        _ => t.glass_bg(),
+    };
+    let border = if w.plate_tone == "tint" { c.fade(0.65) } else { t.border };
+    let sh = match w.plate_shadow.as_str() {
+        "none" => 0,
+        "soft" => 2,
+        _ => 4,
+    };
+    let mut style = BoxStyle::new(bg, border).shadow(sh);
+    if w.plate_shape == "round" {
+        style.notch = 2;
+    }
+    ui.cv.pxbox(r, &style);
+    if w.plate_shape == "line" {
+        ui.cv.fill(R::new(r.x + 2, r.y + 4, 3, (r.h - 8).max(4)), c);
+    }
+}
+
+/// пиксельная линия толщиной 2 px (для стрелок аналоговых часов)
+fn px_line(ui: &mut Ui, x0: i32, y0: i32, x1: i32, y1: i32, thick: i32, col: C) {
+    let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+    for i in 0..=steps {
+        let f = i as f32 / steps as f32;
+        let x = x0 + ((x1 - x0) as f32 * f).round() as i32;
+        let y = y0 + ((y1 - y0) as f32 * f).round() as i32;
+        ui.cv.fill(R::new(x - thick / 2, y - thick / 2, thick, thick), col);
+    }
+}
+
+/// рисование часов во всех 6 стилях (digits, stack, outline, day, analog, arc) с автоподбором кегля под произвольный размер
+fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
+    let t = ui.t;
+    let tm = local_now();
+    let pad = if w.frame { 14 } else { 4 };
+    let inner = R::new(r.x + pad, r.y + pad, (r.w - 2 * pad).max(16), (r.h - 2 * pad).max(16));
+    let h_val = if st.set.clock_12 {
+        match tm.hour % 12 {
+            0 => 12,
+            x => x,
+        }
+    } else {
+        tm.hour
+    };
+    let hour = if st.set.clock_12 { format!("{h_val}") } else { format!("{h_val:02}") };
+    let min = format!("{:02}", tm.min);
+    let suf = if st.set.clock_12 { if tm.hour < 12 { " AM" } else { " PM" } } else { "" };
+    // для часов за объектом на обоях основной цвет цифр берём из цвета виджета (выглядит как постер)
+    let digit_col = if w.depth_behind || !matches!(w.color.as_str(), "accent" | "") { c } else { t.text };
+
+    match w.clock_style.as_str() {
+        "analog" => {
+            let side = inner.w.min(inner.h).max(40);
+            let cx = match w.align.as_str() {
+                "right" => inner.right() - side / 2,
+                "left" => inner.x + side / 2,
+                _ => inner.x + inner.w / 2,
+            };
+            let cy = inner.y + inner.h / 2;
+            let rad = (side / 2 - 4).max(14);
+            // 12 пиксельных делений циферблата
+            for i in 0..12 {
+                let ang = (i as f32 * 30.0 - 90.0).to_radians();
+                let major = i % 3 == 0;
+                let r1 = rad as f32;
+                let r0 = (rad - if major { 7 } else { 4 }) as f32;
+                let (x0, y0) = (cx + (ang.cos() * r0).round() as i32, cy + (ang.sin() * r0).round() as i32);
+                let (x1, y1) = (cx + (ang.cos() * r1).round() as i32, cy + (ang.sin() * r1).round() as i32);
+                px_line(ui, x0, y0, x1, y1, if major { 3 } else { 2 }, if major { c } else { t.text_dim });
+            }
+            // часовая стрелка
+            let ha = (((tm.hour % 12) as f32 + tm.min as f32 / 60.0) * 30.0 - 90.0).to_radians();
+            px_line(ui, cx, cy, cx + (ha.cos() * rad as f32 * 0.52).round() as i32, cy + (ha.sin() * rad as f32 * 0.52).round() as i32, 4, t.text_hi);
+            // минутная стрелка
+            let ma = ((tm.min as f32 + tm.sec as f32 / 60.0) * 6.0 - 90.0).to_radians();
+            px_line(ui, cx, cy, cx + (ma.cos() * rad as f32 * 0.78).round() as i32, cy + (ma.sin() * rad as f32 * 0.78).round() as i32, 3, digit_col);
+            // секундная стрелка
+            if w.seconds {
+                let sa = (tm.sec as f32 * 6.0 - 90.0).to_radians();
+                px_line(ui, cx, cy, cx + (sa.cos() * rad as f32 * 0.85).round() as i32, cy + (sa.sin() * rad as f32 * 0.85).round() as i32, 2, t.ember);
+            }
+            ui.cv.fill(R::new(cx - 3, cy - 3, 6, 6), c);
+            if w.date && inner.w > side + 64 {
+                let tx = if w.align == "right" { inner.x } else { cx + side / 2 + 12 };
+                let tw = (inner.w - side - 12).max(40);
+                let day = crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]);
+                ui.text_in(PX, R::new(tx, cy - 18, tw, 18), day, c);
+                ui.text_in(PX, R::new(tx, cy + 2, tw, 18), &format!("{:02}.{:02}", tm.day, tm.mon), t.text_dim);
+            }
+            return;
+        }
+        "stack" => {
+            let max_h = ((inner.h - if w.date { 24 } else { 0 }) / 2).clamp(24, 240) as u16;
+            let mut big = ((max_h / 8) * 8).max(24);
+            let face = loop {
+                let f = font::px(big);
+                let tw = ui.w(f, &hour).max(ui.w(f, &min));
+                if (tw <= inner.w && ui.f.line(f) * 2 <= inner.h) || big <= 24 {
+                    break f;
+                }
+                big = big.saturating_sub(8);
+            };
+            let lh = ui.f.line(face);
+            let total_h = lh * 2 + if w.date { 22 } else { 0 };
+            let y0 = inner.y + ((inner.h - total_h) / 2).max(0);
+            for (row, (txt, col)) in [(&hour, t.text_hi), (&min, digit_col)].into_iter().enumerate() {
+                let tw = ui.w(face, txt);
+                let x = match w.align.as_str() {
+                    "center" => inner.x + (inner.w - tw) / 2,
+                    "right" => inner.right() - tw,
+                    _ => inner.x,
+                };
+                ui.text(face, x, y0 + row as i32 * lh, txt, col);
+            }
+            if w.date {
+                let s = format!("{}, {:02}.{:02}", crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day, tm.mon);
+                let dr = R::new(inner.x, y0 + lh * 2 + 2, inner.w, 18);
+                match w.align.as_str() {
+                    "center" => { ui.text_center(PX, dr, &s, t.text_dim); }
+                    "right" => { ui.text_right(PX, dr, &s, t.text_dim); }
+                    _ => { ui.text_in(PX, dr, &s, t.text_dim); }
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    // digits | outline | day | arc
+    let extra_h = if w.clock_style == "day" { 24 } else { 0 } + if w.date { 24 } else { 0 } + if w.seconds || w.clock_style == "arc" { 10 } else { 0 };
+    let avail_h = (inner.h - extra_h).max(24);
+    let target_big = if w.w > 0 || w.h > 0 {
+        ((avail_h as u16 / 8) * 8).clamp(24, 320)
+    } else {
+        match w.size.as_str() {
+            "s" => 48,
+            "l" => 96,
+            _ => 64,
+        }
+    };
+    let mut big = target_big;
+    let sep = if w.clock_style == "digits" && w.depth_behind && w.w >= 460 { " " } else { ":" };
+    let (face, time_w) = loop {
+        let f = font::px(big);
+        let tw = ui.w(f, &hour) + ui.w(f, sep) + ui.w(f, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
+        if (tw <= inner.w && ui.f.line(f) <= avail_h + 8) || big <= 24 {
+            break (f, tw);
+        }
+        big = big.saturating_sub(8);
+    };
+    let lh = ui.f.line(face);
+    let block_h = (if w.clock_style == "day" { 22 } else { 0 }) + lh + (if w.date { 24 } else { 0 }) + (if w.seconds || w.clock_style == "arc" { 10 } else { 0 });
+    let mut y = inner.y + ((inner.h - block_h) / 2).max(0);
+    if w.clock_style == "day" {
+        let day = crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]).to_uppercase();
+        let dr = R::new(inner.x, y, inner.w, 18);
+        match w.align.as_str() {
+            "center" => { ui.text_center(PX, dr, &day, c); }
+            "right" => { ui.text_right(PX, dr, &day, c); }
+            _ => { ui.text_in(PX, dr, &day, c); }
+        }
+        y += 22;
+    }
+    let x0 = match w.align.as_str() {
+        "center" => inner.x + (inner.w - time_w) / 2,
+        "right" => inner.right() - time_w,
+        _ => inner.x,
+    };
+    let mut x = x0;
+    if w.clock_style == "outline" {
+        let full = format!("{hour}{sep}{min}");
+        for (ox, oy) in [(-2, 0), (2, 0), (0, -2), (0, 2)] {
+            ui.text(face, x + ox, y + oy, &full, digit_col);
+        }
+        x += ui.text(face, x, y, &full, t.bg.alpha(0.75));
+    } else {
+        x += ui.text(face, x, y, &hour, if w.depth_behind { digit_col } else { t.text });
+        let colon = if w.seconds && tm.sec % 2 == 1 { t.dim } else { c };
+        x += ui.text(face, x, y, sep, colon);
+        x += ui.text(face, x, y, &min, if w.depth_behind { digit_col } else { t.text });
+    }
+    if !suf.is_empty() {
+        ui.text(PX, x, y + lh - ui.f.line(PX) - 2, suf, t.text_dim);
+    }
+    let mut yy = y + lh + 6;
+    if w.date {
+        let mon_name = crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]);
+        let full = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, mon_name);
+        let s = if ui.w(PX, &full) <= inner.w {
+            full
+        } else {
+            let mid = format!("{} {mon_name}", tm.day);
+            if ui.w(PX, &mid) <= inner.w { mid } else { format!("{:02}.{:02}", tm.day, tm.mon) }
+        };
+        match w.align.as_str() {
+            "center" => { ui.text_center(PX, R::new(inner.x, yy, inner.w, 18), &s, t.text_dim); }
+            "right" => { ui.text_right(PX, R::new(inner.x, yy, inner.w, 18), &s, t.text_dim); }
+            _ => { ui.text(PX, inner.x, yy, &s, t.text_dim); }
+        }
+        yy += 22;
+    }
+    if w.clock_style == "arc" {
+        // 24 сегмента шкалы часа/секунд
+        let cells = 24;
+        let cw = ((inner.w - (cells - 1) * 2) / cells).clamp(3, 18);
+        let total_w = cells * cw + (cells - 1) * 2;
+        let sx = match w.align.as_str() {
+            "center" => inner.x + (inner.w - total_w) / 2,
+            "right" => inner.right() - total_w,
+            _ => inner.x,
+        };
+        let active = if w.seconds { (tm.sec as i32 * cells) / 60 } else { (tm.min as i32 * cells) / 60 };
+        for i in 0..cells {
+            let col = if i <= active { c } else { t.border.fade(0.65) };
+            let hh = if i % 6 == 0 { 6 } else { 4 };
+            ui.cv.fill(R::new(sx + i * (cw + 2), yy + (6 - hh) / 2, cw, hh), col);
+        }
+    } else if w.seconds {
+        let cw = (inner.w / 12 - 2).clamp(6, 24);
+        let total_w = 12 * cw + 11 * 2;
+        let sx = match w.align.as_str() {
+            "center" => inner.x + (inner.w - total_w) / 2,
+            "right" => inner.right() - total_w,
+            _ => inner.x,
+        };
+        for i in 0..12 {
+            let on = i < (tm.sec / 5) as i32 + 1;
+            ui.cv.fill(R::new(sx + i * (cw + 2), yy, cw, 4), if on { c } else { t.border.fade(0.7) });
+        }
     }
 }
 
@@ -435,102 +869,29 @@ pub fn draw(ui: &mut Ui, st: &State, id: u32, sw: i32, sh: i32) {
 fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
     let id = w.id;
     let t = ui.t;
+    if sw < 20 || sh < 20 {
+        return;
+    }
     let r = R::new(0, 0, sw - 4, sh - 4);
-    let c = color(&t, &w.color);
+    let c = color_for(st, &t, &w.color);
     let phase = st.sys_phase();
+    let prev_op = ui.cv.opacity;
+    ui.cv.opacity = (prev_op * w.opacity.clamp(0.2, 1.0)).clamp(0.1, 1.0);
+    // фоновый перехват ПКМ по любому виджету — мгновенная панель настроек (не мешает ЛКМ по кнопкам)
+    if !st.editing {
+        ui.zone(r, Act::WQuickMenu(id), Cur::Default);
+    }
+    panel(ui, w, r, c);
+    ui.cv.push_clip(r);
     match w.kind.as_str() {
-        "clock" => {
-            panel(ui, w, r);
-            let tm = local_now();
-            let mut big: u16 = match w.size.as_str() {
-                "s" => 48,
-                "l" => 96,
-                _ => 64,
-            };
-            let pad = if w.frame { 14 } else { 4 };
-            let inner_w = r.w - 2 * pad;
-            let y = pad;
-            let h_val = if st.set.clock_12 {
-                match tm.hour % 12 {
-                    0 => 12,
-                    x => x,
-                }
-            } else {
-                tm.hour
-            };
-            let hour = if st.set.clock_12 { format!("{h_val}") } else { format!("{h_val:02}") };
-            let min = format!("{:02}", tm.min);
-            let suf = if st.set.clock_12 { if tm.hour < 12 { " AM" } else { " PM" } } else { "" };
-            // широкие шрифты (Monocraft и т.п.): уменьшаем кегль ступенями, пока время не влезет в рамку
-            let (face, time_w) = loop {
-                let f = font::px(big);
-                let tw = ui.w(f, &hour) + ui.w(f, ":") + ui.w(f, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
-                if tw <= inner_w || big <= 24 {
-                    break (f, tw);
-                }
-                big = big.saturating_sub(8);
-            };
-            let x0 = match w.align.as_str() {
-                "center" => pad + (inner_w - time_w) / 2,
-                "right" => pad + inner_w - time_w,
-                _ => pad,
-            };
-            let mut x = x0;
-            x += ui.text(face, x, y, &hour, t.text);
-            let colon = if w.seconds && tm.sec % 2 == 1 { t.dim } else { c };
-            x += ui.text(face, x, y, ":", colon);
-            x += ui.text(face, x, y, &min, t.text);
-            if !suf.is_empty() {
-                ui.text(PX, x, y + ui.f.line(face) - ui.f.line(PX) - 2, suf, t.text_dim);
-            }
-            let mut yy = y + ui.f.line(face) + 6;
-            if w.date {
-                let mon_name = crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]);
-                let full = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, mon_name);
-                // дата ступенями короче, если не влезает при широком шрифте
-                let s = if ui.w(PX, &full) <= inner_w {
-                    full
-                } else {
-                    let mid = format!("{} {mon_name}", tm.day);
-                    if ui.w(PX, &mid) <= inner_w { mid } else { format!("{:02}.{:02}", tm.day, tm.mon) }
-                };
-                match w.align.as_str() {
-                    "center" => {
-                        ui.text_center(PX, R::new(pad, yy, inner_w, 18), &s, t.text_dim);
-                    }
-                    "right" => {
-                        ui.text_right(PX, R::new(pad, yy, inner_w, 18), &s, t.text_dim);
-                    }
-                    _ => {
-                        ui.text(PX, pad, yy, &s, t.text_dim);
-                    }
-                }
-                yy += 24;
-            }
-            if w.seconds {
-                // секунды: 12 клеток по 5 секунд
-                let cw = (inner_w / 12 - 2).clamp(6, 22);
-                let total_w = 12 * cw + 11 * 2;
-                let sx = match w.align.as_str() {
-                    "center" => pad + (inner_w - total_w) / 2,
-                    "right" => pad + inner_w - total_w,
-                    _ => pad,
-                };
-                for i in 0..12 {
-                    let on = i < (tm.sec / 5) as i32 + 1;
-                    ui.cv.fill(R::new(sx + i * (cw + 2), yy, cw, 4), if on { c } else { t.border.fade(0.7) });
-                }
-            }
-        }
+        "clock" => draw_clock(ui, st, w, r, c),
         "graph" => {
-            panel(ui, w, r);
             let (ser, full) = st.sys.series(&w.source);
             let data: Vec<f32> = ser.tail(160).iter().map(|v| v / full).collect();
             let (label, val) = match w.source.as_str() {
                 "ram" => {
                     let mut val = crate::tf!("{:.0}%  {:.1}/{:.0} ГБ", "{:.0}%  {:.1}/{:.0} GB", "{:.0}%  {:.1}/{:.0} GB", st.sys.mem * 100.0, st.sys.mem_used, st.sys.mem_total);
-                    // на маленьком виджете длинная строка залезет на подпись — там только основное
-                    if w.size != "s" {
+                    if r.w >= 260 {
                         if st.sys.zram_total > 0.0 {
                             val += &crate::tf!(" · zram {:.0}%", " · zram {:.0}%", " · zram {:.0}%", st.sys.zram_used / st.sys.zram_total * 100.0);
                         } else if st.sys.swap_total > 0.0 {
@@ -558,13 +919,14 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
                 ui.text_right(PX, R::new(pad, pad, r.w - 2 * pad, 18), &val, t.text);
                 gy += 24;
             }
-            graph(ui, R::new(pad, gy, r.w - 2 * pad, r.h - gy - pad), &data, &w.style, &w.anim, phase, c, None);
+            if r.h - gy - pad >= 12 {
+                graph(ui, R::new(pad, gy, (r.w - 2 * pad).max(8), r.h - gy - pad), &data, &w.style, &w.anim, phase, c, None);
+            }
             if w.anim != "none" {
                 ui.anim = false;
             }
         }
         "net" => {
-            panel(ui, w, r);
             let full = st.sys.h_rx.max().max(st.sys.h_tx.max()).max(64.0 * 1024.0);
             let rx: Vec<f32> = st.sys.h_rx.tail(160).iter().map(|v| v / full).collect();
             let tx: Vec<f32> = st.sys.h_tx.tail(160).iter().map(|v| v / full).collect();
@@ -579,44 +941,56 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
                 ui.text_right(PX, R::new(pad, pad, r.w - 2 * pad, 18), &st.sys.iface, t.text_faint);
                 gy += 24;
             }
-            graph(ui, R::new(pad, gy, r.w - 2 * pad, r.h - gy - pad), &rx, &w.style, &w.anim, phase, c, Some((&tx, t.text_dim)));
+            if r.h - gy - pad >= 12 {
+                graph(ui, R::new(pad, gy, (r.w - 2 * pad).max(8), r.h - gy - pad), &rx, &w.style, &w.anim, phase, c, Some((&tx, t.text_dim)));
+            }
         }
         "media" => {
-            panel(ui, w, r);
-            media_card(ui, st, R::new(10, 10, r.w - 20, r.h - 20), &w.style, c, w.label, true);
+            media_card(ui, st, R::new(10, 10, (r.w - 20).max(16), (r.h - 20).max(16)), &w.style, c, w.label, true);
         }
         "cal" => {
-            panel(ui, w, r);
             let pad = if w.frame { 12 } else { 2 };
-            calendar(ui, st, R::new(pad, pad, r.w - 2 * pad, r.h - 2 * pad), 0, c, false);
+            calendar(ui, st, R::new(pad, pad, (r.w - 2 * pad).max(16), (r.h - 2 * pad).max(16)), 0, c, false);
         }
         "phone" => {
-            panel(ui, w, r);
             let pad = if w.frame { 12 } else { 4 };
-            crate::phone::widget(ui, st, &w.size, R::new(pad, pad, r.w - 2 * pad, r.h - 2 * pad), c);
+            crate::phone::widget(ui, st, &w.size, R::new(pad, pad, (r.w - 2 * pad).max(16), (r.h - 2 * pad).max(16)), c);
         }
         "weather" | "script" | "bt" => {
-            panel(ui, w, r);
             let pad = if w.frame { 12 } else { 4 };
             let f = match w.kind.as_str() {
                 "weather" => weather,
                 "bt" => bt,
                 _ => script,
             };
-            f(ui, st, w, R::new(pad, pad, r.w - 2 * pad, r.h - 2 * pad), c);
+            f(ui, st, w, R::new(pad, pad, (r.w - 2 * pad).max(16), (r.h - 2 * pad).max(16)), c);
         }
         _ => {}
     }
+    ui.cv.pop_clip();
+    ui.cv.opacity = prev_op;
 
-    // режим расстановки: рамка, весь виджет — ручка; ПКМ — настройки
+    // режим расстановки: рамка, перетаскивание, угловая ручка изменения размера, кнопка настроек
     if st.editing {
         ui.cv.fill(r, t.red.fade(0.08));
         ui.cv.outline(r, t.red, 2);
-        let tag = R::new(r.x + 2, r.y + 2, 120, 22);
+        let lbl = format!("{} · {}×{}", crate::i18n::tr(name_of(KINDS, &w.kind)), r.w, r.h);
+        let tw = (ui.w(PX, &lbl) + 14).min(r.w - 34).max(40);
+        let tag = R::new(r.x + 2, r.y + 2, tw, 22);
         ui.cv.fill(tag, t.red);
-        ui.text_in(PX, R::new(tag.x + 6, tag.y, tag.w, tag.h), name_of(KINDS, &w.kind), t.on_accent);
+        ui.cv.text_in(ui.f, PX, R::new(tag.x + 6, tag.y, tag.w - 8, tag.h), &lbl, t.on_accent);
         ui.zone(r, Act::WDrag(id), Cur::Grab);
         ui.button(R::new(r.right() - 28, r.y + 4, 24, 22), "", "gear", Tone::Primary, false, true, Act::WMenu(id));
+        // ручка произвольного изменения размера в правом нижнем углу
+        let grip = R::new(r.right() - 20, r.bottom() - 20, 18, 18);
+        let gh = ui.hover(grip);
+        ui.cv.pxbox(grip, &BoxStyle::new(if gh { t.ember } else { t.red }, t.ember));
+        for k in 0..3 {
+            let off = 4 + k * 4;
+            ui.cv.fill(R::new(grip.x + off, grip.bottom() - 4 - (2 - k) * 4, 2, 2), t.on_accent);
+            ui.cv.fill(R::new(grip.right() - 5 - k * 3, grip.bottom() - 5, 2, 2), t.on_accent);
+        }
+        ui.zone(grip, Act::WResize(id), Cur::Resize);
     }
 }
 
@@ -918,10 +1292,12 @@ impl App {
             x = x.clamp(x0.min(x1), x1.max(x0));
             y = y.clamp(y0.min(y1), y1.max(y0));
             let raised = self.st.editing;
+            let depth = w.kind == "clock" && w.depth_behind && !raised;
+            let layer = if raised { Layer::Top } else if depth { Layer::Background } else { Layer::Bottom };
             let sid = have.iter().find(|(_, id)| *id == w.id).map(|(s, _)| *s);
             match sid {
                 None => {
-                    let s = self.mk(SKind::Widget(w.id), &out, if raised { Layer::Top } else { Layer::Bottom }, "yami-widget", Anchor::TOP | Anchor::LEFT, (ww, wh), (y, 0, 0, x), -1, KeyboardInteractivity::None);
+                    let s = self.mk(SKind::Widget(w.id), &out, layer, "yami-widget", Anchor::TOP | Anchor::LEFT, (ww, wh), (y, 0, 0, x), -1, KeyboardInteractivity::None);
                     if let Some(s) = self.surfs.get_mut(&s) {
                         s.margin = (x, y);
                         s.applied = (x, y);
@@ -937,7 +1313,7 @@ impl App {
                         if s.w != ww || s.h != wh {
                             s.layer.set_size(ww as u32, wh as u32);
                         }
-                        s.layer.set_layer(if raised { Layer::Top } else { Layer::Bottom });
+                        s.layer.set_layer(layer);
                         s.layer.commit();
                         s.dirty = true;
                     }
@@ -945,6 +1321,11 @@ impl App {
             }
         }
         self.widget_contrast();
+        self.sync_wall_obj();
+        // при выходе из режима расстановки пересоздаём оверлей переднего плана поверх опущенных часов
+        if !self.st.editing && crate::wallobj::has_depth_clock(&self.st) && self.st.wall_obj.is_some() {
+            self.mount_wall_obj();
+        }
     }
 
     /// где может стоять поверхность виджета ww×wh на out: видимая часть — между барами и внутри
@@ -986,7 +1367,9 @@ impl App {
         let (ww, _) = size_of(&w);
         let out = self.focus_out();
         let title = crate::tf!("виджет: {}", "widget: {}", "widget: {}", crate::i18n::tr(name_of(KINDS, &w.kind)));
-        self.open_menu(MenuState::new(&out, x + ww - 30, y + 30, &title, widget_menu(&w)));
+        let mut m = MenuState::new(&out, x + ww - 30, y + 30, &title, widget_menu(&w));
+        m.widget = Some(id);
+        self.open_menu(m);
     }
 
     pub fn widget_key(&mut self, e: &KeyEvent) {

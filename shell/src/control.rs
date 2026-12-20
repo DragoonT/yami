@@ -1,17 +1,90 @@
-// Панель управления (из yami-lite, центр управления #39): модуль бара `control`, Mod+A, ПКМ по пустому
-// месту бара или `yami msg control`. Слева — часы и дата на обоях под вуалью, время работы системы
-// (щелчок — выбор обоев); справа — два вертикальных ползунка клетками: громкость и яркость (подсветка
-// ноутбука, bright.rs, иначе мониторы по DDC/CI, ddc.rs; нечем — погашен). Под ними — что играет (если
-// играет), плитки на выбор (controlTiles, до MAX штук): каждая — уже существующее действие шелла (Wi-Fi,
-// bluetooth, не беспокоить, ночной свет…). У Wi-Fi, bluetooth, звука и яркости есть страница — это та
-// же всплывашка модуля бара, открытая на месте панели, со стрелкой назад (Popup.back). Внизу — бар:
-// его край одним щелчком и «настроить» (настройки → бар → вид). Здесь же — всплывашка яркости (#38).
+// Панель управления (центр управления #39): модуль бара `control`, Mod+A, ПКМ по пустому
+// месту бара или `yami msg control`. Слева — вертикальная рейка вкладок (быстрый переход между
+// главной панелью, звуком, сетью, bluetooth, музыкой, системой, батареей, погодой, календарём и
+// яркостью). На главной — широкая карточка часов поверх обоев с аптаймом и кофеином, строка музыки
+// (если играет), нижняя полоса с двумя горизонтальными ползунками (громкость и яркость) и плитками
+// быстрых действий, и строка расположения бара внизу. Здесь же — всплывашка яркости (#38).
 
 use crate::app::{App, SKind, State};
 use crate::clock::{local_now, RU_DAY_FULL, RU_MON};
 use crate::font::{self, PX};
 use crate::gfx::{BoxStyle, R};
 use crate::ui::{Act, Cur, Tone, Ui};
+
+/// вкладки вертикальной рейки панели управления: вид всплывашки, значок, подпись
+pub const RAIL_TABS: &[(&str, &str, &str)] = &[
+    ("control", "grid", "панель"),
+    ("sound", "speaker", "звук"),
+    ("net", "wifi", "сеть"),
+    ("bt", "bt", "Bluetooth"),
+    ("media", "music", "музыка"),
+    ("sys", "cpu", "система"),
+    ("profile", "bolt", "батарея"),
+    ("weather", "cloud", "погода"),
+    ("cal", "cal", "календарь"),
+    ("bright", "sun", "яркость"),
+];
+
+/// ширина вертикальной рейки вкладок с разделителем
+pub const RAIL: i32 = 44;
+
+/// доступные вкладки рейки с учётом железа (BT/батарея не мешаются, если их нет)
+pub fn rail_tabs(st: &State) -> Vec<(&'static str, &'static str, &'static str)> {
+    RAIL_TABS
+        .iter()
+        .copied()
+        .filter(|(k, _, _)| match *k {
+            "bt" => st.bt.present || st.set.show_all_tabs,
+            "profile" => st.sys.bat.is_some() || st.prof.present || st.set.show_all_tabs,
+            _ => true,
+        })
+        .collect()
+}
+
+/// соседняя вкладка рейки (колесо мыши над рейкой)
+pub fn rail_step(st: &State, kind: &str, up: bool) -> &'static str {
+    let v = rail_tabs(st);
+    if v.is_empty() {
+        return "control";
+    }
+    let i = v.iter().position(|t| t.0 == kind).unwrap_or(0);
+    let n = v.len();
+    v[if up { (i + n - 1) % n } else { (i + 1) % n }].0
+}
+
+/// минимальная высота окна под рейку, чтобы все иконки не сплющились
+pub fn rail_min_h(st: &State) -> i32 {
+    let n = rail_tabs(st).len() as i32;
+    (n * 28 + (n - 1).max(0) * 3 + 24).max(260)
+}
+
+/// вертикальная рейка вкладок слева от содержимого панели управления
+pub fn rail(ui: &mut Ui, st: &State, kind: &str, r: R) {
+    let t = ui.t;
+    let tabs = rail_tabs(st);
+    let n = tabs.len() as i32;
+    if n == 0 {
+        return;
+    }
+    let gap = 4;
+    let cell = ((r.h - (n - 1) * gap) / n).clamp(24, 34);
+    let total = n * cell + (n - 1) * gap;
+    let y0 = r.y + ((r.h - total) / 2).max(0);
+    for (i, (k, icon, _)) in tabs.into_iter().enumerate() {
+        let c = R::new(r.x, y0 + i as i32 * (cell + gap), r.w, cell);
+        let on = k == kind;
+        let hov = ui.hover(c);
+        if on {
+            ui.cv.pxbox(c, &BoxStyle::new(t.red, t.ember).bevel(true));
+        } else if hov {
+            ui.cv.pxbox(c, &BoxStyle::new(t.surface_hi, t.red.fade(0.6)));
+        }
+        let fg = if on { t.on_accent } else if hov { t.text_hi } else { t.text_dim };
+        ui.cv.icon(icon, c.x + (c.w - 14) / 2, c.y + (c.h - 14) / 2, 2, fg);
+        ui.zone(c, Act::CtlTab(k), Cur::Pointer);
+    }
+    ui.cv.fill(R::new(r.right() + 4, r.y, 1, r.h), t.border.fade(0.75));
+}
 
 /// плитки: ключ, подпись (подсказка при наведении), значок
 pub const TILES: &[(&str, &str, &str)] = &[
@@ -29,17 +102,18 @@ pub const TILES: &[(&str, &str, &str)] = &[
     ("lock", "заблокировать", "lock"),
     ("power", "питание", "power"),
 ];
-/// плиток в ряду — сколько квадратов влезает
-pub const MAX: usize = 6;
-/// высота часов с ползунками, строки музыки и строки бара внизу
-const TOP_H: i32 = 150;
+/// плиток в ряду — сколько квадратов влезает в нижнюю полосу рядом с ползунками
+pub const MAX: usize = 5;
+/// высота карточки часов, строки музыки, нижней полосы (ползунки + плитки) и строки бара
+const TOP_H: i32 = 152;
 const MEDIA_H: i32 = 46;
+const STRIP_H: i32 = 72;
 const FOOT_H: i32 = 26;
 
-/// размер всплывашки: строка музыки — только пока что-то играет или стоит на паузе
+/// размер содержимого главной панели (без рейки — её добавляет popups::size)
 pub fn size(st: &State) -> (i32, i32) {
     let media = if st.media.title.is_empty() { 0 } else { MEDIA_H + 10 };
-    (480, 6 + 24 + TOP_H + 12 + media + 66 + 14 + FOOT_H + 2)
+    (512, 24 + TOP_H + 10 + media + STRIP_H + 14 + FOOT_H + 4)
 }
 
 /// плитка горит
@@ -109,46 +183,43 @@ fn uptime() -> String {
     }
 }
 
-/// вертикальный ползунок: клетки снизу вверх, значок и процент под ними (щелчок по ним — страница);
-/// off — погашен
-fn vslider(ui: &mut Ui, r: R, icon: &str, range: (f32, f32), off: bool, act: Act, page: &'static str) {
+/// ширина левой зоны значка внутри горизонтального ползунка
+pub const HSLIDER_ICON_W: i32 = 28;
+
+/// горизонтальный ползунок с заливкой от значка внутри и процентом справа
+fn hslider(ui: &mut Ui, r: R, icon: &str, range: (f32, f32), off: bool, act: Act, page: &'static str) {
     let (v, max) = range;
     let t = ui.t;
     let hov = act != Act::Block && ui.hover(r);
-    ui.cv.pxbox(r, &BoxStyle::new(t.surface, if hov { t.red } else { t.border }));
-    let track = R::new(r.x + 12, r.y + 10, r.w - 24, r.h - 62);
-    let cells = 12;
-    let ch = (track.h - (cells - 1) * 2) / cells;
+    ui.cv.pxbox(r, &BoxStyle::new(t.code_bg, if hov { t.red } else { t.border }).bevel(true));
+    let inner = r.inset(2);
+    let frac = if off { 0.0 } else { (v / max.max(1.0)).clamp(0.0, 1.0) };
     let over = !off && v > 1.005;
-    let on = if off { 0 } else { ((v / max.max(1.0)).clamp(0.0, 1.0) * cells as f32).round() as i32 };
-    for i in 0..cells {
-        let y = track.y + track.h - (i + 1) * ch - i * 2;
-        let lit_c = if over && (i + 1) as f32 / cells as f32 > 1.0 / max.max(1.0) { t.ember } else { t.red };
-        ui.cv.fill(R::new(track.x, y, track.w, ch), if i < on { lit_c } else { t.surface_hi.lerp(t.border, 0.45) });
+    let fw = if off { 0 } else { (HSLIDER_ICON_W + ((inner.w - HSLIDER_ICON_W) as f32 * frac).round() as i32).min(inner.w) };
+    if fw > 0 {
+        ui.cv.fill(R::new(inner.x, inner.y, fw, inner.h), if over { t.ember } else { t.red });
     }
-    ui.cv.icon(icon, r.x + r.w / 2 - 7, r.bottom() - 46, 2, if off { t.text_faint } else if over { t.ember } else { t.red });
+    let lit = fw >= HSLIDER_ICON_W;
+    let icon_col = if off { t.text_faint } else if lit { t.on_accent } else { t.red };
+    ui.cv.icon(icon, inner.x + 7, inner.y + (inner.h - 14) / 2, 2, icon_col);
     let pct = if off { "—".to_string() } else { format!("{}%", (v * 100.0).round()) };
-    ui.text_center(PX, R::new(r.x, r.bottom() - 26, r.w, 20), &pct, if off { t.text_faint } else { t.text });
-    // без звука ползунок тянуть можно; без подсветки (Act::Block) — нечего
+    let pw = ui.w(PX, &pct);
+    let px = inner.right() - pw - 6;
+    let over_txt = fw >= px - 2;
+    ui.cv.text_in(ui.f, PX, R::new(px, inner.y, pw + 2, inner.h), &pct, if off { t.text_faint } else if over_txt { t.on_accent } else { t.text });
     if act != Act::Block {
-        ui.zone(R::new(r.x, track.y - 4, r.w, track.h + 8), act, Cur::Pointer);
+        ui.zone(r, act, Cur::Pointer);
     }
-    // низ (значок и процент) — страница: выходы и программы, мониторы по одному
-    let foot = R::new(r.x, track.bottom() + 4, r.w, r.bottom() - track.bottom() - 4);
-    if ui.hover(foot) {
-        ui.cv.icon("right", r.right() - 13, r.bottom() - 44, 1, t.text_dim);
-    }
-    ui.zone(foot, Act::CtlPage(page), Cur::Pointer);
+    // клик по значку слева — открыть подробную вкладку (звук / яркость)
+    let icon_r = R::new(r.x, r.y, HSLIDER_ICON_W + 2, r.h);
+    ui.zone(icon_r, Act::CtlPage(page), Cur::Pointer);
 }
 
 pub fn draw(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
-    const GAP: i32 = 10;
-    let side = (b.w - (MAX as i32 - 1) * GAP) / MAX as i32;
-    let top_h = TOP_H;
-    let sw = 60;
-    // часы на обоях: щелчок — выбор обоев
-    let card = R::new(b.x, b.y, b.w - 2 * sw - GAP - 12, top_h);
+    const GAP: i32 = 8;
+    // широкая карточка часов поверх обоев под мягкой вуалью
+    let card = R::new(b.x, b.y, b.w, TOP_H);
     ui.cv.pxbox(card, &BoxStyle::new(t.code_bg, t.border));
     let inner = card.inset(2);
     ui.cv.push_clip(inner);
@@ -159,59 +230,83 @@ pub fn draw(ui: &mut Ui, st: &State, b: R) {
     }
     ui.cv.fill(inner, yami_px::face::veil(&t, Some(0.45)));
     ui.cv.pop_clip();
-    if ui.hover(card) {
-        ui.cv.icon("image", card.right() - 26, card.y + 10, 2, t.text);
+    let gear = R::new(card.right() - 36, card.y + 8, 28, 28);
+    let cof_lbl = "кофеин";
+    let cof_w = (ui.w(PX, cof_lbl) + 34).max(94);
+    let coffee = R::new(card.right() - cof_w - 8, card.bottom() - 34, cof_w, 26);
+    let on_btn = ui.hover(gear) || ui.hover(coffee);
+    if ui.hover(card) && !on_btn {
+        ui.cv.outline(card, t.red, 1);
     }
     ui.zone(card, Act::SWall("browse"), Cur::Pointer);
     let tm = local_now();
-    let face = font::px(48);
+    let face = font::px(56);
     let time = crate::bar::format_time(tm.hour, tm.min, tm.sec, st.set.clock_seconds, st.set.clock_12);
-    let (lx, ty) = (card.x + 16, card.y + 14);
+    let (lx, ty) = (card.x + 16, card.y + 12);
     ui.text(face, lx, ty, &time, t.text_hi);
     let date = yami_px::i18n::long_date(crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day as u32, (tm.mon - 1) as usize, crate::i18n::tr(RU_MON[(tm.mon - 1) as usize]));
-    let ly = ty + ui.f.line(face) + 4;
-    ui.cv.text_in(ui.f, PX, R::new(lx, ly, card.w - 32, 18), &date, t.text);
-    // низ карточки: время работы, а под мышью на плитке — её название (у плиток одни значки)
-    let tiles: Vec<&(&str, &str, &str)> = st.set.control_tiles.iter().filter_map(|k| TILES.iter().find(|x| x.0 == k)).take(MAX).collect();
-    let n = tiles.len() as i32;
-    let mut y = b.y + top_h + 12;
+    let ly = ty + ui.f.line(face) + 2;
+    ui.cv.text_in(ui.f, PX, R::new(lx, ly, card.w - 64, 18), &date, t.text);
+    // кнопка «настройки» в углу карточки
+    let gh = ui.hover(gear);
+    if gh {
+        ui.cv.pxbox(gear, &BoxStyle::new(t.surface_hi, t.red).bevel(true));
+    }
+    ui.cv.icon("gear", gear.x + (gear.w - 14) / 2, gear.y + (gear.h - 14) / 2, 2, if gh { t.text_hi } else { t.text });
+    ui.zone(gear, Act::Settings, Cur::Pointer);
+    // кнопка «кофеин» в правом нижнем углу карточки
+    ui.button(coffee, cof_lbl, "coffee", if st.caffeine { Tone::Primary } else { Tone::Plain }, false, true, Act::Caffeine);
+
+    let mut y = card.bottom() + 10;
     // что играет: обложка, трек, три кнопки
     if !st.media.title.is_empty() {
         media_row(ui, st, R::new(b.x, y, b.w, MEDIA_H));
         y += MEDIA_H + 10;
     }
-    let x0 = b.x + (b.w - n * side - (n - 1).max(0) * GAP) / 2;
-    let tile_y = y;
-    let at = |i: usize| R::new(x0 + i as i32 * (side + GAP), tile_y, side, side);
-    match (0..tiles.len()).find(|i| ui.hover(at(*i))) {
-        Some(i) => ui.text_in(PX, R::new(lx, card.bottom() - 30, card.w - 32, 18), tiles[i].1, t.text),
-        None => ui.cv.text_in(ui.f, PX, R::new(lx, card.bottom() - 30, card.w - 32, 18), &uptime(), t.text_dim.lerp(t.text, 0.5)),
-    };
-    // ползунки во всю высоту часов
-    let sx = card.right() + 12;
+
+    // нижняя полоса: слева два горизонтальных ползунка (звук и яркость), справа 5 плиток
+    let strip = R::new(b.x, y, b.w, STRIP_H);
+    ui.cv.pxbox(strip, &BoxStyle::new(t.surface, t.border));
+    let tiles: Vec<&(&str, &str, &str)> = st.set.control_tiles.iter().filter_map(|k| TILES.iter().find(|x| x.0 == k)).take(MAX).collect();
+    let tile_side = STRIP_H - 18;
+    let nt = tiles.len() as i32;
+    let tiles_area = MAX as i32 * tile_side + (MAX as i32 - 1) * 6;
+    let sx = strip.x + 8;
+    let sw = (strip.w - 16 - tiles_area - 17).max(120);
+    let sh = (STRIP_H - 16 - 6) / 2;
     let a = &st.audio;
     let vmax = if st.set.vol_boost { 1.5f32 } else { 1.0f32 };
-    vslider(ui, R::new(sx, b.y, sw, top_h), if a.muted { "mute" } else { "speaker" }, (a.volume as f32, vmax), a.muted, Act::CtlVol, "sound");
+    hslider(ui, R::new(sx, strip.y + 8, sw, sh), if a.muted { "mute" } else { "speaker" }, (a.volume as f32, vmax), a.muted, Act::CtlVol, "sound");
     let lv = crate::ddc::level(st, "");
-    vslider(ui, R::new(sx + sw + GAP, b.y, sw, top_h), "sun", (lv.unwrap_or(0.0), 1.0), lv.is_none(), if lv.is_some() { Act::CtlBright } else { Act::Block }, "bright");
-    // плитки: квадраты по центру ряда, одни значки
+    hslider(ui, R::new(sx, strip.y + 8 + sh + 6, sw, sh), "sun", (lv.unwrap_or(0.0), 1.0), lv.is_none(), if lv.is_some() { Act::CtlBright } else { Act::Block }, "bright");
+    ui.cv.fill(R::new(sx + sw + 8, strip.y + 10, 1, strip.h - 20), t.border);
+
+    let tx0 = sx + sw + 17 + ((tiles_area - (nt * tile_side + (nt - 1).max(0) * 6)) / 2).max(0);
+    let ty0 = strip.y + (strip.h - tile_side) / 2;
+    let at = |i: usize| R::new(tx0 + i as i32 * (tile_side + 6), ty0, tile_side, tile_side);
+    // подсказка на карточке часов: название плитки под мышью или аптайм
+    let foot_w = (coffee.x - lx - 8).max(80);
+    match (0..tiles.len()).find(|i| ui.hover(at(*i))) {
+        Some(i) => ui.text_in(PX, R::new(lx, card.bottom() - 28, foot_w, 18), tiles[i].1, t.text_hi),
+        None => ui.cv.text_in(ui.f, PX, R::new(lx, card.bottom() - 28, foot_w, 18), &uptime(), t.text_dim.lerp(t.text, 0.5)),
+    };
     for (i, (k, _, icon)) in tiles.into_iter().enumerate() {
         let rr = at(i);
         let on = lit(st, k);
         let hov = ui.hover(rr);
-        ui.cv.pxbox(rr, &BoxStyle::new(if on { t.red } else if hov { t.surface_hi } else { t.surface }, if on { t.ember } else if hov { t.red } else { t.border }).bevel(true));
-        ui.cv.icon(icon_of(st, k, icon), rr.x + (rr.w - 28) / 2, rr.y + (rr.h - 28) / 2, 4, if on { t.on_accent } else { t.text });
+        ui.cv.pxbox(rr, &BoxStyle::new(if on { t.red } else if hov { t.surface_hi } else { t.code_bg }, if on { t.ember } else if hov { t.red } else { t.border }).bevel(true));
+        ui.cv.icon(icon_of(st, k, icon), rr.x + (rr.w - 21) / 2, rr.y + (rr.h - 21) / 2, 3, if on { t.on_accent } else { t.text });
         ui.zone(rr, act_of(st, k), Cur::Pointer);
-        // уголок со стрелкой — страница плитки (сети, устройства, выходы звука)
         if let Some(pg) = page_of(k) {
-            let c = R::new(rr.right() - 18, rr.bottom() - 18, 16, 16);
+            let c = R::new(rr.right() - 14, rr.bottom() - 14, 12, 12);
             let ch = ui.hover(c);
             ui.cv.fill(c, if ch { t.ember } else if on { t.ember.fade(0.5) } else { t.surface_hi.lerp(t.border, 0.5) });
-            ui.cv.icon("right", c.x + 5, c.y + 4, 1, if on || ch { t.on_accent } else { t.text });
+            ui.cv.icon("right", c.x + 3, c.y + 2, 1, if on || ch { t.on_accent } else { t.text });
             ui.zone(c, Act::CtlPage(pg), Cur::Pointer);
         }
     }
-    y += side + 14;
+    let _ = GAP;
+    y += STRIP_H + 14;
     bar_row(ui, st, R::new(b.x, y, b.w, FOOT_H));
 }
 
@@ -352,16 +447,39 @@ impl App {
         if !crate::popups::KINDS.contains(&kind) {
             return;
         }
+        if kind == "control" {
+            p.kind = "control";
+            p.back = None;
+            self.st.field_focus = None;
+            self.st.wifi_target.clear();
+            self.ddc_want(true);
+            self.popup_moved();
+            return;
+        }
         let back = if p.kind == "control" { Some("control") } else { p.back };
         p.kind = kind;
         p.back = back;
+        self.st.field_focus = None;
+        self.st.wifi_target.clear();
         match kind {
             "net" => crate::net::refresh_wifi(self.tx.clone()),
             "bt" => crate::net::refresh_bt(self.tx.clone()),
+            "profile" => {
+                crate::profile::refresh(None, self.tx.clone());
+                if self.st.sys.bat.is_some() && !self.st.bat_hist.loaded {
+                    self.st.bat_hist.load();
+                }
+            }
+            "cal" => self.st.cal_month = 0,
             "bright" => self.ddc_want(true),
             _ => {}
         }
         self.popup_moved();
+    }
+
+    /// вкладка с вертикальной рейки панели управления
+    pub fn control_tab(&mut self, kind: &'static str) {
+        self.control_page(kind);
     }
 
     /// со страницы — обратно в панель

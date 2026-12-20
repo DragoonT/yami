@@ -172,6 +172,11 @@ yami hypr status | connect [--replace] | disconnect | write    # то же дл�
 | `wallFit` | `"fill"` | `fill`: закрыть экран, обрезав лишнее; `fit`: вся картинка, поля цветом фона |
 | `wallPixel` | `1` | пиксельные клетки твоей картинки: 1 как есть, 2…8 → клетки 2, 3, 4, 6, 8, 12, 16 px |
 | `wallTone` | `""` | окраска твоей картинки: `""` как есть, `tint` оттенки акцента, `palette` тона палитры с байеровским сглаживанием |
+| `wallMask` | `""` | путь к своей PNG-маске переднего плана для часов за объектом (`depthBehind`); пусто — встроенное автовырезание с кешем в `~/.cache/yami/wallmask/` |
+| `wallMaskThresh` | `0.38` | порог автоматического выделения переднего плана (`0.05`…`0.95`) |
+| `wallMaskGrow` | `1` | расширение или сжатие края маски переднего плана в пикселях (`-8`…`8`) |
+| `wallMaskFeather` | `1` | сглаживание края маски переднего плана в пикселях (`0`…`6`) |
+| `wallMaskInvert` | `false` | поменять местами передний план и фон в маске глубины обоев |
 | `wallDim` | `0.0` | затемнить обои к цвету фона, 0…0.8 |
 | `wallAccent` | `false` | брать акцент из твоей картинки, заново с каждой новой; за ним идёт вся палитра (фон, панели, рамки, 16 цветов терминала, все перекрашиваемые программы и шаблоны). Настройки → цвет → «палитра из обоев» или `yami palette wallpaper`; выбор цвета руками (и `yami config set accent`) выключает это |
 | `wallScheme` | `tonal` | как цвет обоев становится акцентом: `tonal`, `vibrant` (самый насыщенный тон), `content` (как на картинке), `muted`, `mono` |
@@ -450,10 +455,11 @@ printf '{"text":"%s","icon":"temp","color":"accent","click":"xdg-open https://wt
 читаются на ярких и пёстрых обоях. Замер идёт по подготовленной картинке обоев после смены обоев,
 перемещения или изменения настроек.
 
-`widgets` — список `{"id", "kind", "on", "x", "y", "source", "style", "anim", "size",
-"color", "frame", "label", "seconds", "date", "align", "text"}`: `kind` — `clock` `graph` `net` `media`
+`widgets` — список `{"id", "kind", "on", "x", "y", "w", "h", "source", "style", "anim", "size",
+"color", "frame", "label", "seconds", "date", "align", "clockStyle", "plateShape", "plateTone",
+"plateShadow", "opacity", "depthBehind", "text"}`: `kind` — `clock` `graph` `net` `media`
 `cal` `weather` `bt` `script` `note` (`bt` — подключённые устройства Bluetooth с зарядом, щелчок открывает настройки → bluetooth); графики берут `source` `cpu` `ram` `temp` `gpu` `swap` и
-`style` `bars` `line` `blocks` `wave` `dots`; виджет `script` берёт имя файла скрипта в `source`. `x`/`y` равные -1 — место по умолчанию. Расставлять проще мышью:
+`style` `bars` `line` `blocks` `wave` `dots`; часы поддерживают `clockStyle` `digits` `stack` `outline` `day` `analog` `arc` и `depthBehind` (ставит часы за объектом на обоях); `w`/`h` равные `0` берут размер из `size`, иначе задают свой размер в пикселях (также тянется за правый нижний угол в режиме расстановки); виджет `script` берёт имя файла скрипта в `source`. `x`/`y` равные -1 — место по умолчанию. Расставлять проще мышью:
 настройки → виджеты, режим правки.
 
 ## files.json

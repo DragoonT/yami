@@ -63,6 +63,8 @@ pub enum Modal {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SKind {
     Wall,
+    /// вырезанный передний план обоев поверх часов «за объектом» (wallobj.rs)
+    WallObj,
     Bar,
     Dim,
     Catcher,
@@ -215,6 +217,8 @@ pub enum Msg {
     Curtain(u64, HashMap<String, crate::gfx::Img>),
     /// обои готовы (wall.rs): номер задания, картинка, акцент из неё
     Wall(u64, Option<crate::gfx::Img>, Option<u32>),
+    /// вырезанный передний план обоев готов (wallobj.rs): номер задания, оверлей и 256×144 превью
+    WallObj(u64, Option<crate::gfx::Img>, Option<crate::gfx::Img>),
     /// папка выбора обоев прочитана (walls.rs): номер открытия, папка, картинки, сколько сверх MAX
     WallsListed(u64, std::path::PathBuf, Vec<std::path::PathBuf>, usize),
     /// миниатюра для выбора обоев (walls.rs): номер открытия, клетка, картинка
@@ -334,6 +338,8 @@ pub struct State {
     pub wifi_target: String,
     /// о низком заряде уже сказали: 1 — на 10%, 2 — на 5%; сбрасывается на зарядке
     pub bat_warn: u8,
+    /// история заряда батареи (24 ч / 6 ч) для графика во всплывашке
+    pub bat_hist: crate::bathist::BatHistory,
     pub tray: Vec<dbus::TrayItem>,
     pub locked: bool,
     pub lock_field: Field,
@@ -356,6 +362,10 @@ pub struct State {
     pub cal_month: i32,
     pub blink: bool,
     pub wall: Option<std::rc::Rc<crate::gfx::Img>>,
+    /// вырезанный передний план обоев для часов «за объектом» (None, когда выключено — 0 RAM)
+    pub wall_obj: Option<std::rc::Rc<crate::gfx::Img>>,
+    /// 256×144 превью переднего плана для вкладки «обои»
+    pub wall_obj_prev: Option<std::rc::Rc<crate::gfx::Img>>,
     /// в wall лежит уменьшенная копия (wall_park): полная уже у niri
     pub wall_parked: bool,
     pub wall_stamp: u64,
@@ -507,6 +517,8 @@ pub struct App {
     /// обои: ключ того, из чего собрана текущая картинка, и номер последнего задания
     pub wall_key: String,
     pub wall_job: u64,
+    pub wall_obj_key: String,
+    pub wall_obj_job: u64,
     /// когда пришла последняя картинка обоев; идёт пересчёт отложенной (wall_need)
     pub wall_at: Instant,
     pub wall_reload: bool,
@@ -601,6 +613,7 @@ impl State {
             wifi_pass: Field::default(),
             wifi_target: String::new(),
             bat_warn: 0,
+            bat_hist: Default::default(),
             tray: vec![],
             locked: false,
             lock_field: Field::default(),
@@ -618,6 +631,8 @@ impl State {
             cal_month: 0,
             blink: true,
             wall: None,
+            wall_obj: None,
+            wall_obj_prev: None,
             wall_parked: false,
             wall_stamp: 0,
             started: Instant::now(),
@@ -792,6 +807,8 @@ pub fn run() {
         palette_written: String::new(),
         wall_key: String::new(),
         wall_job: 0,
+        wall_obj_key: String::new(),
+        wall_obj_job: 0,
         wall_at: Instant::now(),
         wall_reload: false,
         wall_kanji: true,
@@ -1010,9 +1027,9 @@ impl App {
             }
         }
     }
-    /// всё, что рисует состояние (кроме обоев)
+    /// всё, что рисует состояние (кроме обоев и их маски переднего плана)
     pub fn dirty_all(&mut self) {
-        self.dirty_where(|k| *k != SKind::Wall);
+        self.dirty_where(|k| !matches!(k, SKind::Wall | SKind::WallObj));
         for l in self.lock_surfs.iter_mut() {
             l.dirty = true;
         }

@@ -6,7 +6,7 @@ use crate::config::Widget;
 use crate::settings::cycle;
 use crate::theme::{parse_hex, PRESETS};
 use crate::ui::Act;
-use crate::widgets::{self, ALIGNS, ANIMS, COLORS, SIZES, SOURCES, STYLES};
+use crate::widgets::{self, ALIGNS, ANIMS, CLOCK_STYLES, COLORS, PLATE_SHADOWS, PLATE_SHAPES, PLATE_TONES, SIZES, SOURCES, STYLES};
 
 impl App {
     /// клики внутри настроек; true — обработано
@@ -135,6 +135,7 @@ impl App {
                         self.sync_titles();
                     }
                     "wall_kanji" => s.wall_kanji = !s.wall_kanji,
+                    "wall_mask_invert" => s.wall_mask_invert = !s.wall_mask_invert,
                     "theme_gtk4" => {
                         s.theme_gtk4 = !s.theme_gtk4;
                         self.theme_rerun();
@@ -677,20 +678,33 @@ impl App {
             }
             Act::SWidgetOpt(id, key) => {
                 if let Some(w) = s.widget_mut(*id) {
-                    let v = match *key {
+                    let (k, v) = match *key {
                         "source" if w.kind == "script" => {
                             let v = crate::plugins::scripts();
-                            v.iter().position(|n| *n == w.source).map(|i| v[(i + 1) % v.len()].clone()).or_else(|| v.first().cloned()).unwrap_or_default()
+                            ("source", v.iter().position(|n| *n == w.source).map(|i| v[(i + 1) % v.len()].clone()).or_else(|| v.first().cloned()).unwrap_or_default())
                         }
-                        "source" => cycle(SOURCES, &w.source).to_string(),
-                        "style" => cycle(STYLES, &w.style).to_string(),
-                        "anim" => cycle(ANIMS, &w.anim).to_string(),
-                        "size" => cycle(SIZES, &w.size).to_string(),
-                        "color" => cycle(COLORS, &w.color).to_string(),
-                        "align" => cycle(ALIGNS, &w.align).to_string(),
-                        _ => String::new(),
+                        "source" => ("source", cycle(SOURCES, &w.source).to_string()),
+                        "style" => ("style", cycle(STYLES, &w.style).to_string()),
+                        "anim" => ("anim", cycle(ANIMS, &w.anim).to_string()),
+                        "size" => ("size", cycle(SIZES, &w.size).to_string()),
+                        "color" => ("color", cycle(COLORS, &w.color).to_string()),
+                        "align" => ("align", cycle(ALIGNS, &w.align).to_string()),
+                        "clock_style" => ("clock_style", cycle(CLOCK_STYLES, &w.clock_style).to_string()),
+                        "plate_shape" => ("plate_shape", cycle(PLATE_SHAPES, &w.plate_shape).to_string()),
+                        "plate_tone" => ("plate_tone", cycle(PLATE_TONES, &w.plate_tone).to_string()),
+                        "plate_shadow" => ("plate_shadow", cycle(PLATE_SHADOWS, &w.plate_shadow).to_string()),
+                        "depth_behind" => ("depth_behind", if w.depth_behind { "0".into() } else { "1".into() }),
+                        "opacity" => {
+                            let next = if w.opacity >= 0.9 { "0.5" } else if w.opacity <= 0.6 { "0.75" } else { "1.0" };
+                            ("opacity", next.into())
+                        }
+                        "w_plus" => ("w_delta", "32".into()),
+                        "w_minus" => ("w_delta", "-32".into()),
+                        "h_plus" => ("h_delta", "24".into()),
+                        "h_minus" => ("h_delta", "-24".into()),
+                        other => (other, String::new()),
                     };
-                    widgets::set_opt(w, key, &v);
+                    widgets::set_opt(w, k, &v);
                 }
                 self.settings_changed();
             }

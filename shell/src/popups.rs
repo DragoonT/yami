@@ -50,7 +50,7 @@ const LYR_TALL: i32 = 232;
 const LYR_SHORT: i32 = 160;
 
 pub fn size(kind: &str, st: &State) -> (i32, i32) {
-    match kind {
+    let (w, h) = match kind {
         "cal" => (660, 372),
         "sound" => {
             let apps = st.audio.streams.len().min(6) as i32;
@@ -90,14 +90,22 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
             Some(w) => (360, 44 + 36 + 70 + if w.days.is_empty() { 0 } else { 76 } + 4),
             None => (340, 44 + 36 + 40),
         },
-        "profile" => (340, 44
-            + if st.sys.bat.is_some() { 40 } else { 0 }
-            + if st.sys.bat.and_then(|b| b.health).is_some() { 22 } else { 0 }
-            + if st.sys.bat.and_then(|b| b.charge_limit).is_some() { 54 } else { 0 }
-            + if st.prof.present { 36 * 3 + if st.prof.degraded.is_empty() { 0 } else { 26 } } else { 60 }
-            + 30),
+        "profile" => {
+            let has_bat = st.sys.bat.is_some();
+            let lim = st.sys.bat.and_then(|b| b.charge_limit).is_some();
+            let health = st.sys.bat.and_then(|b| b.health).is_some();
+            (416, 44
+                + if has_bat { 34 } else { 0 }
+                + if health { 20 } else { 0 }
+                + if st.prof.present { 38 + if st.prof.degraded.is_empty() { 0 } else { 22 } } else if !has_bat { 60 } else { 0 }
+                + if lim { 54 } else { 0 }
+                + if has_bat { 154 } else { 0 }
+                + 24)
+        }
         _ => (300, 200),
-    }
+    };
+    let has_rail = kind == "control" || st.popup.as_ref().is_some_and(|p| p.back.is_some());
+    if has_rail { (w + crate::control::RAIL, h.max(crate::control::rail_min_h(st))) } else { (w, h) }
 }
 
 pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
@@ -107,7 +115,14 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     // «язычок» к модулю бара
     let t = ui.t;
     ui.cv.fill(R::new(2, 0, fr.w - 4, 2), t.red);
-    let body = R::new(16, 12, fr.w - 32, fr.h - 24);
+    let has_rail = p.kind == "control" || p.back.is_some();
+    let body = if has_rail {
+        let rr = R::new(10, 12, crate::control::RAIL - 10, fr.h - 24);
+        crate::control::rail(ui, st, p.kind, rr);
+        R::new(16 + crate::control::RAIL, 12, fr.w - 32 - crate::control::RAIL, fr.h - 24)
+    } else {
+        R::new(16, 12, fr.w - 32, fr.h - 24)
+    };
     match p.kind {
         "cal" => cal(ui, st, body),
         "sound" => sound(ui, st, body),
@@ -123,10 +138,6 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         "tray" => tray(ui, st, body),
         "weather" => weather(ui, st, body),
         _ => {}
-    }
-    // страница панели управления (#39): стрелка назад на месте значка заголовка
-    if p.back.is_some() {
-        ui.button(R::new(body.x - 4, body.y - 2, 22, 22), "", "left", Tone::Plain, false, true, Act::CtlBack);
     }
 }
 
@@ -573,58 +584,164 @@ fn bt(ui: &mut Ui, st: &State, b: R) {
     ui.button(R::new(b.x, b.bottom() - 28, b.w, 28), "все устройства", "gear", Tone::Plain, false, true, Act::BtSettings);
 }
 
-// ── профиль питания ─────────────────────────────────────────────────────────
+// ── батарея и профиль питания ───────────────────────────────────────────────
 fn profile(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let p = &st.prof;
-    // активный профиль — подсвечен в списке ниже: в шапке он только повторялся бы (и не влезал)
-    let mut y = head(ui, b, p.icon(), "профиль питания", "");
+    let has_bat = st.sys.bat.is_some();
+    let mut y = head(ui, b, if has_bat { "bolt" } else { p.icon() }, if has_bat { "батарея" } else { "профиль питания" }, "");
     if let Some(bat) = st.sys.bat {
-        // заряд, состояние и сколько осталось — то, что ноутбуку важнее профиля
         let col = if bat.charging || bat.plugged { t.ok } else if bat.pct <= 15 { t.ember } else { t.red };
         ui.cv.battery(b.x, y + 3, 2, bat.pct as f32 / 100.0, t.text_dim, col, t.surface_hi.lerp(t.border, 0.45));
         let state = if bat.charging { "заряжается" } else if bat.plugged { "от сети" } else { "от батареи" };
-        let w = ui.text_in(PX, R::new(b.x + 30, y, 60, 20), &format!("{}%", bat.pct), t.text);
-        ui.text_in(PX, R::new(b.x + 30 + w + 10, y, b.w - 140, 20), state, t.text_dim);
+        let w = ui.text_in(PX, R::new(b.x + 30, y, 54, 20), &format!("{}%", bat.pct), t.text_hi);
+        ui.text_in(PX, R::new(b.x + 30 + w + 8, y, b.w - 140, 20), state, t.text_dim);
         if let Some(m) = bat.mins {
             let left = if m >= 60 { crate::tf!("{} ч {} мин", "{} h {} min", "{} h {} min", m / 60, m % 60) } else { crate::tf!("{} мин", "{} min", "{} min", m) };
-            ui.text_right(PX, R::new(b.x, y, b.w, 20), &left, t.text_faint);
+            ui.text_right(PX, R::new(b.x, y, b.w, 20), &left, t.text_dim);
         }
-        y += 40;
+        y += 34;
         if let Some(h) = bat.health {
             let s = crate::tf!("состояние батареи: {}%", "battery health: {}%", "saúde da bateria: {}%", h);
-            ui.text_in(PX, R::new(b.x, y, b.w, 20), &s, if h < 80 { t.ember } else { t.text_dim });
-            y += 22;
-        }
-        if let Some(lim) = bat.charge_limit {
-            ui.text_in(PX, R::new(b.x, y, 160, 20), "предел заряда", t.text_dim);
-            ui.text_right(PX, R::new(b.x, y, b.w, 20), &format!("{lim}%"), t.text);
-            y += 22;
-            let opts: [(u8, &str); 4] = [(60, "60%"), (80, "80%"), (90, "90%"), (100, "100%")];
-            let bw = (b.w - 9) / 4;
-            for (i, (v, label)) in opts.iter().enumerate() {
-                let r = R::new(b.x + i as i32 * (bw + 3), y, bw, 24);
-                ui.button(r, label, "", Tone::Ghost, *v == lim, true, Act::BatLimit(*v));
-            }
-            y += 32;
+            ui.text_in(PX, R::new(b.x, y - 4, b.w, 18), &s, if h < 80 { t.ember } else { t.text_faint });
+            y += 20;
         }
     }
-    if !p.present {
+    // компактный горизонтальный ряд профилей питания: низкий / стандарт / максимум
+    if p.present {
+        const SHORT: &[(&str, &str)] = &[("power-saver", "низкий"), ("balanced", "стандарт"), ("performance", "максимум")];
+        let gap = 6;
+        let bw = (b.w - gap * 2) / 3;
+        for (i, (k, label)) in SHORT.iter().enumerate() {
+            let have = p.list.iter().any(|l| l == k);
+            let on = p.active == *k;
+            let r = R::new(b.x + i as i32 * (bw + gap), y, if i == 2 { b.w - 2 * (bw + gap) } else { bw }, 28);
+            ui.button(r, label, "", if on { Tone::Primary } else { Tone::Plain }, on, have, Act::Prof((*k).to_string()));
+        }
+        y += 38;
+        if !p.degraded.is_empty() {
+            ui.text_in(PX, R::new(b.x, y - 4, b.w, 18), &crate::tf!("урезано: {}", "limited: {}", "limitado: {}", p.degraded), t.ember);
+            y += 22;
+        }
+    } else if !has_bat {
         ui.wrap(PX, R::new(b.x, y, b.w, 60), "power-profiles-daemon не запущен: установи его и включи (systemctl enable --now power-profiles-daemon)", t.text_faint, 3);
         return;
     }
-    for (k, icon, text) in crate::profile::KINDS {
-        let have = p.list.iter().any(|l| l == k);
-        let r = R::new(b.x, y, b.w, 30);
-        let on = p.active == *k;
-        ui.button(r, text, icon, Tone::Ghost, on, have, Act::Prof(k.to_string()));
-        if on {
-            ui.cv.icon("check", r.right() - 22, r.cy() - 7, 2, t.ember);
+    if let Some(lim) = st.sys.bat.and_then(|bat| bat.charge_limit) {
+        ui.text_in(PX, R::new(b.x, y, 180, 18), "предел заряда", t.text_dim);
+        y += 22;
+        let opts: [(u8, &str); 4] = [(60, "60%"), (80, "80%"), (90, "90%"), (100, "100%")];
+        let gap = 5;
+        let bw = (b.w - gap * 3) / 4;
+        for (i, (v, label)) in opts.iter().enumerate() {
+            let r = R::new(b.x + i as i32 * (bw + gap), y, if i == 3 { b.w - 3 * (bw + gap) } else { bw }, 24);
+            ui.button(r, label, "", if *v == lim { Tone::Primary } else { Tone::Plain }, *v == lim, true, Act::BatLimit(*v));
         }
-        y += 36;
+        y += 32;
     }
-    if !p.degraded.is_empty() {
-        ui.text_in(PX, R::new(b.x, y, b.w, 20), &crate::tf!("урезано: {}", "limited: {}", "limitado: {}", p.degraded), t.ember);
+    // 24-часовой / 6-часовой график заряда (только на устройствах с батареей)
+    if has_bat {
+        draw_bat_graph(ui, st, R::new(b.x, y + 2, b.w, 148));
+    }
+}
+
+/// график истории заряда батареи: 100/50/0%, раскраска по состоянию, разрывы на время сна, переключение 24ч/6ч и вида
+fn draw_bat_graph(ui: &mut Ui, st: &State, r: R) {
+    use crate::bathist::BatState;
+    let t = ui.t;
+    let hrs = st.bat_hist.window_hours();
+    let title = if hrs == 6 { "заряд за 6 часов" } else { "заряд за 24 часа" };
+    // кнопки настройки графика справа: диапазон (24 ч / 6 ч) и вид (линия / столбики)
+    let style_r = R::new(r.right() - 24, r.y, 24, 18);
+    let hrs_lbl = if hrs == 6 { "6 ч" } else { "24 ч" };
+    let hrs_w = (ui.w(PX, hrs_lbl) + 12).max(40);
+    let hrs_r = R::new(style_r.x - hrs_w - 4, r.y, hrs_w, 18);
+    ui.text_in(PX, R::new(r.x, r.y, hrs_r.x - r.x - 4, 18), title, t.text);
+    ui.button(hrs_r, hrs_lbl, "", Tone::Ghost, false, true, Act::BatGraph("hours"));
+    ui.button(style_r, "", if st.bat_hist.bars { "chart" } else { "grid" }, Tone::Ghost, st.bat_hist.bars, true, Act::BatGraph("style"));
+
+    let axis_w = 40;
+    let plot = R::new(r.x + axis_w, r.y + 24, r.w - axis_w, 80);
+    ui.cv.pxbox(plot, &BoxStyle::new(t.code_bg, t.border.fade(0.75)));
+    // горизонтальные направляющие 100%, 50%, 0%
+    for (frac, lbl) in [(0.0f32, "100%"), (0.5, "50%"), (1.0, "0%")] {
+        let gy = plot.y + (frac * (plot.h - 2) as f32).round() as i32;
+        if frac > 0.0 && frac < 1.0 {
+            ui.cv.fill(R::new(plot.x + 1, gy, plot.w - 2, 1), t.border.fade(0.45));
+        }
+        ui.text_right(PX, R::new(r.x, gy - 7, axis_w - 6, 14), lbl, t.text_faint);
+    }
+
+    let inner = plot.inset(2);
+    let bins = if st.bat_hist.bars { (inner.w / 5).max(12) as usize } else { (inner.w / 3).max(24) as usize };
+    let now = if st.bat_hist.last_record > 0 && st.bat_hist.samples.last().is_some_and(|s| s.ts == st.bat_hist.last_record) {
+        crate::bathist::now_unix().max(st.bat_hist.last_record)
+    } else {
+        crate::bathist::now_unix()
+    };
+    let pts = st.bat_hist.buckets(now, bins);
+    let col_of = |s: BatState| match s {
+        BatState::Charge => t.ok,
+        BatState::Discharge => t.red,
+        BatState::Pause => t.text_dim,
+        BatState::Mixed => t.warn,
+    };
+    ui.cv.push_clip(inner);
+    if st.bat_hist.bars {
+        let step = inner.w as f32 / bins as f32;
+        let bw = (step.floor() as i32 - 1).max(2);
+        for (i, slot) in pts.iter().enumerate() {
+            let Some((pct, state)) = *slot else { continue };
+            let x = inner.x + (i as f32 * step).round() as i32;
+            let h = ((pct / 100.0).clamp(0.0, 1.0) * inner.h as f32).round() as i32;
+            if h > 0 {
+                let c = col_of(state);
+                ui.cv.fill(R::new(x, inner.bottom() - h, bw, h), c.fade(0.8));
+                ui.cv.fill(R::new(x, inner.bottom() - h, bw, 2.min(h)), c);
+            }
+        }
+    } else {
+        let mut prev: Option<(i32, i32)> = None;
+        for (i, slot) in pts.iter().enumerate() {
+            let Some((pct, state)) = *slot else {
+                prev = None;
+                continue;
+            };
+            let x = inner.x + ((i as f32 / (bins.saturating_sub(1).max(1)) as f32) * (inner.w - 2).max(1) as f32).round() as i32;
+            let y = inner.bottom() - 2 - ((pct / 100.0).clamp(0.0, 1.0) * (inner.h - 4).max(1) as f32).round() as i32;
+            let c = col_of(state);
+            if let Some((px, py)) = prev {
+                // пошаговая пиксельная линия (Брезенхэм / интерполяция по X) толщиной 2 px
+                let dx = (x - px).abs().max(1);
+                for s in 0..=dx {
+                    let frac = s as f32 / dx as f32;
+                    let lx = px + s;
+                    let ly = py + ((y - py) as f32 * frac).round() as i32;
+                    ui.cv.fill(R::new(lx, ly, 2, 2), c);
+                }
+            } else {
+                ui.cv.fill(R::new(x, y, 2, 2), c);
+            }
+            prev = Some((x, y));
+        }
+    }
+    ui.cv.pop_clip();
+
+    // ось X: -24 ч, -12 ч, сейчас (или -6 ч, -3 ч, сейчас)
+    let xy = plot.bottom() + 4;
+    let (l0, l1) = if hrs == 6 { ("−6 ч", "−3 ч") } else { ("−24 ч", "−12 ч") };
+    ui.text_in(PX, R::new(plot.x, xy, 64, 16), l0, t.text_faint);
+    ui.text_center(PX, R::new(plot.x, xy, plot.w, 16), l1, t.text_faint);
+    ui.text_right(PX, R::new(plot.x, xy, plot.w, 16), "сейчас", t.text_faint);
+
+    // легенда снизу
+    let ly = xy + 20;
+    let items: [(crate::gfx::C, &str); 4] = [(t.ok, "заряд"), (t.red, "разряд"), (t.text_dim, "пауза"), (t.warn, "смеш.")];
+    let mut lx = plot.x;
+    for (c, lbl) in items {
+        ui.cv.fill(R::new(lx, ly + 6, 6, 3), c);
+        let tw = ui.text_in(PX, R::new(lx + 9, ly, 80, 16), lbl, t.text_dim);
+        lx += 9 + tw + 10;
     }
 }
 

@@ -456,7 +456,83 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         if s.wall_skwd {
             ui.toggle(R::new(rx2, y, half, 40), "его палитра", "акцент и светлая / тёмная тема", s.wall_skwd_colors, Act::SBool("wall_skwd_colors"));
         }
+        y += 48;
     }
+
+    // ── часы за объектом (глубина обоев) ────────────────────────────────────
+    y = title(ui, b.x, y + 6, b.w, "часы за объектом");
+    let depth_on = crate::wallobj::has_depth_clock(st);
+    let dpv = R::new(b.x, y, 256, 144);
+    draw_depth_preview(ui, st, dpv, depth_on);
+    let (dx, dw) = (dpv.right() + 16, b.right() - dpv.right() - 16);
+    let mut dy = y + 2;
+    let status_lbl = if depth_on { "часы стоят за объектом" } else { "часы перед обоями" };
+    ui.text_in(PX, R::new(dx, dy, dw, 18), status_lbl, if depth_on { t.ok } else { t.text_dim });
+    dy += 22;
+    ui.wrap(PX, R::new(dx, dy, dw, 38), "выделяет передний план обоев, чтобы крупные часы ложились за персонажа", t.text_faint, 2);
+    dy += 40;
+    let tog_lbl = if depth_on { "перенести вперёд" } else { "поставить за объектом" };
+    ui.button(R::new(dx, dy, dw, 28), tog_lbl, "clock", if depth_on { Tone::Plain } else { Tone::Primary }, false, true, Act::SWall("depth_toggle"));
+    dy += 34;
+    let bw2 = (dw - 8) / 2;
+    ui.button(R::new(dx, dy, bw2, 26), "расставить", "drag", Tone::Plain, false, true, Act::SEdit);
+    ui.button(R::new(dx + bw2 + 8, dy, dw - bw2 - 8, 26), "пересчитать", "reboot", Tone::Ghost, false, true, Act::SWall("mask_recalc"));
+    y = dpv.bottom() + 12;
+
+    // ползунок порога выделения и тонкая подгонка края маски
+    let thr_pct = format!("{}%", (s.wall_mask_thresh * 100.0).round() as i32);
+    ui.slider(R::new(b.x, y, half, 40), "порог выделения", (s.wall_mask_thresh - 0.05) / 0.9, &thr_pct, 18, Act::SSlider("wall_mask_thresh", 0.05, 0.95, 18));
+    ui.toggle(R::new(b.x + half + 20, y, half, 40), "инвертировать маску", "поменять местами объект и фон", s.wall_mask_invert, Act::SBool("wall_mask_invert"));
+    y += 48;
+    // край маски (-8..+8) и мягкость (0..6)
+    let grow_lbl = format!("{:+} px", s.wall_mask_grow);
+    ui.text_in(PX, R::new(b.x, y, half - 76, 26), &crate::tf!("край маски: {}", "mask edge: {}", "borda: {}", grow_lbl), t.text_dim);
+    ui.button(R::new(b.x + half - 72, y, 34, 24), "−", "", Tone::Plain, false, s.wall_mask_grow > -8, Act::SWall("mask_grow_dn"));
+    ui.button(R::new(b.x + half - 34, y, 34, 24), "+", "", Tone::Plain, false, s.wall_mask_grow < 8, Act::SWall("mask_grow_up"));
+
+    let feath_lbl = format!("{} px", s.wall_mask_feather);
+    ui.text_in(PX, R::new(rx2, y, half - 76, 26), &crate::tf!("мягкость: {}", "feather: {}", "suavizar: {}", feath_lbl), t.text_dim);
+    ui.button(R::new(rx2 + half - 72, y, 34, 24), "−", "", Tone::Plain, false, s.wall_mask_feather > 0, Act::SWall("mask_feather_dn"));
+    ui.button(R::new(rx2 + half - 34, y, 34, 24), "+", "", Tone::Plain, false, s.wall_mask_feather < 6, Act::SWall("mask_feather_up"));
+    y += 32;
+    if !s.wall_mask.trim().is_empty() {
+        let name = std::path::Path::new(&s.wall_mask).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        ui.text_in(PX, R::new(b.x, y, b.w - 130, 26), &crate::tf!("маска: {}", "mask: {}", "máscara: {}", name), t.text_dim);
+        ui.button(R::new(b.right() - 120, y, 120, 24), "автомаска", "reboot", Tone::Ghost, false, true, Act::SWall("mask_clear"));
+    }
+}
+
+/// живой 16:9 предпросмотр эффекта глубины: обои → крупные цифры 19:34 → вырезанный объект поверх них
+fn draw_depth_preview(ui: &mut Ui, st: &State, pv: R, behind: bool) {
+    let t = ui.t;
+    ui.cv.pxbox(pv, &BoxStyle::new(t.code_bg, if behind { t.red } else { t.border }));
+    let inner = pv.inset(3);
+    ui.cv.push_clip(inner);
+    ui.cv.fill(inner, t.bg);
+    if let Some(img) = &st.wall {
+        let k = (inner.w as f32 / img.w as f32).max(inner.h as f32 / img.h as f32);
+        let (dw, dh) = ((img.w as f32 * k).ceil() as i32, (img.h as f32 * k).ceil() as i32);
+        ui.cv.image_scaled(img, R::new(inner.x + (inner.w - dw) / 2, inner.y + (inner.h - dh) / 2, dw, dh), 1.0);
+    }
+    let tm = crate::clock::local_now();
+    let sample = format!("{:02}:{:02}", tm.hour, tm.min);
+    let face = font::px(48);
+    let tw = ui.w(face, &sample);
+    let tx = inner.x + (inner.w - tw) / 2;
+    let ty = inner.y + (inner.h - ui.f.line(face)) / 2 - 4;
+    let col = st.set.widgets.iter().find(|w| w.kind == "clock").map(|w| crate::widgets::color_for(st, &t, &w.color)).unwrap_or(t.red);
+    if behind {
+        ui.text(face, tx, ty, &sample, col);
+        if let Some(fg) = &st.wall_obj_prev {
+            ui.cv.image_scaled(fg, inner, 1.0);
+        }
+    } else {
+        if let Some(fg) = &st.wall_obj_prev {
+            ui.cv.image_scaled(fg, inner, 0.35);
+        }
+        ui.text(face, tx, ty, &sample, col);
+    }
+    ui.cv.pop_clip();
 }
 
 impl App {
@@ -544,8 +620,9 @@ impl App {
             l.dirty = true;
         }
         self.dirty(&SKind::Modal);
-        // новые обои: виджеты на них — в тон
+        // новые обои: виджеты на них — в тон, и обновить вырезанный объект для часов
         self.widget_contrast();
+        self.sync_wall_obj();
         let s = &mut self.st.set;
         if let (Some(a), true) = (accent, accent_from_image(s)) {
             let hex = format!("#{a:06x}");
@@ -636,6 +713,42 @@ impl App {
             "tone" => s.wall_tone = next_of(TONES, &s.wall_tone).into(),
             "accent" => s.wall_accent = !s.wall_accent,
             "scheme" => s.wall_scheme = next_of(&SCHEMES, &s.wall_scheme).into(),
+            "depth_toggle" => {
+                if let Some(w) = s.widgets.iter_mut().find(|w| w.kind == "clock") {
+                    w.on = true;
+                    w.depth_behind = !w.depth_behind;
+                    if w.depth_behind {
+                        w.frame = false;
+                        w.align = "center".into();
+                        if w.w == 0 && w.h == 0 {
+                            w.w = 720;
+                            w.h = 240;
+                        }
+                    }
+                } else {
+                    let id = s.next_widget_id();
+                    let mut w = config::Widget::new(id, "clock");
+                    w.depth_behind = true;
+                    w.frame = false;
+                    w.align = "center".into();
+                    w.color = "wall".into();
+                    w.seconds = false;
+                    w.date = false;
+                    w.w = 720;
+                    w.h = 240;
+                    s.widgets.push(w);
+                }
+            }
+            "mask_grow_up" => s.wall_mask_grow = (s.wall_mask_grow + 1).clamp(-8, 8),
+            "mask_grow_dn" => s.wall_mask_grow = (s.wall_mask_grow - 1).clamp(-8, 8),
+            "mask_feather_up" => s.wall_mask_feather = (s.wall_mask_feather + 1).clamp(0, 6),
+            "mask_feather_dn" => s.wall_mask_feather = (s.wall_mask_feather - 1).clamp(0, 6),
+            "mask_clear" => s.wall_mask.clear(),
+            "mask_recalc" => {
+                self.wall_obj_key.clear();
+                self.sync_wall_obj();
+                return true;
+            }
             _ => return false,
         }
         self.settings_changed();

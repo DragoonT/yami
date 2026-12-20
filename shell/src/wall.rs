@@ -114,9 +114,12 @@ impl Job {
     }
 }
 
-/// открыть картинку с учётом EXIF-ориентации (фотографии с телефона не лежат на боку)
+/// открыть картинку с учётом EXIF-ориентации (фотографии с телефона не лежат на боку);
+/// декодируем большие изображения по одному, чтобы пики RAM от 4K-обоев и миниатюр не складывались
 pub fn open_oriented(path: &Path) -> Option<image::DynamicImage> {
     use image::ImageDecoder;
+    static DECODE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = DECODE.lock().unwrap_or_else(|e| e.into_inner());
     let mut dec = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let orient = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(dec).ok()?;

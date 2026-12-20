@@ -45,6 +45,7 @@ impl App {
         if self.shed_at.is_some_and(|t| now >= t) && self.st.modal.is_none() && self.st.popup.is_none() {
             self.shed_at = None;
             yami_px::shed_code();
+            yami_px::trim_heap();
         }
         // текст песни: звучит следующая строка — перерисовать
         if self.lyrics_live() {

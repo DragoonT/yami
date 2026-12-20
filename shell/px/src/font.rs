@@ -100,13 +100,32 @@ fn has_outlines(file: &str, idx: u32) -> bool {
     dir.as_chunks::<16>().0.iter().any(|rec| matches!(&rec[..4], b"glyf" | b"CFF " | b"CFF2"))
 }
 
+/// порог размера файла шрифта (512 КиБ), свыше которого предпочитаем потоковое чтение FreeType
+/// (FT_New_Face) вместо загрузки всего файла в кучу (экономит 15–30 МБ на CJK/эмодзи/Monocraft)
+const STREAM_FONT_BYTES: u64 = 512 * 1024;
+
 impl Src {
-    fn ensure(&mut self) -> Option<&FontRef<'static>> {
-        if self.font.is_none() {
-            if let Some((f, i)) = self.lazy.take() {
-                self.font = load(&f, i);
+    /// гарантирует готовность шрифта (либо потоковый FreeType, либо ab_glyph в памяти)
+    fn activate(&mut self) {
+        if self.ft.is_some() || self.font.is_some() {
+            return;
+        }
+        let Some((f, i)) = self.lazy.take() else { return };
+        if !has_outlines(&f, i) {
+            return;
+        }
+        let big = std::fs::metadata(&f).map(|m| m.len() > STREAM_FONT_BYTES).unwrap_or(false);
+        if big {
+            if let Some(ft) = crate::ft::face_file(&f, i) {
+                self.ft = Some(ft);
+                return;
             }
         }
+        self.font = load(&f, i);
+    }
+
+    fn ensure(&mut self) -> Option<&FontRef<'static>> {
+        self.activate();
         self.font.as_ref()
     }
 }
@@ -305,7 +324,7 @@ impl Fonts {
                 }
             }
         }
-        let dot = add("DotGothic16", Some("dotgothic"), true, &mut srcs);
+        let dot = add_lazy("DotGothic16", Some("dotgothic"), true, true, &mut srcs);
         // пиксельные CJK-шрифты для упрощённого китайского (DotGothic16 японский и не покрывает ~250 частых zh-глифов, #56)
         let cjk_px = add_lazy("Fusion Pixel 12px Proportional zh_hans", Some("fusion pixel"), true, true, &mut srcs)
             .or_else(|| add_lazy("Fusion Pixel 12px Monospaced zh_hans", Some("fusion pixel"), true, true, &mut srcs))
@@ -314,7 +333,7 @@ impl Fonts {
             .or_else(|| add_lazy("Unifont", Some("unifont"), true, true, &mut srcs));
         let mono = add_lazy("Monocraft", Some("monocraft"), true, false, &mut srcs)
             .or_else(|| add_lazy("Terminess Nerd Font Mono", Some("terminess"), true, false, &mut srcs));
-        let sans = add("sans-serif:lang=ru", None, false, &mut srcs);
+        let sans = add_lazy("sans-serif:lang=ru", None, false, false, &mut srcs);
         // крупные системные CJK/emoji-коллекции (десятки МБ) грузим лениво: CJK — только для CJK-знаков
         let cjk = add_lazy("sans-serif:lang=ja", None, false, true, &mut srcs);
         let emoji = add_lazy("emoji", None, false, false, &mut srcs);
@@ -331,11 +350,14 @@ impl Fonts {
         // размера и с тем же хинтингом, а не пиксельные Tiny5 посреди слова
         let smooth = custom.filter(|&c| !srcs[c].pixel);
         if let (Some(c), Some(s)) = (smooth, sans) {
+            srcs[s].activate();
             if let (Some(a), Some(b)) = (srcs[c].font.as_ref().and_then(cap).map(|x| x * srcs[c].k), srcs[s].font.as_ref().and_then(cap)) {
                 srcs[s].k = (a / b).clamp(0.5, 1.5);
             }
-            if let Some((f, i)) = fc_find("sans-serif:lang=ru", None) {
-                srcs[s].ft = font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i));
+            if srcs[s].ft.is_none() {
+                if let Some((f, i)) = fc_find("sans-serif:lang=ru", None) {
+                    srcs[s].ft = crate::ft::face_file(&f, i).or_else(|| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i)));
+                }
             }
         }
         let chain_px = if smooth.is_some() { chain(&[custom, sans, tiny, mono, dot, cjk, emoji]) } else { chain(&[custom, tiny, mono, dot, cjk_px, sans, cjk, emoji]) };
@@ -420,10 +442,15 @@ impl Fonts {
             if self.srcs[i].cjk_only && !is_cjk(ch) {
                 continue;
             }
-            if let Some(f) = self.srcs[i].ensure() {
+            self.srcs[i].activate();
+            if let Some(f) = self.srcs[i].font.as_ref() {
                 let g = f.glyph_id(ch);
                 if g.0 != 0 {
                     return Some((i, g));
+                }
+            } else if let Some(ft) = self.srcs[i].ft {
+                if ft.has_char(ch) {
+                    return Some((i, GlyphId(1)));
                 }
             }
         }
@@ -434,7 +461,8 @@ impl Fonts {
         if let Some(ft) = self.color_emoji_ft {
             return ft;
         }
-        let ft = self.color_emoji.clone().and_then(|(f, i)| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i)));
+        // потоковое FT_New_Face экономит ~10 МБ на NotoColorEmoji.ttf
+        let ft = self.color_emoji.clone().and_then(|(f, i)| crate::ft::face_file(&f, i).or_else(|| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i))));
         self.color_emoji_ft = Some(ft);
         ft
     }
@@ -466,9 +494,9 @@ impl Fonts {
                 None => (face.px / 2) as i32,
             }
         };
-        if self.adv_cache.len() >= 6000 {
+        if self.adv_cache.len() >= 4096 {
             self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);
-            if self.adv_cache.len() >= 6000 {
+            if self.adv_cache.len() >= 4096 {
                 self.adv_cache.clear();
             }
         }
@@ -480,9 +508,9 @@ impl Fonts {
         if !self.cache.contains_key(&(face, ch)) {
             let g = self.raster(face, ch);
             // чистим до вставки, иначе только что добавленный глиф >= 0x500 (например ■, …) тут же удалится
-            if self.cache.len() >= 6000 {
+            if self.cache.len() >= 2048 {
                 self.cache.retain(|k, _| (k.1 as u32) < 0x500);
-                if self.cache.len() >= 6000 {
+                if self.cache.len() >= 2048 {
                     self.cache.clear();
                 }
             }
@@ -515,7 +543,7 @@ impl Fonts {
             }
         };
         let src = &self.srcs[i];
-        if let Some(g) = src.ft.and_then(|f| f.glyph(self.em(face) * src.k, ch)) {
+        if let Some(g) = src.ft.and_then(|f| f.glyph_mode(self.em(face) * src.k, ch, src.pixel)) {
             return Some(Glyph { adv, ..g });
         }
         let Some(font) = src.font.as_ref() else {

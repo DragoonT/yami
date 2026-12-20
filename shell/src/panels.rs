@@ -156,8 +156,9 @@ impl App {
         // код настроек и выбора обоев велик, а нужен изредка: через полминуты — из памяти. После
         // лаунчера и прочих частых окон — нет: выгрузка задевает и горячий код (бар, тик), а он
         // тут же читается с диска обратно
-        if matches!(self.st.modal, Some(Modal::Settings | Modal::Walls)) {
+        if matches!(self.st.modal, Some(Modal::Settings | Modal::Walls | Modal::Emoji)) {
             self.shed_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+            yami_px::trim_heap();
         }
         self.st.modal = None;
         self.st.field_focus = None;

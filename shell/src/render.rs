@@ -65,14 +65,22 @@ impl App {
             return;
         }
         let up = (pw, ph) != (bw, bh);
-        let Some(need) = (pw as usize).checked_mul(ph as usize).and_then(|n| n.checked_mul(4)) else {
+        // SlotPool выравнивает каждый слот до 64 байт; без выравнивания двойной буфер может
+        // не влезть и неожиданно удвоить пул на втором кадре
+        let Some(need) = (pw as usize).checked_mul(ph as usize).and_then(|n| n.checked_mul(4)).map(|n| n.next_multiple_of(64)) else {
             self.surfs.insert(id, s);
             return;
         };
-        if s.pool.as_ref().map(|p| p.len() < need).unwrap_or(true) {
-            let Some(cap) = need.checked_mul(2) else {
-                self.surfs.insert(id, s);
-                return;
+        let single = matches!(s.kind, SKind::Wall | SKind::Curtain | SKind::EditGrid);
+        if s.pool.as_ref().is_none_or(|p| p.len() < need || (single && p.len() > need) || p.len() > need.saturating_mul(4)) {
+            let cap = if single {
+                need
+            } else {
+                let Some(c) = need.checked_mul(2) else {
+                    self.surfs.insert(id, s);
+                    return;
+                };
+                c
             };
             s.pool = SlotPool::new(cap, &self.shm).ok();
         }
@@ -217,8 +225,9 @@ impl App {
             let dst = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
             crate::gfx::upscale(&scratch, bw, bh, dst, pw, ph);
         }
-        // большой холст (обои, скриншот) не держим
-        self.scratch = if scratch.capacity() > 1 << 20 { Vec::new() } else { scratch };
+        // большой холст (обои, шторка) не держим; временный HiDPI-холст сохраняем только пока идёт анимация
+        let keep_big = s.anim && !matches!(s.kind, SKind::Wall | SKind::Curtain);
+        self.scratch = if scratch.capacity() > 1 << 20 && !keep_big { Vec::new() } else { scratch };
         let surf = s.layer.wl_surface().clone();
         if let Some(vp) = &s.viewport {
             vp.set_destination(s.w.max(1), s.h.max(1));

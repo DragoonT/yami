@@ -111,7 +111,7 @@ impl Icons {
                     continue;
                 }
                 let ctx = m.get("Context").map(|s| s.as_str()).unwrap_or("");
-                if !matches!(ctx, "Applications" | "Apps" | "Status" | "Devices" | "Places" | "Actions" | "Panel" | "Categories" | "") {
+                if !matches!(ctx, "Applications" | "Apps" | "Status" | "Devices" | "Places" | "Actions" | "Panel" | "Categories" | "MimeTypes" | "") {
                     continue;
                 }
                 let scalable = m.get("Type").map(|t| t == "Scalable").unwrap_or(false);
@@ -177,9 +177,9 @@ impl Icons {
     }
 
     fn cache_img(&mut self, key: (String, i32), img: Option<std::rc::Rc<Img>>) {
-        if self.imgs.len() > 512 {
+        if self.imgs.len() > 256 {
             self.imgs.retain(|k, _| k.0.starts_with('\0'));
-            if self.imgs.len() > 512 {
+            if self.imgs.len() > 256 {
                 self.imgs.clear();
             }
         }
@@ -581,6 +581,12 @@ pub fn thumb(path: &Path, mtime: i64, size: i32) -> Option<image::RgbaImage> {
     let (w, h) = image::ImageReader::new(BufReader::new(&mut f)).with_guessed_format().ok()?.into_dimensions().ok()?;
     if (w as u64).saturating_mul(h as u64) > 40_000_000 {
         return None;
+    }
+    // полное декодирование крупного фото занимает десятки МБ: не больше одного разом на весь процесс
+    static DECODE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = DECODE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(img) = crate::paths::read_capped(&cp, MAX_FILE).and_then(|d| decode(&d, MAX_DECODE)) {
+        return Some(img.into_rgba8());
     }
     f.seek(SeekFrom::Start(0)).ok()?;
     let mut rd = image::ImageReader::new(BufReader::new(f)).with_guessed_format().ok()?;

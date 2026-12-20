@@ -96,6 +96,7 @@ struct SlotRec {
 
 struct Lib {
     lib: P,
+    new_face: Option<unsafe extern "C" fn(P, *const c_char, c_long, *mut *mut FaceRec) -> c_int>,
     new_memory_face: unsafe extern "C" fn(P, *const u8, c_long, c_long, *mut *mut FaceRec) -> c_int,
     set_char_size: unsafe extern "C" fn(*mut FaceRec, c_long, c_long, c_uint, c_uint) -> c_int,
     select_size: Option<unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>,
@@ -142,6 +143,7 @@ fn lib() -> Option<&'static Lib> {
                 let init: unsafe extern "C" fn(*mut P) -> c_int = std::mem::transmute(sym("FT_Init_FreeType\0")?);
                 let l = Lib {
                     lib: std::ptr::null_mut(),
+                    new_face: sym("FT_New_Face\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(P, *const c_char, c_long, *mut *mut FaceRec) -> c_int>(p)),
                     new_memory_face: std::mem::transmute::<P, unsafe extern "C" fn(P, *const u8, c_long, c_long, *mut *mut FaceRec) -> c_int>(sym("FT_New_Memory_Face\0")?),
                     set_char_size: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_long, c_long, c_uint, c_uint) -> c_int>(sym("FT_Set_Char_Size\0")?),
                     select_size: sym("FT_Select_Size\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>(p)),
@@ -186,6 +188,18 @@ pub fn face(file: &str, data: &'static [u8], index: u32) -> Option<&'static Face
     Some(f)
 }
 
+/// лицо шрифта напрямую из файла (FT_New_Face): FreeType потоково читает только нужные таблицы
+/// и глифы с диска, не загружая целиком 10–30 МБ CJK/эмодзи-коллекцию в RAM
+pub fn face_file(file: &str, index: u32) -> Option<&'static Face> {
+    let mut faces = FACES.lock().ok()?;
+    if let Some(f) = faces.iter().find(|(f, i, _)| f == file && *i == index) {
+        return Some(f.2);
+    }
+    let f: &'static Face = Box::leak(Box::new(Face::from_file(file, index)?));
+    faces.push((file.to_string(), index, f));
+    Some(f)
+}
+
 // SAFETY: лицо трогается только под `LOCK` (см. Lib)
 unsafe impl Send for Face {}
 unsafe impl Sync for Face {}
@@ -200,6 +214,18 @@ impl Face {
         let mut f: *mut FaceRec = std::ptr::null_mut();
         // SAFETY: данные живут до конца процесса и не меняются; f заполняет FreeType
         let e = unsafe { (l.new_memory_face)(l.lib, data.as_ptr(), len, idx, &mut f) };
+        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0) })
+    }
+
+    fn from_file(file: &str, index: u32) -> Option<Face> {
+        let cpath = std::ffi::CString::new(file).ok()?;
+        let idx = (u64::from(index) <= c_long::MAX as u64).then_some(index as c_long)?;
+        let l = lib()?;
+        let open = l.new_face?;
+        let _g = LOCK.lock().ok()?;
+        let mut f: *mut FaceRec = std::ptr::null_mut();
+        // SAFETY: cpath — нуль-терминированный путь; FreeType сам управляет FILE*-потоком
+        let e = unsafe { open(l.lib, cpath.as_ptr(), idx, &mut f) };
         (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0) })
     }
 
@@ -235,17 +261,18 @@ impl Face {
         Some((asc, desc))
     }
 
-    /// знак с хинтингом: покрытие 0…255, смещения от точки на базовой линии (верх — вверх отрицательный)
-    pub fn glyph(&self, em: f32, ch: char) -> Option<Glyph> {
+    /// знак во FreeType: при pixel == true — без автохинтинга и с порогом ½ для пиксельных шрифтов
+    pub fn glyph_mode(&self, em: f32, ch: char, pixel: bool) -> Option<Glyph> {
         let l = lib()?;
         let _g = LOCK.lock().ok()?;
         if !self.set(l, em) {
             return None;
         }
+        let flags = if pixel { LOAD_RENDER | LOAD_NO_BITMAP } else { LOAD_RENDER | LOAD_NO_BITMAP | HINT };
         // SAFETY: лицо живое, под замком; slot и bitmap читаются сразу после загрузки
         unsafe {
             let gi = (l.get_char_index)(self.face, ch as c_ulong);
-            if gi == 0 || (l.load_glyph)(self.face, gi, LOAD_RENDER | LOAD_NO_BITMAP | HINT) != 0 {
+            if gi == 0 || (l.load_glyph)(self.face, gi, flags) != 0 {
                 return None;
             }
             let sp = (*self.face).glyph;
@@ -257,7 +284,12 @@ impl Face {
             let b = &s.bitmap;
             let (w, h) = (b.width as usize, b.rows as usize);
             if b.pixel_mode == PIXEL_MODE_GRAY && w > 0 && h > 0 {
-                if let (Ok(wi), Ok(hi), Some(cov)) = (i32::try_from(w), i32::try_from(h), copy_bitmap(b.buffer, w, h, b.pitch)) {
+                if let (Ok(wi), Ok(hi), Some(mut cov)) = (i32::try_from(w), i32::try_from(h), copy_bitmap(b.buffer, w, h, b.pitch)) {
+                    if pixel {
+                        for p in &mut cov {
+                            *p = if *p >= 128 { 255 } else { 0 };
+                        }
+                    }
                     return Some(Glyph { w: wi, h: hi, left: s.bitmap_left, top: s.bitmap_top.saturating_neg(), adv, cov, rgba: vec![] });
                 }
             }

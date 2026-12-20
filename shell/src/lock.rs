@@ -252,6 +252,7 @@ impl App {
         self.st.lock_field.wipe();
         self.st.lock_status.clear();
         let _ = self.conn.roundtrip();
+        yami_px::trim_heap();
         self.dirty_all();
         if let Some(o) = self.gyro_pending.take() {
             self.on_gyro(crate::gyro::Ev::Orient(o));

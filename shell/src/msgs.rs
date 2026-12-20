@@ -215,7 +215,8 @@ impl App {
                 }
             }
             Msg::Wall(n, img, accent) => self.wall_ready(n, img, accent),
-            Msg::WallObj(n, fg, prev) => self.wall_obj_ready(n, fg, prev),
+            Msg::Cut(n, r) => self.cut_ready(n, r),
+            Msg::CutDl(g, r) => self.cut_dl(g, r),
             Msg::WallsListed(gen, dir, files, more) => self.walls_listed(gen, dir, files, more),
             Msg::WallThumb(gen, i, img) => self.walls_thumb(gen, i, img),
             Msg::WallsAsked(folder, got, back) => self.walls_asked(folder, got, back),

@@ -14,6 +14,11 @@ impl App {
         if self.welcome_click(a) || self.anim_click(a) {
             return true;
         }
+        if let Act::SCycle(k) = a {
+            if self.cut_click(k) {
+                return true;
+            }
+        }
         let s = &mut self.st.set;
         match a {
             Act::STab(id) => {
@@ -135,7 +140,20 @@ impl App {
                         self.sync_titles();
                     }
                     "wall_kanji" => s.wall_kanji = !s.wall_kanji,
-                    "wall_mask_invert" => s.wall_mask_invert = !s.wall_mask_invert,
+                    "cut_on" => {
+                        s.cut_on = !s.cut_on;
+                        self.settings_changed();
+                        self.sync_cut();
+                        self.dirty(&SKind::Modal);
+                        return true;
+                    }
+                    "cut_auto" => {
+                        s.cut_auto = !s.cut_auto;
+                        self.settings_changed();
+                        self.apply_cut(false);
+                        self.dirty(&SKind::Modal);
+                        return true;
+                    }
                     "theme_gtk4" => {
                         s.theme_gtk4 = !s.theme_gtk4;
                         self.theme_rerun();

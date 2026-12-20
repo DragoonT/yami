@@ -343,7 +343,7 @@ impl App {
             "system" => self.st.niri_link = crate::compcfg::status(),
             "wall" => {
                 self.st.skwd_here = crate::skwd::installed();
-                self.sync_wall_obj();
+                self.sync_cut();
             }
             "login" => self.st.login_probe = crate::login::probe(),
             "finger" => self.finger_probe(),

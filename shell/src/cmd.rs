@@ -922,6 +922,7 @@ pub fn run(args: &[String], me: &str) -> i32 {
             send(&y, format!("wallpaper {p}").trim())
         }
         Some("update") => update(&y, &a[1..]),
+        Some("cutout") => crate::cutout::cli(&a[1..]),
         Some("shot") => crate::shot::run(&args[1..]),
         Some("config") => crate::cli::config(&args[1..]),
         Some("binds") => crate::cli::binds(&args[1..]),

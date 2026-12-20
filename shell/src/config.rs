@@ -371,16 +371,16 @@ pub struct Settings {
     pub wall_fit: String,
     /// окраска своих обоев: "" — как есть, "tint" — оттенок акцента, "palette" — тона палитры с дизерингом
     pub wall_tone: String,
-    /// своя PNG-маска переднего плана обоев (для часов за объектом); пусто — автовырезание
-    pub wall_mask: String,
-    /// порог автовырезания объекта на обоях (0.05..=0.95)
-    pub wall_mask_thresh: f32,
-    /// расширение/сжатие края маски переднего плана (-8..=8 px)
-    pub wall_mask_grow: i32,
-    /// мягкость края маски (0..=6 px)
-    pub wall_mask_feather: i32,
-    /// инвертировать маску (поменять местами объект и фон)
-    pub wall_mask_invert: bool,
+    /// вырезка объектов на обоях (cutout.rs, из Hikari): искать ли и каким уровнем моделей (potato | normal | quality)
+    pub cut_on: bool,
+    /// сам отключать неудачную вырезку (cutout::quality): узор, пусто, нейросеть не уверена
+    pub cut_auto: bool,
+    /// решение вручную по обоям: имя файла кэша → использовать объект или нет
+    pub cut_over: std::collections::BTreeMap<String, bool>,
+    pub cut_tier: String,
+    /// край маски объекта: + шире, − уже (px маски 1024); мягкость — размытие края, px
+    pub cut_edge: f32,
+    pub cut_soft: f32,
     /// затемнение обоев к фону темы: 0 — нет, 0.8 — почти фон
     pub wall_dim: f32,
     /// акцент (а с ним вся палитра) берётся из своих обоев
@@ -760,7 +760,7 @@ pub const THEME_APPS: &[(&str, &str, &str)] = &[
     ("spicetify", "Spicetify", "папка Themes/yami/color.ini"),
 ];
 /// ключи прошлых версий: их читает миграция (load), `config check` не зовёт их незнакомыми
-const RETIRED: &[&str] = &["appThemes", "shotDir", "shotCopy", "shotSave", "shotLoupe", "shotNotify", "shotDelay", "shotConfirm", "agentPolkit", "automount", "automountOpen", "portalCast"];
+const RETIRED: &[&str] = &["appThemes", "shotDir", "shotCopy", "shotSave", "shotLoupe", "shotNotify", "shotDelay", "shotConfirm", "agentPolkit", "automount", "automountOpen", "portalCast", "wallMask", "wallMaskThresh", "wallMaskGrow", "wallMaskFeather", "wallMaskInvert"];
 
 pub const MEDIA_VIEWS: &[(&str, &str)] = &[("cover", "обложка"), ("both", "обложка и текст"), ("lyrics", "текст"), ("minimal", "коротко")];
 
@@ -848,11 +848,12 @@ impl Default for Settings {
             wall_kanji: true,
             wall_fit: "fill".into(),
             wall_tone: String::new(),
-            wall_mask: String::new(),
-            wall_mask_thresh: 0.38,
-            wall_mask_grow: 1,
-            wall_mask_feather: 1,
-            wall_mask_invert: false,
+            cut_on: false,
+            cut_auto: true,
+            cut_over: Default::default(),
+            cut_tier: "normal".into(),
+            cut_edge: 0.0,
+            cut_soft: 0.0,
             wall_dim: 0.0,
             wall_accent: false,
             wall_scheme: "tonal".into(),
@@ -1193,12 +1194,10 @@ impl Settings {
             }
             w.opacity = if w.opacity.is_finite() { w.opacity.clamp(0.2, 1.0) } else { 1.0 };
         }
-        self.wall_mask.retain(|c| !c.is_control());
-        if self.wall_mask.len() > 1024 {
-            self.wall_mask.clear();
+        if !crate::cutout::TIERS.iter().any(|t| t.id == self.cut_tier) {
+            self.cut_tier = "normal".into();
         }
-        self.wall_mask_grow = self.wall_mask_grow.clamp(-8, 8);
-        self.wall_mask_feather = self.wall_mask_feather.clamp(0, 6);
+        self.cut_over.retain(|k, _| !k.is_empty() && k.len() <= 64 && !k.chars().any(char::is_control));
         self.bar_outputs.dedup();
         self.bar_outputs.truncate(16);
         self.cursor_size = self.cursor_size.clamp(16, 96);
@@ -1223,7 +1222,8 @@ impl Settings {
         self.curtain_cell = self.curtain_cell.clamp(4, 128);
         self.wall_pixel = self.wall_pixel.clamp(1, 64);
         let fin = |v: f32, d: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
-        self.wall_mask_thresh = fin(self.wall_mask_thresh, 0.38, 0.05, 0.95);
+        self.cut_edge = fin(self.cut_edge, 0.0, -6.0, 6.0);
+        self.cut_soft = fin(self.cut_soft, 0.0, 0.0, 6.0);
         // как у ползунка: ниже 0.15 панели почти невидимы, а тень и размытие под ними — «битые рамки» (#8)
         self.glass = fin(self.glass, 0.78, 0.15, 1.0);
         self.tint = fin(self.tint, 1.0, 0.0, 2.0);

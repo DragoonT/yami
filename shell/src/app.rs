@@ -217,8 +217,10 @@ pub enum Msg {
     Curtain(u64, HashMap<String, crate::gfx::Img>),
     /// обои готовы (wall.rs): номер задания, картинка, акцент из неё
     Wall(u64, Option<crate::gfx::Img>, Option<u32>),
-    /// вырезанный передний план обоев готов (wallobj.rs): номер задания, оверлей и 256×144 превью
-    WallObj(u64, Option<crate::gfx::Img>, Option<crate::gfx::Img>),
+    /// вырезка объектов на обоях готова (cutout.rs): номер задания, (маска + глубина, устройство) или ошибка
+    Cut(u64, Result<(crate::cutout::Cut, String), String>),
+    /// ход или завершение скачивания ONNX-моделей (cutout.rs)
+    CutDl(Option<u64>, Result<(), String>),
     /// папка выбора обоев прочитана (walls.rs): номер открытия, папка, картинки, сколько сверх MAX
     WallsListed(u64, std::path::PathBuf, Vec<std::path::PathBuf>, usize),
     /// миниатюра для выбора обоев (walls.rs): номер открытия, клетка, картинка
@@ -364,8 +366,8 @@ pub struct State {
     pub wall: Option<std::rc::Rc<crate::gfx::Img>>,
     /// вырезанный передний план обоев для часов «за объектом» (None, когда выключено — 0 RAM)
     pub wall_obj: Option<std::rc::Rc<crate::gfx::Img>>,
-    /// 256×144 превью переднего плана для вкладки «обои»
-    pub wall_obj_prev: Option<std::rc::Rc<crate::gfx::Img>>,
+    /// нейросетевая вырезка объектов и глубины обоев (cutout.rs, из Hikari)
+    pub cut: crate::cutout::CutState,
     /// в wall лежит уменьшенная копия (wall_park): полная уже у niri
     pub wall_parked: bool,
     pub wall_stamp: u64,
@@ -518,7 +520,6 @@ pub struct App {
     pub wall_key: String,
     pub wall_job: u64,
     pub wall_obj_key: String,
-    pub wall_obj_job: u64,
     /// когда пришла последняя картинка обоев; идёт пересчёт отложенной (wall_need)
     pub wall_at: Instant,
     pub wall_reload: bool,
@@ -632,7 +633,7 @@ impl State {
             blink: true,
             wall: None,
             wall_obj: None,
-            wall_obj_prev: None,
+            cut: Default::default(),
             wall_parked: false,
             wall_stamp: 0,
             started: Instant::now(),
@@ -808,7 +809,6 @@ pub fn run() {
         wall_key: String::new(),
         wall_job: 0,
         wall_obj_key: String::new(),
-        wall_obj_job: 0,
         wall_at: Instant::now(),
         wall_reload: false,
         wall_kanji: true,

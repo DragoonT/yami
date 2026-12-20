@@ -468,10 +468,16 @@ impl App {
             }
             self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Widget(_)));
         }
-        if let Act::SSlider(..) = p.act {
-            // ползунок отпустили: теперь пересчитать обои и маску переднего плана
-            self.sync_wall();
-            self.sync_wall_obj();
+        if let Act::SSlider(k, ..) = p.act {
+            // ползунок отпустили: для края объекта — перечитать кэш с новыми cut_edge/cut_soft,
+            // для остальных — пересчитать обои и слой объекта
+            if k == "cut_edge" || k == "cut_soft" {
+                self.cut_refine();
+            } else {
+                self.sync_wall();
+                self.sync_cut();
+                self.sync_wall_obj();
+            }
         }
         if let Act::WDrag(_) | Act::WResize(_) = p.act {
             // виджет переставили или изменили размер: сохранить настройки, обновить контраст, погасить крест

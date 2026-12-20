@@ -1,526 +1,1117 @@
-// Вырезание переднего плана обоев для часов «за объектом» (depth-clock).
-// Чистый Rust, без внешних библиотек и нейросетей:
-// 1) Своя PNG-маска (wallMask) — альфа-канал или яркость, с проверкой размера и типа файла.
-// 2) Автовырезание — цветовая модель фона по периметру (k-means в YCbCr) + карта границ Собеля
-//    + геодезическая заливка фона с краёв + морфология (grow) и сглаживание (feather).
-// Результат кешируется на диск (~/.cache/yami/wallmask/) как компактный grayscale PNG.
+// Вырезка объектов на обоях: маска главного объекта и карта глубины — один раз на картинку, для
+// часов за объектом (wallobj.rs). Перенесено из Hikari.
+//
+// Считают две нейросети ONNX: сегментация (U²-Net-p / BiRefNet-lite) и глубина (Depth
+// Anything V2 / V3). Три уровня — от слабого ПК до качества; модели качаются кнопкой в настройках
+// (~/.local/share/yami/models). onnxruntime — системный (пакет onnxruntime-cpu / -cuda / -rocm),
+// подгружается на лету: бинарь не растёт, а видеокарта работает, если её умеет стоящий пакет.
+//
+// Сам расчёт идёт отдельным процессом (`yami-shell cutout КАРТИНКА ПРЕФИКС [уровень]`): CUDA и сотни
+// мегабайт библиотек не остаются в памяти шелла навсегда, а падение модели не роняет бар. Итог —
+// два PNG в ~/.cache/yami/walls (ключ — путь, время и размер файла, уровень); шелл читает их.
 
-use crate::config::Settings;
-use crate::gfx::Img;
-use std::collections::BinaryHeap;
-use std::cmp::Reverse;
-use std::fs;
+use crate::app::{App, Msg, SKind, State};
+use crate::gfx::R;
+use crate::ui::{Act, Tone, Ui};
 use std::path::{Path, PathBuf};
 
-/// максимальная сторона рабочей сетки для автовырезания (~15–35 мс, ~1 МБ временно)
-const WORK_MAX: usize = 480;
-/// максимальный размер пользовательского файла маски (32 МБ)
-const MAX_MASK_BYTES: u64 = 32 * 1024 * 1024;
-/// максимальные габариты пользовательской маски
-const MAX_MASK_DIM: u32 = 8192;
+/// длинная сторона маски и глубины: эффектам больше не нужно
+pub const SIDE: u32 = 1024;
 
-#[derive(Clone, Debug)]
-pub struct MaskParams {
-    pub custom_mask: String,
-    pub thresh: f32,
-    pub grow: i32,
-    pub feather: i32,
-    pub invert: bool,
+pub struct File {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub size: u64,
 }
 
-impl MaskParams {
-    pub fn from_settings(s: &Settings) -> Self {
-        Self {
-            custom_mask: s.wall_mask.trim().to_string(),
-            thresh: s.wall_mask_thresh.clamp(0.05, 0.95),
-            grow: s.wall_mask_grow.clamp(-8, 8),
-            feather: s.wall_mask_feather.clamp(0, 6),
-            invert: s.wall_mask_invert,
-        }
-    }
+/// как готовить картинку для сети сегментации
+#[derive(Clone, Copy)]
+pub enum Seg {
+    /// BiRefNet: 1024², ImageNet, выход — логиты (сигмоида)
+    Biref,
+    /// U²-Net-p: 320², нормировка ImageNet, выход растянуть по min–max
+    U2,
+}
 
-    pub fn key(&self, wall_key: &str) -> String {
-        format!("{wall_key}|{}|{:.3}|{}|{}|{}", self.custom_mask, self.thresh, self.grow, self.feather, self.invert as u8)
+pub struct Tier {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub seg: Seg,
+    /// сегментация, глубина; дальше — внешние веса моделей (model.onnx_data), если есть
+    pub files: &'static [File],
+    /// короткая сторона картинки для глубины (кратно 14)
+    pub depth_side: u32,
+    /// сеть отдаёт расстояние (дальше — больше), а не обратную глубину, как DA2: перевернуть 1/d
+    pub depth_far: bool,
+}
+
+pub const TIERS: [Tier; 3] = [
+    Tier {
+        id: "potato",
+        name: "Низкое качество",
+        seg: Seg::U2,
+        files: &[
+            File { name: "u2netp.onnx", url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx", size: 4_574_861 },
+            File { name: "da2-small-q8.onnx", url: "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx", size: 27_258_801 },
+        ],
+        depth_side: 392,
+        depth_far: false,
+    },
+    Tier {
+        id: "normal",
+        name: "Среднее качество",
+        seg: Seg::Biref,
+        files: &[
+            File { name: "birefnet-lite-fp16.onnx", url: "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model_fp16.onnx", size: 114_538_221 },
+            File { name: "da2-small-q8.onnx", url: "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx", size: 27_258_801 },
+        ],
+        depth_side: 392,
+        depth_far: false,
+    },
+    // у DA3 веса — отдельный model.onnx_data с зашитым именем: каждой модели своя папка
+    Tier {
+        id: "quality",
+        name: "Высокое качество",
+        seg: Seg::Biref,
+        files: &[
+            File { name: "birefnet-lite.onnx", url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx", size: 224_005_088 },
+            File { name: "da3-small/model.onnx", url: "https://huggingface.co/onnx-community/depth-anything-v3-small/resolve/main/onnx/model.onnx", size: 640_691 },
+            File { name: "da3-small/model.onnx_data", url: "https://huggingface.co/onnx-community/depth-anything-v3-small/resolve/main/onnx/model.onnx_data", size: 104_702_464 },
+        ],
+        depth_side: 504,
+        depth_far: DA3_FAR,
+    },
+];
+
+/// DA3 отдаёт расстояние, а не обратную глубину
+const DA3_FAR: bool = true;
+
+pub fn tier(id: &str) -> &'static Tier {
+    TIERS.iter().find(|t| t.id == id).unwrap_or(&TIERS[1])
+}
+
+pub fn next_tier(id: &str) -> &'static str {
+    let i = TIERS.iter().position(|t| t.id == id).unwrap_or(1);
+    TIERS[(i + 1) % TIERS.len()].id
+}
+
+/// подпись уровня с размером: «Среднее качество — 142 МБ»
+pub fn tier_label(t: &Tier) -> String {
+    format!("{} — {}", crate::i18n::tr(t.name), mb(t.files.iter().map(|f| f.size).sum()))
+}
+
+fn mb(b: u64) -> String {
+    crate::tf!("{} МБ", "{} MB", "{} MB", (b + 500_000) / 1_000_000)
+}
+
+pub fn models_dir() -> PathBuf {
+    yami_px::paths::data_dir().join("yami/models")
+}
+
+fn cache_dir() -> PathBuf {
+    yami_px::paths::cache_dir().join("yami/walls")
+}
+
+/// модели уровня на месте (размер совпал — не обрывок)
+pub fn have(t: &Tier) -> bool {
+    t.files.iter().all(|f| std::fs::metadata(models_dir().join(f.name)).is_ok_and(|m| m.len() == f.size))
+}
+
+/// системный onnxruntime: ORT_DYLIB_PATH или обычные места
+pub fn runtime() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    ["/usr/lib", "/usr/lib64", "/usr/local/lib", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu"]
+        .iter()
+        .flat_map(|d| [Path::new(d).join("libonnxruntime.so"), Path::new(d).join("libonnxruntime.so.1")])
+        .find(|p| p.is_file())
+}
+
+/// префикс файлов кэша для картинки и уровня; None — файла нет
+fn cache_prefix(src: &Path, t: &Tier) -> Option<PathBuf> {
+    let m = std::fs::metadata(src).ok()?;
+    let mt = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    // и модели уровня: поменялись — старая вырезка не годится
+    let models: Vec<&str> = t.files.iter().map(|f| f.name).collect();
+    let h = yami_px::fnv(yami_px::FNV0, format!("{}|{}|{}|{}|{}", src.display(), mt, m.len(), t.id, models.join(",")).as_bytes());
+    Some(cache_dir().join(format!("{h:016x}")))
+}
+
+fn with_ext(p: &Path, ext: &str) -> PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(ext);
+    PathBuf::from(s)
+}
+
+/// маска объекта и глубина (255 — ближе), w×h, одна байт-плоскость каждая
+pub struct Cut {
+    pub w: i32,
+    pub h: i32,
+    pub mask: Vec<u8>,
+    pub depth: Vec<u8>,
+    /// вырезка неудачная — почему (quality); None — годная
+    pub bad: Option<&'static str>,
+}
+
+impl Cut {
+    fn load(prefix: &Path) -> Option<Cut> {
+        let m = image::open(with_ext(prefix, ".mask.png")).ok()?.into_luma8();
+        let d = image::open(with_ext(prefix, ".depth.png")).ok()?.into_luma8();
+        if m.dimensions() != d.dimensions() {
+            return None;
+        }
+        let (w, h) = m.dimensions();
+        Some(Cut { w: w as i32, h: h as i32, mask: m.into_raw(), depth: d.into_raw(), bad: None })
     }
 }
 
-/// построить изображение переднего плана (ARGB, где фон = прозрачный) и превью-маску 256×144
-pub fn build_foreground(wall: &Img, p: &MaskParams, cache_key: &str) -> Option<(Img, Img)> {
-    if wall.w <= 0 || wall.h <= 0 || wall.px.len() < (wall.w * wall.h) as usize {
-        return None;
+/// маска ближнего плана по глубине: порог Оцу (лучше всего делит гистограмму на «близко» и
+/// «далеко»), край — плавный на ±10 уровней
+pub fn depth_mask(depth: &[u8]) -> Vec<u8> {
+    let mut hist = [0u64; 256];
+    for &d in depth {
+        hist[d as usize] += 1;
     }
-    let (w, h) = (wall.w as usize, wall.h as usize);
-    let mask_work = if !p.custom_mask.is_empty() {
-        load_custom_mask(&yami_px::paths::expand(&p.custom_mask), p.grow, p.feather, p.invert)?
-    } else if let Some(cached) = load_cache(cache_key) {
-        cached
-    } else {
-        let m = auto_mask(wall, p.thresh, p.grow, p.feather, p.invert);
-        save_cache(cache_key, &m);
-        m
-    };
-
-    // масштабируем маску к размеру обоев билинейно и накладываем альфу
-    let fg = apply_mask(wall, &mask_work);
-    let prev = make_preview(wall, &mask_work, 256, 144);
-    let _ = (w, h);
-    Some((fg, prev))
-}
-
-#[derive(Clone)]
-pub struct GrayMask {
-    pub w: usize,
-    pub h: usize,
-    pub a: Vec<u8>,
-}
-
-/// загрузить пользовательскую PNG-маску (безопасно: только обычный файл, лимит байт и размеров)
-fn load_custom_mask(path: &Path, grow: i32, feather: i32, invert: bool) -> Option<GrayMask> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_file() || meta.len() == 0 || meta.len() > MAX_MASK_BYTES {
-        return None;
-    }
-    let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgba8();
-    let (sw, sh) = img.dimensions();
-    if sw == 0 || sh == 0 || sw > MAX_MASK_DIM || sh > MAX_MASK_DIM {
-        return None;
-    }
-    // сжимаем до WORK_MAX по длинной стороне — достаточно чётко и дёшево по RAM
-    let scale = (WORK_MAX as f32 / sw.max(sh) as f32).min(1.0);
-    let (mw, mh) = (((sw as f32 * scale).round() as u32).max(1), ((sh as f32 * scale).round() as u32).max(1));
-    let small = if mw == sw && mh == sh { img } else { image::imageops::resize(&img, mw, mh, image::imageops::FilterType::Triangle) };
-    let has_alpha = small.pixels().any(|p| p.0[3] < 250);
-    let mut a = Vec::with_capacity((mw * mh) as usize);
-    for p in small.pixels() {
-        let v = if has_alpha {
-            p.0[3]
-        } else {
-            ((0.299 * p.0[0] as f32 + 0.587 * p.0[1] as f32 + 0.114 * p.0[2] as f32).round()).clamp(0.0, 255.0) as u8
-        };
-        a.push(if invert { 255 - v } else { v });
-    }
-    let mut m = GrayMask { w: mw as usize, h: mh as usize, a };
-    if grow != 0 {
-        morph(&mut m, grow);
-    }
-    if feather > 0 {
-        blur(&mut m, feather as usize);
-    }
-    Some(m)
-}
-
-/// автовырезание переднего плана на чистом Rust:
-/// 1. Даунсэмпл обоев до WORK_MAX.
-/// 2. Кластеризация цветов фона вдоль верхней и боковых границ (k-means в YCbCr).
-/// 3. Карта границ Собеля + цветовая близость к фону.
-/// 4. Геодезическая заливка фона с периметра (Dijkstra): не протекает внутрь персонажа сквозь контур.
-/// 5. Морфологическая очистка + grow + feather + invert.
-pub fn auto_mask(wall: &Img, thresh: f32, grow: i32, feather: i32, invert: bool) -> GrayMask {
-    let (sw, sh) = (wall.w as usize, wall.h as usize);
-    let scale = (WORK_MAX as f32 / sw.max(sh).max(1) as f32).min(1.0);
-    let w = ((sw as f32 * scale).round() as usize).max(1);
-    let h = ((sh as f32 * scale).round() as usize).max(1);
-    let n = w * h;
-
-    // 1. Даунсэмпл в YCbCr (0..1)
-    let mut ycbcr = vec![[0.0f32; 3]; n];
-    for yy in 0..h {
-        let sy = (yy * sh / h).min(sh - 1);
-        for xx in 0..w {
-            let sx = (xx * sw / w).min(sw - 1);
-            let p = wall.px[sy * sw + sx];
-            let r = ((p >> 16) & 255) as f32 / 255.0;
-            let g = ((p >> 8) & 255) as f32 / 255.0;
-            let b = (p & 255) as f32 / 255.0;
-            let y = 0.299 * r + 0.587 * g + 0.114 * b;
-            let cb = (b - y) * 0.564 + 0.5;
-            let cr = (r - y) * 0.713 + 0.5;
-            ycbcr[yy * w + xx] = [y, cb, cr];
-        }
-    }
-
-    // 2. Сэмплы фона с верхней, левой и правой кромки (верхние 65%, где фон/небо)
-    let mut border = Vec::with_capacity(w * 2 + h * 2);
-    for x in 0..w {
-        border.push(ycbcr[x]);
-        if h > 2 {
-            border.push(ycbcr[w + x]);
-        }
-    }
-    let side_h = (h * 65 / 100).max(1);
-    for y in 0..side_h {
-        border.push(ycbcr[y * w]);
-        if w > 1 {
-            border.push(ycbcr[y * w + (w - 1)]);
-        }
-    }
-    let clusters = kmeans6(&border);
-
-    // 3. Карта границ Собеля по яркости + цвету
-    let mut edge = vec![0.0f32; n];
-    if w >= 3 && h >= 3 {
-        for y in 1..h - 1 {
-            for x in 1..w - 1 {
-                let mut gx = 0.0f32;
-                let mut gy = 0.0f32;
-                for (c, wt) in [(0usize, 1.0f32), (1, 1.3), (2, 1.3)] {
-                    let at = |xx: usize, yy: usize| ycbcr[yy * w + xx][c];
-                    let dx = -at(x - 1, y - 1) - 2.0 * at(x - 1, y) - at(x - 1, y + 1) + at(x + 1, y - 1) + 2.0 * at(x + 1, y) + at(x + 1, y + 1);
-                    let dy = -at(x - 1, y - 1) - 2.0 * at(x, y - 1) - at(x + 1, y - 1) + at(x - 1, y + 1) + 2.0 * at(x, y + 1) + at(x + 1, y + 1);
-                    gx += dx.abs() * wt;
-                    gy += dy.abs() * wt;
-                }
-                edge[y * w + x] = (gx + gy).min(4.0) * 0.25;
-            }
-        }
-    }
-
-    // 4. Геодезическая стоимость фона от верхних и боковых краёв
-    let mut bg_dist = vec![u32::MAX; n];
-    let mut heap: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::with_capacity(w * 4);
-    let color_dist = |px: [f32; 3]| -> f32 {
-        clusters
-            .iter()
-            .map(|c| {
-                let dy = px[0] - c[0];
-                let dcb = (px[1] - c[1]) * 1.4;
-                let dcr = (px[2] - c[2]) * 1.4;
-                (dy * dy + dcb * dcb + dcr * dcr).sqrt()
-            })
-            .fold(f32::MAX, f32::min)
-    };
-    let mut color_d = vec![0.0f32; n];
-    for i in 0..n {
-        color_d[i] = color_dist(ycbcr[i]);
-    }
-
-    let seed_limit = 0.22 + thresh * 0.25;
-    let mut push_seed = |idx: usize| {
-        if color_d[idx] <= seed_limit {
-            let cost = (color_d[idx] * 1000.0) as u32;
-            if cost < bg_dist[idx] {
-                bg_dist[idx] = cost;
-                heap.push(Reverse((cost, idx)));
-            }
-        }
-    };
-    for x in 0..w {
-        push_seed(x);
-    }
-    for y in 0..side_h {
-        push_seed(y * w);
-        push_seed(y * w + w - 1);
-    }
-    // если вдруг верхние пиксели не прошли порог — стартуем от двух верхних углов
-    if heap.is_empty() && n > 0 {
-        bg_dist[0] = 0;
-        heap.push(Reverse((0, 0)));
-        if w > 1 {
-            bg_dist[w - 1] = 0;
-            heap.push(Reverse((0, w - 1)));
-        }
-    }
-
-    let max_geo = ((0.18 + thresh * 1.15) * 1000.0) as u32;
-    while let Some(Reverse((d, idx))) = heap.pop() {
-        if d > bg_dist[idx] || d > max_geo {
+    let n = depth.len().max(1) as f64;
+    let sum: f64 = hist.iter().enumerate().map(|(i, &c)| i as f64 * c as f64).sum();
+    let (mut wb, mut sb, mut best, mut t) = (0f64, 0f64, -1f64, 128usize);
+    for (i, &c) in hist.iter().enumerate() {
+        wb += c as f64;
+        sb += i as f64 * c as f64;
+        let wf = n - wb;
+        if wb == 0.0 || wf == 0.0 {
             continue;
         }
-        let x = idx % w;
-        let y = idx / w;
-        let cur = ycbcr[idx];
-        let nbrs = [
-            (x > 0).then(|| idx - 1),
-            (x + 1 < w).then(|| idx + 1),
-            (y > 0).then(|| idx - w),
-            (y + 1 < h).then(|| idx + w),
-        ];
-        for nb in nbrs.into_iter().flatten() {
-            let np = ycbcr[nb];
-            let step_col = ((cur[0] - np[0]).powi(2) + ((cur[1] - np[1]) * 1.4).powi(2) + ((cur[2] - np[2]) * 1.4).powi(2)).sqrt();
-            // барьер = разница цветов + граница Собеля + отклонение от фонового кластера
-            let step = ((step_col * 1.6 + edge[nb] * 1.4 + color_d[nb] * 0.45) * 1000.0) as u32 + 2;
-            let nd = d.saturating_add(step);
-            if nd < bg_dist[nb] && nd <= max_geo {
-                bg_dist[nb] = nd;
-                heap.push(Reverse((nd, nb)));
-            }
+        let d = sb / wb - (sum - sb) / wf;
+        let v = wb * wf * d * d;
+        if v > best {
+            best = v;
+            t = i;
         }
     }
-
-    // 5. Преобразуем геодезическое расстояние в маску переднего плана (255 = объект, 0 = фон)
-    let cut = ((0.12 + thresh * 0.85) * 1000.0) as u32;
-    let soft = (cut / 5).max(30);
-    let mut a = vec![0u8; n];
-    for i in 0..n {
-        let fg_val = if bg_dist[i] >= cut.saturating_add(soft) {
-            255
-        } else if bg_dist[i] <= cut.saturating_sub(soft) {
-            0
-        } else {
-            let t = (bg_dist[i] - cut.saturating_sub(soft)) as f32 / (2 * soft) as f32;
-            (t * 255.0).round().clamp(0.0, 255.0) as u8
-        };
-        a[i] = if invert { 255 - fg_val } else { fg_val };
-    }
-
-    let mut mask = GrayMask { w, h, a };
-    // лёгкая очистка одиночных шумовых точек (open/close 1px), затем пользовательские grow и feather
-    if w >= 4 && h >= 4 {
-        morph(&mut mask, -1);
-        morph(&mut mask, 1);
-    }
-    if grow != 0 {
-        morph(&mut mask, grow);
-    }
-    if feather > 0 {
-        blur(&mut mask, feather as usize);
-    }
-    mask
+    let t = t as f32;
+    depth
+        .iter()
+        .map(|&d| ((d as f32 - t + 10.0) / 20.0).clamp(0.0, 1.0))
+        .map(|k| (k * k * (3.0 - 2.0 * k) * 255.0).round() as u8)
+        .collect()
 }
 
-/// быстрая кластеризация цветов границы (до 6 кластеров, 6 итераций)
-fn kmeans6(pts: &[[f32; 3]]) -> Vec<[f32; 3]> {
-    if pts.is_empty() {
-        return vec![[0.0, 0.5, 0.5]];
+/// край маски по ползункам: r > 0 — расширить, r < 0 — сжать (min/max по квадрату r), затем
+/// размыть на soft px. Ореол из неба у края убирается сжатием
+pub fn refine(m: &mut [u8], w: usize, h: usize, r: i32, soft: usize) {
+    if w == 0 || h == 0 {
+        return;
     }
-    let k = 6.min(pts.len());
-    let mut cen: Vec<[f32; 3]> = (0..k).map(|i| pts[i * pts.len() / k]).collect();
-    let mut sum = vec![[0.0f32; 3]; k];
-    let mut cnt = vec![0u32; k];
-    for _ in 0..6 {
-        sum.fill([0.0; 3]);
-        cnt.fill(0);
-        for &p in pts {
-            let mut best = 0;
-            let mut bd = f32::MAX;
-            for (i, c) in cen.iter().enumerate() {
-                let d = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2);
-                if d < bd {
-                    bd = d;
-                    best = i;
+    // проход по строкам и по столбцам: f — min/max или среднее по окну k
+    let pass = |m: &mut [u8], k: usize, f: &dyn Fn(&[u8]) -> u8| {
+        let mut line = Vec::new();
+        for y in 0..h {
+            line.clear();
+            line.extend_from_slice(&m[y * w..(y + 1) * w]);
+            for x in 0..w {
+                m[y * w + x] = f(&line[x.saturating_sub(k)..(x + k + 1).min(w)]);
+            }
+        }
+        for x in 0..w {
+            line.clear();
+            line.extend((0..h).map(|y| m[y * w + x]));
+            for y in 0..h {
+                m[y * w + x] = f(&line[y.saturating_sub(k)..(y + k + 1).min(h)]);
+            }
+        }
+    };
+    let k = r.unsigned_abs() as usize;
+    if r > 0 {
+        pass(m, k, &|s| s.iter().copied().max().unwrap_or(0));
+    } else if r < 0 {
+        pass(m, k, &|s| s.iter().copied().min().unwrap_or(0));
+    }
+    if soft > 0 {
+        let avg = |s: &[u8]| (s.iter().map(|&v| v as u32).sum::<u32>() / s.len().max(1) as u32) as u8;
+        // два прохода коробкой — почти гаусс
+        pass(m, soft, &avg);
+        pass(m, soft, &avg);
+    }
+}
+
+/// годится ли вырезка: None — да, иначе почему нет. Мерки — на уменьшенной до 256 px копии:
+/// - маска пустая или почти вся картинка;
+/// - нейросеть не уверена: большая часть маски полупрозрачная;
+/// - края маски не на перепадах глубины и объект не ближе того, что вокруг, — узор или полоса,
+///   а не предмет (подобрано на живых обоях: у годных align + 4·sep от 2, у неудачных до 1.8)
+pub fn quality(c: &Cut) -> Option<&'static str> {
+    if c.w < 8 || c.h < 8 {
+        return Some("объект не найден");
+    }
+    let w = 256usize;
+    let h = ((c.h as usize * w) / c.w as usize).max(8);
+    // среднее по клеткам
+    let down = |src: &[u8]| -> Vec<f32> {
+        let mut out = vec![0f32; w * h];
+        for y in 0..h {
+            let (y0, y1) = (y * c.h as usize / h, ((y + 1) * c.h as usize / h).max(y * c.h as usize / h + 1));
+            for x in 0..w {
+                let (x0, x1) = (x * c.w as usize / w, ((x + 1) * c.w as usize / w).max(x * c.w as usize / w + 1));
+                let mut s = 0u32;
+                for sy in y0..y1 {
+                    let row = sy * c.w as usize;
+                    s += src[row + x0..row + x1].iter().map(|&v| v as u32).sum::<u32>();
+                }
+                out[y * w + x] = s as f32 / (((y1 - y0) * (x1 - x0)) as f32 * 255.0);
+            }
+        }
+        out
+    };
+    let (m, z) = (down(&c.mask), down(&c.depth));
+    let on: Vec<bool> = m.iter().map(|&v| v > 0.5).collect();
+    let n = (w * h) as f32;
+    let cov = on.iter().filter(|&&v| v).count() as f32 / n;
+    if cov < 0.01 {
+        return Some("объект не найден");
+    }
+    if cov > 0.8 {
+        return Some("объектом вышла почти вся картинка");
+    }
+    let any = m.iter().filter(|&&v| v > 0.12).count().max(1) as f32;
+    let soft = m.iter().filter(|&&v| v > 0.12 && v < 0.88).count() as f32 / any;
+    if soft > 0.8 {
+        return Some("нейросеть не уверена в объекте");
+    }
+    let dil = |a: &[bool], k: usize| -> Vec<bool> {
+        let mut a = a.to_vec();
+        for _ in 0..k {
+            let mut b = a.clone();
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if a[i] {
+                        continue;
+                    }
+                    b[i] = (x > 0 && a[i - 1]) || (x + 1 < w && a[i + 1]) || (y > 0 && a[i - w]) || (y + 1 < h && a[i + w]);
                 }
             }
-            sum[best][0] += p[0];
-            sum[best][1] += p[1];
-            sum[best][2] += p[2];
-            cnt[best] += 1;
+            a = b;
         }
-        for i in 0..k {
-            if cnt[i] > 0 {
-                let n = cnt[i] as f32;
-                cen[i] = [sum[i][0] / n, sum[i][1] / n, sum[i][2] / n];
-            }
-        }
-    }
-    cen.into_iter().enumerate().filter(|(i, _)| cnt[*i] > 0).map(|(_, c)| c).collect()
-}
-
-/// дилатация (steps > 0) или эрозия (steps < 0) 3×3 сепарабельно
-fn morph(m: &mut GrayMask, steps: i32) {
-    let dilate = steps > 0;
-    let iters = steps.unsigned_abs().min(8);
-    let (w, h) = (m.w, m.h);
-    let mut tmp = vec![0u8; w * h];
-    for _ in 0..iters {
-        // по X
-        for y in 0..h {
-            let row = y * w;
-            for x in 0..w {
-                let l = m.a[row + x.saturating_sub(1)];
-                let c = m.a[row + x];
-                let r = m.a[row + (x + 1).min(w - 1)];
-                tmp[row + x] = if dilate { l.max(c).max(r) } else { l.min(c).min(r) };
-            }
-        }
-        // по Y
-        for y in 0..h {
-            let y0 = y.saturating_sub(1) * w;
-            let y1 = y * w;
-            let y2 = (y + 1).min(h - 1) * w;
-            for x in 0..w {
-                let u = tmp[y0 + x];
-                let c = tmp[y1 + x];
-                let d = tmp[y2 + x];
-                m.a[y1 + x] = if dilate { u.max(c).max(d) } else { u.min(c).min(d) };
-            }
+        a
+    };
+    // глубина объекта против кольца вокруг него
+    let ring = dil(&on, (w.max(h) / 20).max(3));
+    let (mut si, mut ni, mut so, mut no) = (0f32, 0f32, 0f32, 0f32);
+    for i in 0..w * h {
+        if on[i] {
+            si += z[i];
+            ni += 1.0;
+        } else if ring[i] {
+            so += z[i];
+            no += 1.0;
         }
     }
-}
-
-/// быстрый сепарабельный box-blur радиуса `rad`
-fn blur(m: &mut GrayMask, rad: usize) {
-    if rad == 0 || m.w < 3 || m.h < 3 {
-        return;
-    }
-    let rad = rad.min(6);
-    let (w, h) = (m.w, m.h);
-    let mut tmp = vec![0u8; w * h];
+    let sep = if ni > 0.0 && no > 0.0 { si / ni - so / no } else { 0.0 };
+    // перепад глубины на кромке маски против среднего по картинке
+    let g = |i: usize, x: usize, y: usize| -> f32 {
+        let gx = if x == 0 {
+            z[i + 1] - z[i]
+        } else if x + 1 == w {
+            z[i] - z[i - 1]
+        } else {
+            (z[i + 1] - z[i - 1]) / 2.0
+        };
+        let gy = if y == 0 {
+            z[i + w] - z[i]
+        } else if y + 1 == h {
+            z[i] - z[i - w]
+        } else {
+            (z[i + w] - z[i - w]) / 2.0
+        };
+        gx.hypot(gy)
+    };
+    let inv: Vec<bool> = on.iter().map(|v| !v).collect();
+    let near_out = dil(&inv, 1);
+    let (mut gs, mut gb, mut nb) = (0f32, 0f32, 0f32);
     for y in 0..h {
-        let row = y * w;
         for x in 0..w {
-            let (mut sum, mut cnt) = (0u32, 0u32);
-            let x0 = x.saturating_sub(rad);
-            let x1 = (x + rad).min(w - 1);
-            for xx in x0..=x1 {
-                sum += m.a[row + xx] as u32;
-                cnt += 1;
+            let i = y * w + x;
+            let v = g(i, x, y);
+            gs += v;
+            if on[i] && near_out[i] {
+                gb += v;
+                nb += 1.0;
             }
-            tmp[row + x] = (sum / cnt.max(1)) as u8;
         }
     }
-    for y in 0..h {
-        let y0 = y.saturating_sub(rad);
-        let y1 = (y + rad).min(h - 1);
-        for x in 0..w {
-            let (mut sum, mut cnt) = (0u32, 0u32);
-            for yy in y0..=y1 {
-                sum += tmp[yy * w + x] as u32;
-                cnt += 1;
-            }
-            m.a[y * w + x] = (sum / cnt.max(1)) as u8;
+    let align = if nb > 0.0 { (gb / nb) / (gs / n + 1e-6) } else { 0.0 };
+    if align + 4.0 * sep < 1.9 {
+        return Some("похоже на узор, а не на предмет");
+    }
+    None
+}
+
+/// имя вырезки этих обоев в кэше: ключ ручного решения
+fn cut_name(st: &State) -> String {
+    Path::new(&st.cut.key).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// решение само: годна ли вырезка (или проверка выключена)
+fn auto_use(st: &State) -> bool {
+    !st.set.cut_auto || st.cut.held.as_ref().is_some_and(|c| c.bad.is_none())
+}
+
+/// использовать вырезку: ручное решение для этих обоев, иначе — само
+fn cut_use(st: &State) -> bool {
+    st.set.cut_over.get(&cut_name(st)).copied().unwrap_or_else(|| auto_use(st))
+}
+
+/// что показывать в настройках
+#[derive(Default)]
+pub struct CutState {
+    pub job: u64,
+    pub key: String,
+    pub busy: bool,
+    /// ползунки края: перечитывание из кэша идёт; и ползунок сдвинули ещё раз, пока шло
+    pub refining: bool,
+    pub refine_again: bool,
+    /// идёт скачивание: сколько есть, сколько всего
+    pub dl: Option<(u64, u64)>,
+    pub err: String,
+    pub data: Option<std::rc::Rc<Cut>>,
+    /// посчитанная вырезка, даже отвергнутая (data — она же, если её решили использовать)
+    pub held: Option<std::rc::Rc<Cut>>,
+    /// чем считалось (CUDA / CPU) — из вывода процесса
+    pub device: String,
+    /// задание, чей расчёт идёт сейчас (процесс один за раз), и ждёт ли следующее
+    pub run_job: Option<u64>,
+    pub pending: bool,
+    /// раскрыт ли блок «ещё настройки» во вкладке обоев
+    pub more: bool,
+    /// режим превью: 0 — часы за объектом, 1 — маска объекта, 2 — карта глубины
+    pub view: u8,
+}
+
+// ── карта заслона для автоместа часов ───────────────────────────────────────
+
+/// клетка карты заслона, логические px
+pub const OCC_CELL: i32 = 2;
+/// глубина «ближе горизонта» (255 — у самого глаза)
+const NEAR: u8 = 110;
+
+/// перевод точки монитора в точку маски — тем же путём, что и обои: подгонка картинки под экран
+/// (обложка или целиком с полями), потом «как обложка» на этот монитор
+pub struct ScreenMap {
+    k: f32,
+    ox: f32,
+    oy: f32,
+    a: f32,
+    bx: f32,
+    by: f32,
+    pub cw: i32,
+    pub ch: i32,
+}
+
+impl ScreenMap {
+    pub fn new(st: &State, w: i32, h: i32) -> Option<ScreenMap> {
+        Self::with(st, st.cut.data.as_ref()?, w, h)
+    }
+
+    /// то же для любой вырезки этих обоев (и отвергнутой — для показа в превью)
+    pub fn with(st: &State, c: &Cut, w: i32, h: i32) -> Option<ScreenMap> {
+        let img = st.wall.as_ref()?;
+        if c.w <= 0 || c.h <= 0 || img.w <= 0 || img.h <= 0 || w <= 0 || h <= 0 {
+            return None;
         }
+        let (iw, ih) = (img.w as f32, img.h as f32);
+        let (cw, ch) = (c.w as f32, c.h as f32);
+        let k = (w as f32 / iw).max(h as f32 / ih);
+        let (ox, oy) = ((w as f32 - iw * k) / 2.0, (h as f32 - ih * k) / 2.0);
+        let (a, bx, by) = if st.set.wall_fit == "fit" {
+            let kf = (iw / cw).min(ih / ch);
+            (1.0 / kf, (iw - cw * kf) / 2.0, (ih - ch * kf) / 2.0)
+        } else {
+            let (rx, ry, rw, _) = crate::wall::cover_rect(c.w as u32, c.h as u32, img.w as u32, img.h as u32);
+            let s = rw as f32 / iw;
+            // u = rx + x·s  ⇔  u = (x − bx)·a при a = s, bx = −rx/s
+            (s, -(rx as f32) / s, -(ry as f32) / s)
+        };
+        Some(ScreenMap { k, ox, oy, a, bx, by, cw: c.w, ch: c.h })
+    }
+
+    /// точка маски (дробная) для точки монитора; None — мимо картинки (поля)
+    pub fn uv(&self, sx: f32, sy: f32) -> Option<(f32, f32)> {
+        let u = (((sx - self.ox) / self.k) - self.bx) * self.a;
+        let v = (((sy - self.oy) / self.k) - self.by) * self.a;
+        (u >= 0.0 && v >= 0.0 && u < self.cw as f32 && v < self.ch as f32).then_some((u, v))
     }
 }
 
-/// билинейная выборка из GrayMask в нормированных координатах u, v ∈ [0, 1]
-#[inline]
-fn sample_mask(m: &GrayMask, u: f32, v: f32) -> u8 {
-    let fx = (u * (m.w.saturating_sub(1)) as f32).clamp(0.0, (m.w.saturating_sub(1)) as f32);
-    let fy = (v * (m.h.saturating_sub(1)) as f32).clamp(0.0, (m.h.saturating_sub(1)) as f32);
-    let x0 = fx.floor() as usize;
-    let y0 = fy.floor() as usize;
-    let x1 = (x0 + 1).min(m.w - 1);
-    let y1 = (y0 + 1).min(m.h - 1);
-    let tx = fx - x0 as f32;
-    let ty = fy - y0 as f32;
-    let a00 = m.a[y0 * m.w + x0] as f32;
-    let a10 = m.a[y0 * m.w + x1] as f32;
-    let a01 = m.a[y1 * m.w + x0] as f32;
-    let a11 = m.a[y1 * m.w + x1] as f32;
-    let top = a00 + (a10 - a00) * tx;
-    let bot = a01 + (a11 - a01) * tx;
-    (top + (bot - top) * ty).round().clamp(0.0, 255.0) as u8
+/// маска объекта в дробной точке — с плавной кромкой (между соседними точками)
+pub fn mask_at(c: &Cut, u: f32, v: f32) -> u8 {
+    let (x0, y0) = ((u - 0.5).max(0.0), (v - 0.5).max(0.0));
+    let (xi, yi) = (x0 as i32, y0 as i32);
+    let (fx, fy) = (x0 - xi as f32, y0 - yi as f32);
+    let at = |x: i32, y: i32| c.mask[(y.min(c.h - 1) * c.w + x.min(c.w - 1)) as usize] as f32;
+    let top = at(xi, yi) * (1.0 - fx) + at(xi + 1, yi) * fx;
+    let bot = at(xi, yi + 1) * (1.0 - fx) + at(xi + 1, yi + 1) * fx;
+    (top * (1.0 - fy) + bot * fy).round() as u8
 }
 
-/// наложить маску на обои → ARGB8888 (премультиплицированный/прямой, как в yami_px::gfx::Img)
-fn apply_mask(wall: &Img, mask: &GrayMask) -> Img {
-    let (w, h) = (wall.w as usize, wall.h as usize);
-    let mut px = Vec::with_capacity(w * h);
-    let inv_w = 1.0 / (w.saturating_sub(1).max(1) as f32);
-    let inv_h = 1.0 / (h.saturating_sub(1).max(1) as f32);
-    for y in 0..h {
-        let v = y as f32 * inv_h;
-        let row = y * w;
-        for x in 0..w {
-            let a = sample_mask(mask, x as f32 * inv_w, v);
-            if a == 0 {
-                px.push(0);
+/// карта заслона монитора w×h: на клетку OCC_CELL — уровень заслона (0 — фон, 1 — ближний план, 2 — объект)
+pub fn occlusion(st: &State, w: i32, h: i32) -> (Vec<u8>, i32) {
+    let (Some(m), Some(c)) = (ScreenMap::new(st, w, h), st.cut.data.as_ref()) else {
+        return (vec![], 0);
+    };
+    let cols = (w + OCC_CELL - 1) / OCC_CELL;
+    let rows = (h + OCC_CELL - 1) / OCC_CELL;
+    let mut lv = vec![0u8; (cols * rows) as usize];
+    let half = OCC_CELL as f32 / 2.0;
+    for j in 0..rows {
+        for i in 0..cols {
+            let Some((u, v)) = m.uv((i * OCC_CELL) as f32 + half, (j * OCC_CELL) as f32 + half) else {
+                continue;
+            };
+            let p = (v as i32 * c.w + u as i32) as usize;
+            lv[(j * cols + i) as usize] = if c.mask[p] > 127 {
+                2
+            } else if c.depth[p] >= NEAR {
+                1
             } else {
-                px.push(((a as u32) << 24) | (wall.px[row + x] & 0x00ff_ffff));
+                0
+            };
+        }
+    }
+    (lv, cols)
+}
+
+// ── шелл: когда считать, скачивание, вкладка ────────────────────────────────
+
+impl App {
+    /// ползунки края: та же вырезка из кэша с новой обработкой. Старая маска и превью остаются на
+    /// месте, пока новая не готова, — без плашки «ищу объекты» и прыжков вкладки
+    pub fn cut_refine(&mut self) {
+        let (Some(_), false, true) = (crate::wall::source(&self.st), self.st.cut.key.is_empty(), self.st.cut.held.is_some()) else {
+            return;
+        };
+        // одна за раз: пока идёт, запомнить, что надо ещё раз с последними значениями
+        if self.st.cut.refining {
+            self.st.cut.refine_again = true;
+            return;
+        }
+        self.st.cut.refining = true;
+        let prefix = PathBuf::from(&self.st.cut.key);
+        let (edge, soft) = (self.st.set.cut_edge as i32, self.st.set.cut_soft as usize);
+        let (n, tx) = (self.st.cut.job, self.tx.clone());
+        std::thread::spawn(move || {
+            let r = (|| {
+                let mut c = Cut::load(&prefix).ok_or_else(|| crate::i18n::tr("кэш не читается").to_string())?;
+                c.bad = quality(&c);
+                refine(&mut c.mask, c.w as usize, c.h as usize, edge, soft);
+                Ok((c, String::new()))
+            })();
+            let _ = tx.send(Msg::Cut(n, r));
+        });
+    }
+
+    pub fn sync_cut(&mut self) {
+        let s = &self.st.set;
+        let src = crate::wall::source(&self.st);
+        let t = tier(&s.cut_tier);
+        let want = s.cut_on || crate::wallobj::has_depth_clock(&self.st);
+        let key = match (&src, want) {
+            (Some(p), true) => cache_prefix(p, t).map(|c| c.display().to_string()).unwrap_or_default(),
+            _ => String::new(),
+        };
+        if key == self.st.cut.key {
+            return;
+        }
+        self.st.cut.key = key.clone();
+        self.st.cut.job += 1;
+        self.st.cut.data = None;
+        self.st.cut.held = None;
+        self.st.cut.err.clear();
+        self.st.cut.busy = false;
+        self.st.cut.refining = false;
+        self.st.cut.refine_again = false;
+        let (Some(src), false) = (src, key.is_empty()) else {
+            self.sync_wall_obj();
+            self.dirty(&SKind::Modal);
+            return;
+        };
+        let prefix = PathBuf::from(&key);
+        let ready = with_ext(&prefix, ".mask.png").is_file() && with_ext(&prefix, ".depth.png").is_file();
+        if !ready && (runtime().is_none() || !have(t)) {
+            self.sync_wall_obj();
+            self.dirty(&SKind::Modal);
+            return;
+        }
+        self.st.cut.busy = true;
+        // нейросети — по одной: пока считаются прошлые обои, эти ждут; ждущие сменились —
+        // считаются только последние
+        if self.st.cut.run_job.is_some() {
+            self.st.cut.pending = true;
+            self.dirty(&SKind::Modal);
+            return;
+        }
+        self.cut_start(src, prefix, ready, t.id);
+    }
+
+    /// расчёт вырезки отдельным процессом (или чтение из кэша) для нынешнего задания
+    fn cut_start(&mut self, src: PathBuf, prefix: PathBuf, ready: bool, tid: &'static str) {
+        self.st.cut.run_job = Some(self.st.cut.job);
+        let (edge, soft) = (self.st.set.cut_edge as i32, self.st.set.cut_soft as usize);
+        let (n, tx) = (self.st.cut.job, self.tx.clone());
+        std::thread::spawn(move || {
+            let r = (|| {
+                let mut dev = String::new();
+                if !ready {
+                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                    let _ = std::fs::create_dir_all(cache_dir());
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.arg("cutout").arg(&src).arg(&prefix).arg(tid).stdin(std::process::Stdio::null());
+                    let out = crate::proc::owned(&mut cmd).output().map_err(|e| e.to_string())?;
+                    let text = String::from_utf8_lossy(&out.stdout);
+                    dev = text.lines().find_map(|l| l.strip_prefix("device ")).unwrap_or("").to_string();
+                    if !out.status.success() {
+                        let e = String::from_utf8_lossy(&out.stderr);
+                        return Err(e.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("сбой").trim().to_string());
+                    }
+                }
+                let mut c = Cut::load(&prefix).ok_or_else(|| crate::i18n::tr("кэш не читается").to_string())?;
+                c.bad = quality(&c);
+                refine(&mut c.mask, c.w as usize, c.h as usize, edge, soft);
+                Ok((c, dev))
+            })();
+            let _ = tx.send(Msg::Cut(n, r));
+        });
+        self.dirty(&SKind::Modal);
+    }
+
+    pub fn cut_ready(&mut self, n: u64, r: Result<(Cut, String), String>) {
+        // кончился расчёт: ждут другие обои — за них
+        if self.st.cut.run_job == Some(n) {
+            self.st.cut.run_job = None;
+            if std::mem::take(&mut self.st.cut.pending) && n != self.st.cut.job {
+                self.cut_resume();
+            }
+        }
+        let refined = std::mem::take(&mut self.st.cut.refining);
+        let again = std::mem::take(&mut self.st.cut.refine_again);
+        if n != self.st.cut.job {
+            return;
+        }
+        if refined {
+            if let Ok((c, _)) = r {
+                self.st.cut.held = Some(std::rc::Rc::new(c));
+                // новая маска — слой объекта один раз заново
+                self.st.cut.job += 1;
+                self.apply_cut(true);
+                self.dirty(&SKind::Modal);
+            }
+            if again {
+                self.cut_refine();
+            }
+            return;
+        }
+        self.st.cut.busy = false;
+        match r {
+            Ok((c, dev)) => {
+                self.st.cut.held = Some(std::rc::Rc::new(c));
+                if !dev.is_empty() {
+                    self.st.cut.device = dev;
+                }
+            }
+            Err(e) => self.st.cut.err = e,
+        }
+        self.apply_cut(true);
+        self.dirty(&SKind::Modal);
+    }
+
+    /// запустить отложенный расчёт для нынешних обоев
+    fn cut_resume(&mut self) {
+        let src = crate::wall::source(&self.st);
+        let t = tier(&self.st.set.cut_tier);
+        let (Some(src), false) = (src, self.st.cut.key.is_empty()) else {
+            self.st.cut.busy = false;
+            return;
+        };
+        let prefix = PathBuf::from(&self.st.cut.key);
+        let ready = with_ext(&prefix, ".mask.png").is_file() && with_ext(&prefix, ".depth.png").is_file();
+        self.cut_start(src, prefix, ready, t.id);
+    }
+
+    /// использовать ли посчитанную вырезку: решение вручную для этих обоев, иначе — годна ли она
+    /// (если включено «сам отключать»). Сменилось — слой объекта и автоместо часов пересобираются
+    pub fn apply_cut(&mut self, force: bool) {
+        let want = self.st.cut.held.clone().filter(|_| cut_use(&self.st));
+        if !force && want.is_some() == self.st.cut.data.is_some() {
+            return;
+        }
+        if want.is_some() != self.st.cut.data.is_some() {
+            self.st.cut.job += 1;
+        }
+        self.st.cut.data = want;
+        self.sync_wall_obj();
+    }
+
+    /// скачать модели выбранного уровня (curl, по файлу; ход — по размеру обрывка)
+    fn cut_download(&mut self) {
+        if self.st.cut.dl.is_some() {
+            return;
+        }
+        let t = tier(&self.st.set.cut_tier);
+        let total: u64 = t.files.iter().map(|f| f.size).sum();
+        self.st.cut.dl = Some((0, total));
+        self.st.cut.err.clear();
+        let tx = self.tx.clone();
+        let files: Vec<(&'static str, &'static str, u64)> = t.files.iter().map(|f| (f.name, f.url, f.size)).collect();
+        std::thread::spawn(move || {
+            let dir = models_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let mut done = 0u64;
+            for (name, url, size) in files {
+                let p = dir.join(name);
+                if let Some(d) = p.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                if std::fs::metadata(&p).is_ok_and(|m| m.len() == size) {
+                    done += size;
+                    continue;
+                }
+                let tmp = p.with_extension("part");
+                let child = crate::proc::curl(3600, size + (1 << 20)).args(["-f", "-L", "--retry", "3", "-o"]).arg(&tmp).arg(url).stdin(std::process::Stdio::null()).spawn();
+                let Ok(mut child) = child else {
+                    let _ = tx.send(Msg::CutDl(None, Err(crate::i18n::tr("нужен curl").to_string())));
+                    return;
+                };
+                let ok = loop {
+                    if let Ok(Some(st)) = child.try_wait() {
+                        break st.success();
+                    }
+                    let got = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+                    let _ = tx.send(Msg::CutDl(Some(done + got), Ok(())));
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                };
+                if !ok || std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0) != size || std::fs::rename(&tmp, &p).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                    let _ = tx.send(Msg::CutDl(None, Err(crate::tf!("не скачалось: {}", "download failed: {}", "falha ao baixar: {}", name))));
+                    return;
+                }
+                done += size;
+            }
+            let _ = tx.send(Msg::CutDl(None, Ok(())));
+        });
+        self.dirty(&SKind::Modal);
+    }
+
+    pub fn cut_dl(&mut self, got: Option<u64>, r: Result<(), String>) {
+        match (got, r) {
+            (Some(g), _) => {
+                if let Some(d) = &mut self.st.cut.dl {
+                    d.0 = g;
+                }
+            }
+            (None, r) => {
+                self.st.cut.dl = None;
+                if let Err(e) = r {
+                    self.st.cut.err = e;
+                }
+                self.st.cut.key.clear();
+                self.sync_cut();
+            }
+        }
+        self.dirty(&SKind::Modal);
+    }
+
+    /// кнопки раздела «объекты на обоях»; true — обработано
+    pub fn cut_click(&mut self, k: &str) -> bool {
+        match k {
+            "cut_tier" => {
+                self.st.set.cut_tier = next_tier(&self.st.set.cut_tier).into();
+                self.settings_changed();
+                self.sync_cut();
+            }
+            "cut_dl" => self.cut_download(),
+            "cut_del" => {
+                for f in tier(&self.st.set.cut_tier).files {
+                    let _ = std::fs::remove_file(models_dir().join(f.name));
+                }
+                self.st.cut.key.clear();
+                self.sync_cut();
+            }
+            "cut_redo" => {
+                let p = PathBuf::from(&self.st.cut.key);
+                let _ = std::fs::remove_file(with_ext(&p, ".mask.png"));
+                let _ = std::fs::remove_file(with_ext(&p, ".depth.png"));
+                self.st.cut.key.clear();
+                self.sync_cut();
+            }
+            // вручную наоборот тому, что сейчас; совпало с решением само — запись не нужна
+            "cut_toggle" => {
+                let name = cut_name(&self.st);
+                let now = self.st.cut.data.is_some();
+                let auto = auto_use(&self.st);
+                if !now == auto {
+                    self.st.set.cut_over.remove(&name);
+                } else {
+                    self.st.set.cut_over.insert(name, !now);
+                }
+                self.apply_cut(false);
+                self.settings_changed();
+            }
+            "cut_more" => self.st.cut.more = !self.st.cut.more,
+            "cut_view" => self.st.cut.view = (self.st.cut.view + 1) % 3,
+            _ => return false,
+        }
+        self.dirty(&SKind::Modal);
+        true
+    }
+}
+
+/// раздел «объекты на обоях» во вкладке «обои» (как в Hikari); возвращает низ
+pub fn tab(ui: &mut Ui, st: &State, b: R) -> i32 {
+    use crate::settings::opt_btn;
+    let s = &st.set;
+    let c = &st.cut;
+    let t = ui.t;
+    let half = (b.w - 20) / 2;
+    let (lx, rx) = (b.x, b.x + half + 20);
+    let mut y = crate::settings::title(ui, b.x, b.y, b.w, "объекты на обоях");
+    let faint = t.text_faint;
+    ui.toggle(R::new(b.x, y, b.w, 34), "искать объекты", "нейросеть (BiRefNet / U²-Net + Depth Anything) для часов за объектом", s.cut_on, Act::SBool("cut_on"));
+    y += 42;
+    let tr = tier(&s.cut_tier);
+    opt_btn(ui, R::new(lx, y, half, 26), "модель", &tier_label(tr), Act::SCycle("cut_tier"));
+    let got = have(tr);
+    match c.dl {
+        Some((d, all)) => {
+            let k = d as f32 / all.max(1) as f32;
+            let r = R::new(rx, y + 12, half, 8);
+            ui.cv.fill(r, t.border.alpha(0.6));
+            ui.cv.fill(R::new(r.x, r.y, (r.w as f32 * k) as i32, r.h), t.red);
+            ui.text_in(crate::font::PX, R::new(rx, y - 6, half, 16), &format!("{} / {}", mb(d), mb(all)), faint);
+        }
+        None if got => {
+            ui.button(R::new(rx, y, half, 26), "удалить модель", "trash", Tone::Plain, false, true, Act::SCycle("cut_del"));
+        }
+        None => {
+            ui.button(R::new(rx, y, half, 26), "скачать", "down", Tone::Primary, false, true, Act::SCycle("cut_dl"));
+        }
+    }
+    y += 36;
+    // что сейчас: нет движка / нет модели / считает / готово / ошибка
+    let src = crate::wall::source(st);
+    let (msg, bad) = if runtime().is_none() {
+        (crate::i18n::tr("нет onnxruntime: поставь пакет onnxruntime-cpu (или -cuda / -rocm для видеокарты)").to_string(), true)
+    } else if !c.err.is_empty() {
+        (c.err.clone(), true)
+    } else if src.is_none() {
+        (crate::i18n::tr("пиксельные обои из палитры — объекты не нужны").to_string(), false)
+    } else if !s.cut_on && !crate::wallobj::has_depth_clock(st) {
+        (String::new(), false)
+    } else if !got {
+        (crate::i18n::tr("скачай модель — без неё часы не прячутся за объектом").to_string(), false)
+    } else if c.busy {
+        (crate::i18n::tr("ищу объекты…").to_string(), false)
+    } else if c.data.is_some() {
+        let d = if c.device.is_empty() { String::new() } else { format!(" · {}", c.device) };
+        (format!("{}{d}", crate::i18n::tr("объекты найдены")), false)
+    } else if let Some(h) = &c.held {
+        // посчитано, но не используется: само (неудачная) или вручную
+        match (h.bad, s.cut_over.contains_key(&cut_name(st))) {
+            (Some(why), false) => (crate::tf!("вырезка неудачная: {} — объект на этих обоях выключен", "bad cutout: {} — object layer is off for this wallpaper", "recorte ruim: {} — camada de objeto desligada neste papel", crate::i18n::tr(why)), true),
+            _ => (crate::i18n::tr("на этих обоях объект не используется").to_string(), false),
+        }
+    } else {
+        (String::new(), false)
+    };
+    if !msg.is_empty() {
+        y += ui.wrap(crate::font::PX, R::new(b.x, y, b.w, 40), &msg, if bad { t.ember } else { faint }, 2) + 8;
+    }
+    if c.held.is_some() {
+        ui.button(R::new(b.x, y, b.w, 26), if c.more { "свернуть" } else { "ещё настройки" }, if c.more { "up" } else { "down" }, Tone::Ghost, false, true, Act::SCycle("cut_more"));
+        y += 34;
+        if !c.more {
+            return y;
+        }
+        ui.button(R::new(lx, y, half, 26), "пересчитать", "reboot", Tone::Plain, false, !c.busy, Act::SCycle("cut_redo"));
+        let (label, icon) = if c.data.is_some() { ("не использовать на этих обоях", "close") } else { ("всё равно использовать", "check") };
+        ui.button(R::new(rx, y, half, 26), label, icon, Tone::Plain, false, true, Act::SCycle("cut_toggle"));
+        y += 34;
+        ui.toggle(R::new(b.x, y, b.w, 34), "сам отключать неудачную вырезку", "отсеивает узоры и размытые маски по карте глубины", s.cut_auto, Act::SBool("cut_auto"));
+        y += 42;
+        // край маски: светлый ореол из неба — сжать, рваный край — смягчить
+        ui.slider(
+            R::new(lx, y, half, 40),
+            "край объекта",
+            (s.cut_edge + 6.0) / 12.0,
+            &if s.cut_edge > 0.0 { format!("+{} px", s.cut_edge as i32) } else { format!("{} px", s.cut_edge as i32) },
+            12,
+            Act::SSlider("cut_edge", -6.0, 6.0, 12),
+        );
+        ui.slider(
+            R::new(rx, y, half, 40),
+            "мягкость края",
+            s.cut_soft / 6.0,
+            &format!("{} px", s.cut_soft as i32),
+            6,
+            Act::SSlider("cut_soft", 0.0, 6.0, 6),
+        );
+        y += 48;
+    }
+    y
+}
+
+// ── процесс расчёта ─────────────────────────────────────────────────────────
+
+/// `yami-shell cutout КАРТИНКА ПРЕФИКС [уровень]` → ПРЕФИКС.mask.png, ПРЕФИКС.depth.png
+pub fn cli(a: &[&str]) -> i32 {
+    let (Some(src), Some(out)) = (a.first(), a.get(1)) else {
+        eprintln!("{}", crate::tf!("как: yami cutout КАРТИНКА ПРЕФИКС [potato|normal|quality]", "usage: yami cutout IMAGE PREFIX [potato|normal|quality]", "uso: yami cutout IMAGEM PREFIXO [potato|normal|quality]"));
+        return 2;
+    };
+    let t = tier(a.get(2).copied().unwrap_or("normal"));
+    // расчёт фоновый: ниже по приоритету всего остального, шелл и окна не тормозят
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 15);
+    }
+    match infer::run(Path::new(src), t) {
+        Ok((c, dev, ms)) => {
+            let out = Path::new(out);
+            let save = |ext: &str, v: &[u8]| image::save_buffer(with_ext(out, ext), v, c.w as u32, c.h as u32, image::ExtendedColorType::L8);
+            if let Err(e) = save(".mask.png", &c.mask).and_then(|_| save(".depth.png", &c.depth)) {
+                eprintln!("{e}");
+                return 1;
+            }
+            println!("device {dev}");
+            println!("time {ms} ms");
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+mod infer {
+    use super::{runtime, Cut, Seg, Tier, SIDE};
+    use image::{imageops::FilterType, RgbImage};
+    use ort::ep;
+    use ort::session::Session;
+    use ort::value::TensorRef;
+    use std::path::Path;
+
+    const IMAGENET: ([f32; 3], [f32; 3]) = ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
+
+    fn e<E: std::fmt::Display>(x: E) -> String {
+        x.to_string()
+    }
+
+    /// NCHW float: (пиксель/255 − среднее) / разброс
+    fn tensor(img: &RgbImage, norm: ([f32; 3], [f32; 3])) -> Vec<f32> {
+        let (w, h) = img.dimensions();
+        let n = (w * h) as usize;
+        let mut v = vec![0f32; 3 * n];
+        for (i, p) in img.pixels().enumerate() {
+            for c in 0..3 {
+                v[c * n + i] = (p[c] as f32 / 255.0 - norm.0[c]) / norm.1[c];
+            }
+        }
+        v
+    }
+
+    /// плоскость w×h float → u8 нужного размера (растяжение по min–max, бережно к выбросам)
+    fn plane(v: &[f32], w: u32, h: u32, ow: u32, oh: u32, sigmoid: bool) -> Vec<u8> {
+        let v: Vec<f32> = if sigmoid { v.iter().map(|x| 1.0 / (1.0 + (-x).exp())).collect() } else { v.to_vec() };
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for &x in &v {
+            if x.is_finite() {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+        }
+        let k = if sigmoid { 1.0 } else { (hi - lo).max(1e-6) };
+        let lo = if sigmoid { 0.0 } else { lo };
+        let g = image::GrayImage::from_fn(w, h, |x, y| {
+            let t = ((v[(y * w + x) as usize] - lo) / k).clamp(0.0, 1.0);
+            image::Luma([(t * 255.0).round() as u8])
+        });
+        image::imageops::resize(&g, ow, oh, FilterType::Triangle).into_raw()
+    }
+
+    /// сессия на видеокарте, если выйдет (CUDA, ROCm, OpenVINO — по очереди, каждая с ошибкой
+    /// при отказе, а не молча на процессоре), иначе на процессоре; и чем она считает
+    fn session(env: &ort::environment::Environment, p: &Path, gpu: bool) -> Result<(Session, &'static str), String> {
+        let name = || p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        if gpu {
+            // память видеокарты бережно: 4 ГБ хватает только без жадной арены и рабочих буферов
+            let cuda = ep::CUDA::default()
+                .with_arena_extend_strategy(ep::ArenaExtendStrategy::SameAsRequested)
+                .with_conv_max_workspace(false)
+                .with_conv_algorithm_search(ep::cuda::ConvAlgorithmSearch::Heuristic)
+                .build()
+                .error_on_failure();
+            let tries = [("CUDA", cuda), ("ROCm", ep::ROCm::default().build().error_on_failure()), ("OpenVINO", ep::OpenVINO::default().build().error_on_failure())];
+            for (dev, prov) in tries {
+                let Ok(mut b) = Session::builder(env).map_err(e)?.with_execution_providers([prov]) else { continue };
+                if let Ok(s) = b.commit_from_file(p) {
+                    return Ok((s, dev));
+                }
+            }
+        }
+        // на процессоре — половина ядер: рабочий стол не должен вставать, пока считается
+        let threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) / 2).clamp(1, 4);
+        let s = Session::builder(env).map_err(e)?.with_intra_threads(threads).map_err(e)?.commit_from_file(p).map_err(|x| format!("{}: {x}", name()))?;
+        Ok((s, "CPU"))
+    }
+
+    type Plane = (Vec<f32>, u32, u32);
+
+    /// модель на картинке: на видеокарте, а не влезла (мало памяти) — заново на процессоре
+    fn run_model(env: &ort::environment::Environment, p: &Path, img: &RgbImage, norm: ([f32; 3], [f32; 3])) -> Result<(Plane, &'static str), String> {
+        let (mut s, dev) = session(env, p, true)?;
+        match infer(&mut s, img, norm) {
+            Ok(r) => Ok((r, dev)),
+            Err(_) if dev != "CPU" => {
+                drop(s);
+                let (mut s, dev) = session(env, p, false)?;
+                Ok((infer(&mut s, img, norm)?, dev))
+            }
+            Err(x) => Err(x),
+        }
+    }
+
+    /// cuDNN 9.2x не отдаёт старые функции (…_v7) через libcudnn.so, а модуль CUDA onnxruntime
+    /// собран под прежнюю раскладку: без них он не грузится и всё молча считается на процессоре.
+    /// Подгрузить части cuDNN заранее и глобально — символы найдутся
+    fn preload_cudnn() {
+        for lib in ["libcudnn_graph.so.9", "libcudnn_ops.so.9", "libcudnn_cnn.so.9", "libcudnn_adv.so.9"] {
+            let c = std::ffi::CString::new(lib).unwrap_or_default();
+            unsafe {
+                libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL);
             }
         }
     }
-    Img { w: wall.w, h: wall.h, px }
-}
 
-/// компактное превью переднего плана (256×144) для живого предпросмотра в настройках обоев
-fn make_preview(wall: &Img, mask: &GrayMask, pw: i32, ph: i32) -> Img {
-    let (sw, sh) = (wall.w as usize, wall.h as usize);
-    let mut px = Vec::with_capacity((pw * ph) as usize);
-    for y in 0..ph as usize {
-        let v = y as f32 / (ph - 1).max(1) as f32;
-        let sy = ((v * (sh - 1) as f32).round() as usize).min(sh - 1);
-        for x in 0..pw as usize {
-            let u = x as f32 / (pw - 1).max(1) as f32;
-            let sx = ((u * (sw - 1) as f32).round() as usize).min(sw - 1);
-            let a = sample_mask(mask, u, v);
-            if a == 0 {
-                px.push(0);
+    /// один прогон: картинка w×h → первая выходная плоскость (её w, h)
+    fn infer(s: &mut Session, img: &RgbImage, norm: ([f32; 3], [f32; 3])) -> Result<(Vec<f32>, u32, u32), String> {
+        let (w, h) = img.dimensions();
+        let data = tensor(img, norm);
+        let name = s.inputs()[0].name().to_string();
+        // DA3 ждёт ещё ось видов: [1,1,3,H,W]
+        let rank = s.inputs()[0].dtype().tensor_shape().map_or(4, |d| d.len());
+        let dims: Vec<usize> = if rank == 5 { vec![1, 1, 3, h as usize, w as usize] } else { vec![1, 3, h as usize, w as usize] };
+        let input = TensorRef::from_array_view((dims, &data[..])).map_err(e)?;
+        let out = s.run(ort::inputs![name => input]).map_err(e)?;
+        let (shape, v) = out[0].try_extract_tensor::<f32>().map_err(e)?;
+        // [1,1,H,W] или [1,H,W]: две последние оси — размер
+        let d: Vec<i64> = shape.iter().copied().collect();
+        let (oh, ow) = (d[d.len() - 2] as u32, d[d.len() - 1] as u32);
+        let v = &v[..(ow * oh) as usize];
+        // fp16-сеть на видеокарте переполняется: одни NaN — ошибка, run_model пересчитает на процессоре
+        if !v.iter().any(|x| x.is_finite()) {
+            return Err(crate::i18n::tr("сеть вернула NaN").to_string());
+        }
+        Ok((v.to_vec(), ow, oh))
+    }
+
+    /// ort говорит только «dlopen failed» — спросить у самого dlopen, чего не хватает (часто
+    /// библиотеки другой версии после неполного обновления системы)
+    fn why_not(lib: &Path) -> Result<(), String> {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(lib.as_os_str().as_bytes()).map_err(e)?;
+        unsafe {
+            let h = libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+            if h.is_null() {
+                let m = libc::dlerror();
+                let m = if m.is_null() { String::new() } else { std::ffi::CStr::from_ptr(m).to_string_lossy().into_owned() };
+                let m = m
+                    .split(": ")
+                    .next()
+                    .filter(|x| x.starts_with("lib") && !x.contains("onnxruntime"))
+                    .map(|x| crate::tf!("onnxruntime не грузится: нет {} — обнови систему", "onnxruntime failed to load: missing {} — update your system", "onnxruntime falhou: falta {} — atualize o sistema", x))
+                    .unwrap_or(m);
+                return Err(m);
+            }
+            libc::dlclose(h);
+        }
+        Ok(())
+    }
+
+    pub fn run(src: &Path, t: &Tier) -> Result<(Cut, String, u128), String> {
+        let t0 = std::time::Instant::now();
+        let lib = runtime().ok_or_else(|| crate::i18n::tr("onnxruntime не найден").to_string())?;
+        why_not(&lib)?;
+        preload_cudnn();
+        let env = ort::init_from(&lib).map_err(e)?.with_name("yami").build().map_err(e)?;
+        let img = image::open(src).map_err(e)?.into_rgb8();
+        let (iw, ih) = img.dimensions();
+        let k = SIDE as f32 / iw.max(ih) as f32;
+        let (ow, oh) = (((iw as f32 * k).round() as u32).max(1), ((ih as f32 * k).round() as u32).max(1));
+        let dir = super::models_dir();
+
+        // объект
+        let (side, norm, sig) = match t.seg {
+            Seg::Biref => (1024, IMAGENET, true),
+            Seg::U2 => (320, IMAGENET, false),
+        };
+        let (mask, dev0) = {
+            let x = image::imageops::resize(&img, side, side, FilterType::Triangle);
+            let ((v, w, h), dev) = run_model(&env, &dir.join(t.files[0].name), &x, norm)?;
+            (plane(&v, w, h, ow, oh, sig), dev)
+        };
+
+        // глубина: короткая сторона depth_side, обе кратны 14
+        let (depth, dev1) = {
+            let k = t.depth_side as f32 / iw.min(ih) as f32;
+            let r14 = |v: f32| ((v / 14.0).round() as u32).max(1) * 14;
+            let x = image::imageops::resize(&img, r14(iw as f32 * k), r14(ih as f32 * k), FilterType::Triangle);
+            let ((v, w, h), dev) = run_model(&env, &dir.join(t.files[1].name), &x, IMAGENET)?;
+            let v = if t.depth_far { v.iter().map(|d| 1.0 / d.max(1e-3)).collect() } else { v };
+            (plane(&v, w, h, ow, oh, false), dev)
+        };
+        // чем считалось на самом деле: объект и глубина могут разойтись (не влезло в видеокарту)
+        let dev = if dev0 == dev1 { dev0.to_string() } else { format!("{dev0} + {dev1}") };
+        let mut c = Cut { w: ow as i32, h: oh as i32, mask, depth, bad: None };
+        // нейросеть объекта не нашла (мост, здание во весь кадр) — ближний план из глубины
+        if super::quality(&c).is_some() {
+            let old = std::mem::replace(&mut c.mask, super::depth_mask(&c.depth));
+            if super::quality(&c).is_some() {
+                c.mask = old;
             } else {
-                px.push(((a as u32) << 24) | (wall.px[sy * sw + sx] & 0x00ff_ffff));
+                eprintln!("mask from depth");
             }
         }
-    }
-    Img { w: pw, h: ph, px }
-}
-
-fn cache_path(key: &str) -> PathBuf {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in key.as_bytes() {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    let base = std::env::var("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|_| {
-        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache")
-    });
-    base.join("yami/wallmask").join(format!("{h:016x}.png"))
-}
-
-fn load_cache(key: &str) -> Option<GrayMask> {
-    let path = cache_path(key);
-    let meta = fs::symlink_metadata(&path).ok()?;
-    if !meta.file_type().is_file() || meta.len() > 2 * 1024 * 1024 {
-        return None;
-    }
-    let img = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_luma8();
-    let (w, h) = img.dimensions();
-    if w == 0 || h == 0 || w as usize > WORK_MAX + 2 || h as usize > WORK_MAX + 2 {
-        return None;
-    }
-    Some(GrayMask { w: w as usize, h: h as usize, a: img.into_raw() })
-}
-
-fn save_cache(key: &str, m: &GrayMask) {
-    let path = cache_path(key);
-    let Some(dir) = path.parent() else { return };
-    if fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    let Some(buf) = image::GrayImage::from_raw(m.w as u32, m.h as u32, m.a.clone()) else { return };
-    let tmp = path.with_extension("png.tmp");
-    if buf.save(&tmp).is_ok() {
-        let _ = fs::rename(&tmp, &path);
+        Ok((c, dev, t0.elapsed().as_millis()))
     }
 }
 
 #[cfg(test)]
-mod tests {
+mod quality_tests {
     use super::*;
 
-    #[test]
-    fn auto_mask_separates_centered_subject_from_uniform_background() {
-        // синий фон 120×80 и контрастный розовый персонаж по центру
-        let (w, h) = (120i32, 80i32);
-        let mut px = vec![0xff1a_2240u32; (w * h) as usize];
-        for y in 20..76 {
-            for x in 42..78 {
-                px[(y * w + x) as usize] = 0xffd8_4878;
+    fn cut(w: i32, h: i32, f: impl Fn(i32, i32) -> (u8, u8)) -> Cut {
+        let (mut mask, mut depth) = (vec![], vec![]);
+        for y in 0..h {
+            for x in 0..w {
+                let (m, d) = f(x, y);
+                mask.push(m);
+                depth.push(d);
             }
         }
-        let wall = Img { w, h, px };
-        let mask = auto_mask(&wall, 0.38, 0, 0, false);
-        assert_eq!((mask.w, mask.h), (120, 80));
-        // угол — фон (0), центр объекта — передний план (255)
-        assert_eq!(mask.a[2 * 120 + 2], 0, "top-left corner must be background");
-        assert_eq!(mask.a[2 * 120 + 117], 0, "top-right corner must be background");
-        assert_eq!(mask.a[48 * 120 + 60], 255, "center subject must be foreground");
+        Cut { w, h, mask, depth, bad: None }
     }
 
     #[test]
-    fn invert_flips_foreground_and_background() {
-        let (w, h) = (80i32, 60i32);
-        let mut px = vec![0xff10_1828u32; (w * h) as usize];
-        for y in 15..55 {
-            for x in 25..55 {
-                px[(y * w + x) as usize] = 0xfff0_8060;
-            }
-        }
-        let wall = Img { w, h, px };
-        let normal = auto_mask(&wall, 0.38, 0, 0, false);
-        let inverted = auto_mask(&wall, 0.38, 0, 0, true);
-        assert!(normal.a[35 * 80 + 40] > 200);
-        assert!(inverted.a[35 * 80 + 40] < 50);
-        assert!(inverted.a[2 * 80 + 2] > 200);
+    fn subject_in_front_passes_pattern_and_empty_fail() {
+        // фигура посередине и ближе фона
+        let fig = |x: i32, y: i32| (x - 256).pow(2) + (y - 200).pow(2) < 90 * 90;
+        let good = cut(512, 320, |x, y| if fig(x, y) { (255, 220) } else { (0, 60) });
+        assert_eq!(quality(&good), None);
+        assert!(quality(&cut(512, 320, |_, _| (0, 128))).is_some());
+        // полоса во всю ширину, а глубина её не видит
+        let band = cut(512, 320, |_, y| (if (150..190).contains(&y) { 255 } else { 0 }, (y / 2) as u8));
+        assert!(quality(&band).is_some());
+        // размытая неуверенная маска
+        assert!(quality(&cut(512, 320, |x, _| ((x % 120) as u8 + 60, 100))).is_some());
     }
 }

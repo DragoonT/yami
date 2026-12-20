@@ -34,6 +34,8 @@ zbus = { version = "5", default-features = false, features = ["blocking-api", "a
 # and reads peer credentials there); 1.6 lets them exit after 500 ms idle
 blocking = "=1.6.2"
 libc = "0.2"
+# вырезка объектов на обоях (cutout.rs): системный onnxruntime подгружается динамически (CPU/CUDA/ROCm/OpenVINO)
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22", "cuda", "rocm", "openvino"] }
 
 [workspace]
 members = ["dev", "px", "agents"]

@@ -148,7 +148,6 @@ impl App {
         }
         if self.st.modal == Some(Modal::Settings) {
             self.sets_free();
-            self.st.wall_obj_prev = None;
             self.welcome_park();
             self.st.wifi_target.clear();
             self.st.wifi_pass.wipe();

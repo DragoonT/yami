@@ -1283,10 +1283,15 @@ impl App {
             let (ww, wh) = size_of(&w);
             let (mut x, mut y) = (w.x, w.y);
             if x < 0 || y < 0 {
-                // место по умолчанию — у левого края, за боковым баром, если он там
-                x = left + 48;
-                y = auto_y;
-                auto_y += wh + 16;
+                if w.kind == "clock" && w.depth_behind && self.st.cut.data.is_some() {
+                    let (ow, oh) = self.output_size(&out);
+                    (x, y) = crate::wallobj::place(&self.st, ow, oh, ww, wh, top);
+                } else {
+                    // место по умолчанию — у левого края, за боковым баром, если он там
+                    x = left + 48;
+                    y = auto_y;
+                    auto_y += wh + 16;
+                }
             }
             let (x0, x1, y0, y1) = self.widget_bounds(&out, ww, wh);
             x = x.clamp(x0.min(x1), x1.max(x0));
@@ -1321,9 +1326,10 @@ impl App {
             }
         }
         self.widget_contrast();
+        self.sync_cut();
         self.sync_wall_obj();
         // при выходе из режима расстановки пересоздаём оверлей переднего плана поверх опущенных часов
-        if !self.st.editing && crate::wallobj::has_depth_clock(&self.st) && self.st.wall_obj.is_some() {
+        if !self.st.editing && crate::wallobj::on(&self.st) && self.st.wall_obj.is_some() {
             self.mount_wall_obj();
         }
     }

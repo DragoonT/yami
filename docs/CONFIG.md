@@ -172,11 +172,12 @@ file for one run. The files are reread when they change.
 | `wallFit` | `"fill"` | `fill`: cover the screen, crop the rest; `fit`: the whole image, margins in the background colour |
 | `wallPixel` | `1` | pixel cells of your image: 1 as is, 2…8 → cells of 2, 3, 4, 6, 8, 12, 16 px |
 | `wallTone` | `""` | colouring of your image: `""` as is, `tint` the accent's shades, `palette` palette tones with Bayer dithering |
-| `wallMask` | `""` | optional path to a custom PNG foreground mask for clock-behind-subject (`depthBehind`); empty = built-in automatic cutout cached in `~/.cache/yami/wallmask/` |
-| `wallMaskThresh` | `0.38` | automatic foreground cutout threshold (`0.05`…`0.95`) |
-| `wallMaskGrow` | `1` | expand or shrink the foreground mask edge in pixels (`-8`…`8`) |
-| `wallMaskFeather` | `1` | soften the foreground mask edge in pixels (`0`…`6`) |
-| `wallMaskInvert` | `false` | swap foreground and background in the wallpaper depth mask |
+| `cutOn` | `false` | enable ONNX neural wallpaper object cutout (BiRefNet / U²-Net + Depth Anything via dynamic system `libonnxruntime.so`) for clock-behind-subject (`depthBehind`); cache in `~/.cache/yami/walls/`, models in `~/.local/share/yami/models/` |
+| `cutTier` | `"normal"` | ONNX model tier: `potato` (U²-Net-p + DA2 small), `normal` (BiRefNet-lite fp16 + DA2 small), `quality` (BiRefNet-general + DA3 small) |
+| `cutAuto` | `true` | automatically disable cutouts that fail depth/edge quality checks (patterns, empty or blurry masks) |
+| `cutOver` | `{}` | per-wallpaper manual override map (cache hash → `true`/`false`) for keeping or skipping a cutout |
+| `cutEdge` | `0.0` | expand or shrink the cutout mask edge in pixels (`-6`…`6`) |
+| `cutSoft` | `0.0` | soften the cutout mask edge in pixels (`0`…`6`) |
 | `wallDim` | `0.0` | darken the wallpaper towards the background colour, 0…0.8 |
 | `wallAccent` | `false` | take the accent from your image, again with every new one; the whole palette follows it (background, panels, borders, the 16 terminal colours, every recoloured program and template). Settings → color → «palette from the wallpaper» or `yami palette wallpaper`; picking a colour by hand (also `yami config set accent`) turns it off |
 | `wallScheme` | `tonal` | how the wallpaper's colour becomes the accent: `tonal`, `vibrant` (the most saturated hue), `content` (as in the picture), `muted`, `mono` |

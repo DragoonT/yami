@@ -181,7 +181,7 @@ pub fn write_yami(set: &Settings) {
         }
     }
     t.push_str("\n// the shell (a second copy exits by itself) and the clipboard history\n");
-    t.push_str("spawn-sh-at-startup \"n=0; until yami-shell; do n=$((n+1)); [ $n -ge 10 ] && break; sleep 1; done\"\n");
+    t.push_str("spawn-sh-at-startup \"PATH=\\\"$HOME/.local/bin:$PATH\\\"; n=0; until yami-shell; do n=$((n+1)); [ $n -ge 10 ] && break; sleep 1; done\"\n");
     // менеджеры паролей ставят x-kde-passwordManagerHint — такие записи не попадают в историю буфера
     t.push_str("spawn-sh-at-startup \"wl-paste --type text --watch sh -c 'wl-paste --list-types 2>/dev/null | grep -qx x-kde-passwordManagerHint || cliphist store'\"\n");
     t.push_str("spawn-sh-at-startup \"wl-paste --type image --watch cliphist store\"\n");

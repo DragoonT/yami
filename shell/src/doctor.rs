@@ -235,9 +235,15 @@ pub fn run(y: &Sty) -> i32 {
         println!("   {}  {}", y.bold(&n.line()), y.dim("yami update need --run"));
     }
     y.section(&crate::tf!("настройки", "config", "configuração"));
-    let (bad, unknown) = crate::config::Settings::problems(&crate::cli::file_json());
-    if bad.is_empty() && unknown.is_empty() {
+    let (raw_cfg, cfg_errs) = crate::config::load_raw_layers();
+    let (bad, unknown) = crate::config::Settings::problems(&raw_cfg);
+    if cfg_errs.is_empty() && bad.is_empty() && unknown.is_empty() {
         line(y, &y.ok("✓"), "shell.json", &crate::config::settings_path().display().to_string());
+    }
+    for (p, e) in &cfg_errs {
+        problems += 1;
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+        line(y, &y.bad("✕"), &name, e);
     }
     for k in &bad {
         problems += 1;

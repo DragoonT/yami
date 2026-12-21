@@ -33,8 +33,8 @@ impl App {
                 if full_list {
                     self.session_restore();
                 }
-                // «стол» при входе: окна пришли — делаем их плавающими
-                if !had_windows && !self.st.niri.wins.is_empty() && self.st.niri.stacking {
+                // «стол» при входе: полный список окон пришёл — делаем их плавающими (единичное новое окно уже обработал niri::handle)
+                if full_list && !had_windows && !self.st.niri.wins.is_empty() && self.st.niri.stacking {
                     let on = self.st.niri.stacking;
                     self.st.niri.set_stacking(on);
                 }
@@ -91,6 +91,10 @@ impl App {
                 }
             }
             Msg::Art(url, img) => {
+                if self.st.art.len() >= 12 && !self.st.art.contains_key(&url) {
+                    let keep = self.st.media.art.clone();
+                    self.st.art.retain(|k, _| *k == keep);
+                }
                 self.st.art.insert(url, img.map(std::rc::Rc::new));
                 self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Widget(_)));
             }
@@ -258,6 +262,12 @@ impl App {
             }
             Msg::SetAdded(r) => self.sets_added(r),
             Msg::DesktopChanged => self.desktop_reload(),
+            Msg::BatHist(samples) => {
+                self.st.bat_hist.merge_loaded(samples);
+                if self.st.popup_is("profile") {
+                    self.dirty(&SKind::Popup);
+                }
+            }
         }
     }
 

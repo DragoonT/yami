@@ -360,12 +360,25 @@ pub fn key_of(set: &crate::config::Settings, b: &Bind) -> String {
     set.binds.get(b.id).cloned().unwrap_or_else(|| b.key.to_string())
 }
 
+/// потолок пользовательских сочетаний (синхронно с sanitize)
+pub const MAX_CUSTOM: usize = 64;
+
 /// сочетание годится в KDL как есть: только буквы, цифры, «+» и «_» (Mod+Shift+Return,
-/// XF86AudioRaiseVolume). Из файла настроек или чужого импорта может прийти что угодно — с
-/// кавычками и скобками строка дописала бы в binds свои команды
+/// XF86AudioRaiseVolume) и только известные модификаторы до последней клавиши. Из файла настроек
+/// или чужого импорта может прийти что угодно — с кавычками и скобками строка дописала бы команды
 pub fn key_ok(k: &str) -> bool {
     let tail_ok = if let Some(p) = k.strip_suffix("++") { !p.is_empty() && !p.ends_with('+') } else { !k.ends_with('+') };
-    !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '_') && !k.starts_with('+') && tail_ok
+    if k.is_empty() || k.len() > 64 || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '_') || k.starts_with('+') || !tail_ok {
+        return false;
+    }
+    let (mods, key) = split_combo(k);
+    !key.is_empty()
+        && mods.iter().all(|m| {
+            matches!(
+                m.to_ascii_lowercase().as_str(),
+                "mod" | "super" | "win" | "mod4" | "ctrl" | "control" | "alt" | "mod1" | "shift" | "iso_level3_shift" | "mod5"
+            )
+        })
 }
 
 /// строка KDL: кавычки и обратная косая экранируются, переводы строк — \n (в строке KDL 2 их
@@ -743,7 +756,8 @@ fn custom_rows(ui: &mut Ui, st: &State, list: R, mut ry: i32) -> i32 {
     ry += 32;
     let br = R::new(list.x, ry, 160, 26);
     if inside(br) {
-        ui.button(br, "добавить", "plus", Tone::Plain, false, !k.new_key.is_empty() && !k.cmd.text.trim().is_empty(), Act::KeyAdd);
+        let ok = st.set.custom_binds.len() < MAX_CUSTOM && !k.new_key.is_empty() && !k.cmd.text.trim().is_empty();
+        ui.button(br, "добавить", "plus", Tone::Plain, false, ok, Act::KeyAdd);
     }
     ry + 32
 }
@@ -773,6 +787,9 @@ impl App {
                 }
             }
             Act::KeyAdd => {
+                if self.st.set.custom_binds.len() >= MAX_CUSTOM {
+                    return true;
+                }
                 let cmd = self.st.keys.cmd.text.trim().to_string();
                 let key = std::mem::take(&mut self.st.keys.new_key);
                 if !cmd.is_empty() && !key.is_empty() {

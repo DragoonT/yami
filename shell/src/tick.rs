@@ -9,9 +9,14 @@ use std::time::{Duration, Instant};
 impl App {
     // ── тик: часы, датчики, файл настроек ───────────────────────────────────
     pub(crate) fn tick_interval(&self) -> Duration {
-        let fast = !self.st.notifs.popups.is_empty() || self.st.osd.is_some() || self.st.field_focus.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher);
-        let fast = fast || self.st.upd.busy.is_some() || self.st.dock_leave.is_some() || !self.st.dock_bounce.is_empty();
-        let ms = if fast { 100 } else { 1000 };
+        let fast = !self.st.notifs.popups.is_empty()
+            || self.st.osd.is_some()
+            || self.st.upd.busy.is_some()
+            || self.st.dock_leave.is_some()
+            || !self.st.dock_bounce.is_empty();
+        // мигание курсора раз в 500 мс — не будим цикл 10 раз/с ради замка или поля ввода
+        let blink = self.st.field_focus.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher);
+        let ms = if fast { 100 } else if blink { 500 } else { 1000 };
         // текст песни с метками: следующий тик — к смене строки, а не через секунду
         let next = self.lyrics_live().then(|| self.st.lyrics.next_in(self.st.media.now_pos())).flatten().map(|s| (s * 1000.0) as u64 + 20);
         Duration::from_millis(next.map_or(ms, |n| n.clamp(40, ms)))
@@ -25,7 +30,7 @@ impl App {
     /// батарея садится: одно уведомление на 10% и одно на 5%, пока не поставят на зарядку
     pub(crate) fn bat_check(&mut self) {
         let Some(b) = self.st.sys.bat else { return };
-        self.st.bat_hist.record(b);
+        self.st.bat_hist.record_async(b, &self.tx);
         if b.charging || b.plugged {
             self.st.bat_warn = 0;
             return;

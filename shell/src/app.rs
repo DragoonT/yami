@@ -208,8 +208,8 @@ pub enum Msg {
     PhoneErr(String),
     /// папка для присланного с телефона выбрана (yami-files --pick dir)
     PhoneDir(String),
-    /// резервные копии: список и итог последнего дела
-    Backups(Vec<crate::backups::Entry>, Result<String, String>),
+    /// резервные копии: список и итог дела (None — просто обновление списка, busy не трогаем)
+    Backups(Vec<crate::backups::Entry>, Option<Result<String, String>>),
     /// свои темы (themetab.rs): список, что сделано, применена ли тема (перечитать настройки)
     Themes(Vec<crate::bundle::Card>, String, bool),
     /// yami подключён к конфигу niri или убран из него (нить кнопки во вкладке «система»)
@@ -245,6 +245,8 @@ pub enum Msg {
     Update(crate::update::Info),
     /// содержимое папки рабочего стола изменилось (inotify, desktop.rs)
     DesktopChanged,
+    /// история батареи загружена в фоне (bathist.rs)
+    BatHist(Vec<crate::bathist::BatSample>),
 }
 
 pub struct Res {
@@ -567,9 +569,9 @@ pub(crate) const LOCK_BASE: u32 = u32::MAX - 64;
 
 impl State {
     pub fn new(set: Settings, niri: Niri) -> State {
-        let _ = yami_px::look::Look::from_json(&set.style_value(), Some(set.light));
+        let look = yami_px::look::Look::from_json(&set.style_value(), Some(set.light));
         State {
-            t: Theme::new(set.accent_rgb(), set.tint, set.glass, set.lift, set.inner, set.light).apply(),
+            t: look.theme,
             niri,
             sys: Sys::new(),
             apps: icons::load_apps(),
@@ -758,7 +760,6 @@ pub fn run() {
     crate::i18n::set(&set.lang);
     let iset = icon_set(&set.icon_theme);
     let mut icons = Icons::new(&iset);
-    icons.set_style(Theme::new(set.accent_rgb(), set.tint, set.glass, set.lift, set.inner, set.light).icon_ramp(), set.icon_pixel, set.icon_tint);
     let set_saved = set.to_json();
     let set_font = set.font_family();
 
@@ -766,6 +767,7 @@ pub fn run() {
     niri.stacking = niri.stacking || set.stacking;
 
     let mut st = State::new(set, niri);
+    icons.set_style(st.t.icon_ramp(), st.set.icon_pixel, st.set.icon_tint);
     st.notifs.leave_s = crate::notif::leave_s(&st.set);
 
     let mut app = App {
@@ -926,7 +928,8 @@ pub fn run() {
         if ev.dispatch(Some(Duration::from_secs(1)), &mut app).is_err() {
             break;
         }
-        if STOP_SIG.swap(false, std::sync::atomic::Ordering::Relaxed) && !app.st.locked {
+        if STOP_SIG.load(std::sync::atomic::Ordering::Relaxed) && !app.st.locked {
+            STOP_SIG.store(false, std::sync::atomic::Ordering::Relaxed);
             app.quit = true;
         }
         app.flush();
@@ -1125,10 +1128,23 @@ impl App {
 
     pub fn ensure_output_surfaces(&mut self) {
         let names = self.output_names();
-        // мониторы, которых больше нет
-        let gone: Vec<u32> = self.surfs.iter().filter(|(_, s)| !names.contains(&s.output)).map(|(i, _)| *i).collect();
-        for id in gone {
+        // мониторы, которых больше нет: закрываем висячие модалки/всплывашки, чтобы не оставалось битого состояния
+        let gone: Vec<(u32, SKind, bool)> = self.surfs.iter().filter(|(_, s)| !names.contains(&s.output)).map(|(i, s)| (*i, s.kind.clone(), s.closing)).collect();
+        for (id, kind, closing) in gone {
+            if self.modal_at.is_some_and(|(mid, _)| mid == id) {
+                self.modal_at = None;
+                self.mdrag = None;
+            }
             self.destroy(id);
+            if !closing && self.find(&kind).is_empty() {
+                match kind {
+                    SKind::Modal => self.close_modal(),
+                    SKind::Popup => self.close_popup(),
+                    SKind::Menu => self.close_menu(),
+                    SKind::EditBar => self.set_editing(false),
+                    _ => {}
+                }
+            }
         }
         // обои на этом мониторе рисует skwd-paper — свои убрать
         let skwd: Vec<u32> = self.surfs.iter().filter(|(_, s)| s.kind == SKind::Wall && self.skwd_draws(&s.output)).map(|(i, _)| *i).collect();

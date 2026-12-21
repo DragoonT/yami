@@ -43,7 +43,9 @@ impl ShotCfg {
             c.mtime = mtime();
             return c;
         }
-        let old: Value = std::fs::read_to_string(crate::config::settings_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let old: Value = crate::config::layered_json_from(&crate::config::settings_path(), &crate::config::conf_dir())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
         let d = ShotCfg::default();
         let b = |k: &str, v: bool| old.get(k).and_then(Value::as_bool).unwrap_or(v);
         let mut c = ShotCfg {

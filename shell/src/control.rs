@@ -467,7 +467,7 @@ impl App {
             "profile" => {
                 crate::profile::refresh(None, self.tx.clone());
                 if self.st.sys.bat.is_some() && !self.st.bat_hist.loaded {
-                    self.st.bat_hist.load();
+                    self.st.bat_hist.load_async(&self.tx);
                 }
             }
             "cal" => self.st.cal_month = 0,

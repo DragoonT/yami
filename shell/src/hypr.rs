@@ -156,7 +156,13 @@ fn classify(line: &str, due: &mut Due, urgent: &mut HashSet<u64>) {
             crate::hypr_borders::on_reload();
             due.state = true;
         }
-        "openwindow" | "closewindow" | "movewindowv2" | "changefloatingmode" | "workspacev2" | "focusedmonv2" | "createworkspacev2" | "destroyworkspacev2" | "moveworkspacev2" | "renameworkspace" | "monitoraddedv2" | "monitorremovedv2" | "activespecialv2" | "fullscreen" | "pin" | "togglegroup" | "moveintogroup" | "moveoutofgroup" => due.state = true,
+        "closewindow" => {
+            if let Some(a) = addr(data) {
+                urgent.remove(&a);
+            }
+            due.state = true;
+        }
+        "openwindow" | "movewindowv2" | "changefloatingmode" | "workspacev2" | "focusedmonv2" | "createworkspacev2" | "destroyworkspacev2" | "moveworkspacev2" | "renameworkspace" | "monitoraddedv2" | "monitorremovedv2" | "activespecialv2" | "fullscreen" | "pin" | "togglegroup" | "moveintogroup" | "moveoutofgroup" => due.state = true,
         _ => {}
     }
 }
@@ -175,7 +181,7 @@ fn ws_id(w: &Value) -> Option<i64> {
     }
     let name = w["name"].as_str().filter(|s| !s.is_empty()).or(w["address"].as_str().filter(|s| !s.is_empty()))?;
     // FNV-1a: стабильно между запусками (DefaultHasher — нет)
-    let h = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    let h = yami_px::fnv(yami_px::FNV0, name.as_bytes());
     Some((1i64 << 40) + (h & ((1 << 40) - 1)) as i64)
 }
 
@@ -193,7 +199,10 @@ pub fn spawn_stream(send: impl Fn(Value) + Send + 'static) {
             if let Some(s) = dir().and_then(|d| UnixStream::connect(d.join(".socket2.sock")).ok()) {
                 let mut known: Option<HashSet<u64>> = None;
                 let mut last: Vec<Value> = vec![];
-                refresh(&send, &mut known, &urgent, &mut last);
+                urgent.clear();
+                // при переподключении сбрасываем возможные старые трансляции
+                cast(&send, &[]);
+                refresh(&send, &mut known, &mut urgent, &mut last);
                 keyboard(&send, false);
                 let fd = std::os::fd::AsRawFd::as_raw_fd(&s);
                 let mut r = BufReader::new(s);
@@ -231,7 +240,7 @@ pub fn spawn_stream(send: impl Fn(Value) + Send + 'static) {
                         n_ev += 1;
                     }
                     if due.state {
-                        refresh(&send, &mut known, &urgent, &mut last);
+                        refresh(&send, &mut known, &mut urgent, &mut last);
                         for (a, on) in due.min {
                             send(json!({"YamiMinimizeRequest": {"id": a, "minimized": on}}));
                         }
@@ -265,13 +274,14 @@ fn readable(fd: i32, ms: i32) -> bool {
 
 /// окна, столы и мониторы — как их прислал бы niri; новые окна — отдельными событиями (так шелл
 /// узнаёт, что окно открылось). Первый раз — весь список сразу (восстановление сеанса ждёт его)
-fn refresh(send: &dyn Fn(Value), known: &mut Option<HashSet<u64>>, urgent: &HashSet<u64>, last: &mut Vec<Value>) {
+fn refresh(send: &dyn Fn(Value), known: &mut Option<HashSet<u64>>, urgent: &mut HashSet<u64>, last: &mut Vec<Value>) {
     let (Some(clients), Some(wss), Some(mons)) = (json("clients"), json("workspaces"), json("monitors")) else { return };
     let active = json("activewindow").and_then(|w| addr(w["address"].as_str()?)).unwrap_or(0);
     let (ws, wins) = model(&clients, &wss, &mons, active, urgent);
     last.clone_from(&wins);
     send(json!({"WorkspacesChanged": {"workspaces": ws}}));
     let ids: HashSet<u64> = wins.iter().filter_map(|w| w["id"].as_u64()).collect();
+    urgent.retain(|a| ids.contains(a));
     match known {
         None => send(json!({"WindowsChanged": {"windows": wins}})),
         Some(k) => {
@@ -324,6 +334,10 @@ fn model(clients: &Value, wss: &Value, mons: &Value, active: u64, urgent: &HashS
         let wsname = c["workspace"]["name"].as_str().unwrap_or("");
         let wsid = ws_id(&c["workspace"]).unwrap_or(0);
         let special = wsname.starts_with("special:");
+        // чужие скрытые special-столы (scratchpad и т.д.) не должны засорять бар и док
+        if special && wsname != MIN_WS && !mons.iter().any(|m| m["specialWorkspace"]["name"].as_str() == Some(wsname)) {
+            continue;
+        }
         let mon = mons.iter().find(|m| m["id"].as_i64() == c["monitor"].as_i64()).copied();
         let (mx, my) = origin(mon);
         let at = (c["at"][0].as_f64().unwrap_or(0.0) - mx, c["at"][1].as_f64().unwrap_or(0.0) - my);

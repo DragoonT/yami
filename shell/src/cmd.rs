@@ -219,8 +219,16 @@ fn open(y: &Sty, what: &str) -> i32 {
     let cmd = match a {
         "launcher" | "clipboard" | "emoji" | "power" | "lock" | "walls" => a.to_string(),
         "settings" if b.is_empty() => "settings".into(),
-        "settings" => format!("settings {b}"),
-        "screenshot" => format!("screenshot {}", if b.is_empty() { "area" } else { b }).trim().to_string(),
+        "settings" if crate::settings::find(b).is_some() => format!("settings {b}"),
+        "settings" => {
+            eprintln!(" {} {}", y.bad("✕"), crate::tf!("нет такой вкладки: {} (yami help open)", "no such tab: {} (yami help open)", "aba inexistente: {} (yami help open)", b));
+            return 2;
+        }
+        "screenshot" if b.is_empty() || matches!(b, "area" | "window" | "screen") => format!("screenshot {}", if b.is_empty() { "area" } else { b }),
+        "screenshot" => {
+            help_open(y);
+            return 2;
+        }
         k if crate::popups::KINDS.contains(&k) => format!("popup {a}"),
         _ => {
             help_open(y);
@@ -270,7 +278,7 @@ fn palette(y: &Sty, args: &[&str]) -> i32 {
         Some(&"wallpaper") => {
             // акцент из обоев (#26): его достаёт шелл, когда перечитает настройки, и пересчитывает с каждой новой картинкой
             s.wall_accent = true;
-            if crate::config::write_atomic(&crate::config::settings_path(), &s.to_json()).is_err() {
+            if crate::config::save_preserving_unknown(&s).is_err() {
                 return 1;
             }
             println!(" {} {}", y.bold("wallpaper"), y.dim(&crate::tf!("— палитра пойдёт за обоями", "— the palette follows the wallpaper", "— a paleta acompanha o papel de parede")));
@@ -288,7 +296,7 @@ fn palette(y: &Sty, args: &[&str]) -> i32 {
             }
             // выбрана руками: обои больше не перекрашивают
             s.wall_accent = false;
-            if crate::config::write_atomic(&crate::config::settings_path(), &s.to_json()).is_err() {
+            if crate::config::save_preserving_unknown(&s).is_err() {
                 return 1;
             }
             println!(" {} {} {}", y.swatch(s.accent_rgb()), y.bold(v), y.dim(&crate::tf!("— шелл перекрасит всё сам", "— the shell recolours everything itself", "— o shell recolore tudo automaticamente")));
@@ -513,23 +521,21 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
         },
         "skip" => {
             let mut s = set;
-            let save_set = |s: &Settings| {
-                let j = s.to_json();
-                if crate::config::write_atomic(&crate::config::settings_path(), &j).is_ok() {
-                    Settings::save_last_good(&j);
-                }
-            };
             match args.get(1).copied() {
                 Some("clear") | Some("none") | Some("off") => {
                     s.update_skip.clear();
-                    save_set(&s);
+                    if crate::config::save_preserving_unknown(&s).is_err() {
+                        return 1;
+                    }
                     let _ = crate::ipc::send("reload");
                     println!(" {} {}", y.ok("✓"), crate::tf!("пропуск версии сброшен", "skipped version cleared", "versão ignorada limpa"));
                     0
                 }
                 Some(v) => {
                     s.update_skip = v.trim_start_matches('v').to_string();
-                    save_set(&s);
+                    if crate::config::save_preserving_unknown(&s).is_err() {
+                        return 1;
+                    }
                     let _ = crate::ipc::send("reload");
                     println!(" {} {}", y.ok("✓"), crate::tf!("уведомления для {} скрыты", "notifications for {} hidden", "notificações para {} ocultas", s.update_skip));
                     0
@@ -537,7 +543,9 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
                 None => {
                     if let Some(i) = crate::update::last().filter(|i| i.available && !i.latest.is_empty()) {
                         s.update_skip = i.latest;
-                        save_set(&s);
+                        if crate::config::save_preserving_unknown(&s).is_err() {
+                            return 1;
+                        }
                         let _ = crate::ipc::send("reload");
                         println!(" {} {}", y.ok("✓"), crate::tf!("уведомления для {} скрыты", "notifications for {} hidden", "notificações para {} ocultas", s.update_skip));
                     } else if s.update_skip.is_empty() {
@@ -613,7 +621,7 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
                 println!("   {} {}", y.acc(&format!("{:<10}", "previous")), y.dim(&crate::tf!("сборка до последнего обновления ({}) · yami update rollback", "the build before the last update ({}) · yami update rollback", "a compilação anterior à última atualização ({}) · yami update rollback", p)));
             }
             for r in &i.releases {
-                let mark = if r.version == cur { y.ok(&crate::tf!("стоит", "installed", "instalado")) } else if r.sig.starts_with("good:") || r.sig == "nokeys" || r.sig == "off" { y.dim(&format!("yami update to {}", r.version)) } else { y.bad(&crate::tf!("не ставится", "will not install", "não será instalado")) };
+                let mark = if r.version == cur { y.ok(&crate::tf!("стоит", "installed", "instalado")) } else if r.sig_ok(&set.update_verify) { y.dim(&format!("yami update to {}", r.version)) } else { y.bad(&crate::tf!("не ставится", "will not install", "não será instalado")) };
                 println!("   {:<10} {}  {}", r.tag, crate::update::sig_text(&r.sig), mark);
             }
             if i.releases.is_empty() {
@@ -664,7 +672,8 @@ fn update(y: &Sty, args: &[&str]) -> i32 {
             let row = |k: &str, v: &str| println!("   {}{}", y.dim(&format!("{k:<14}")), v);
             row(&crate::tf!("версия", "version", "versão"), if st.version.is_empty() { "?" } else { &st.version });
             row(&crate::tf!("коммит", "commit", "commit"), &format!("{}{}", st.commit, if st.dirty { crate::tf!(" (с правками)", " (with local edits)", " (com alterações locais)") } else { String::new() }));
-            row(&crate::tf!("источник", "source", "origem"), if st.repo.is_empty() { crate::update::REPO } else { &st.repo });
+            let repo_shown = if !set.update_repo.is_empty() { &set.update_repo } else if !st.repo.is_empty() { &st.repo } else { crate::update::REPO };
+            row(&crate::tf!("источник", "source", "origem"), repo_shown);
             row(&crate::tf!("канал", "channel", "canal"), &set.update_channel);
             row(&crate::tf!("способ", "mode", "modo"), &set.update_mode);
             row(&crate::tf!("подписи", "signatures", "assinaturas"), &set.update_verify);
@@ -892,7 +901,14 @@ pub fn run(args: &[String], me: &str) -> i32 {
         Some("doctor") => crate::doctor::run(&y),
         Some("report") => crate::report::run(&y, &a[1..]),
         // первая настройка — окно самого шелла: язык, вид, бар, клавиши, niri, модули
-        Some("setup") => send(&y, &a.get(1).map_or("welcome".to_string(), |s| format!("welcome {s}"))),
+        Some("setup") => match a.get(1) {
+            None => send(&y, "welcome"),
+            Some(s) if crate::welcome::has_step(s) => send(&y, &format!("welcome {s}")),
+            Some(s) => {
+                eprintln!(" {} {}", y.bad("✕"), crate::tf!("нет такого шага: {} (hello, style, wall, bar, niri, modules, done)", "no such step: {} (hello, style, wall, bar, niri, modules, done)", "passo inexistente: {} (hello, style, wall, bar, niri, modules, done)", s));
+                2
+            }
+        },
         // распознавание живёт в модуле yami-shot
         Some("ocr") => match std::process::Command::new("yami-shot").arg("ocr").args(&a[1..]).status() {
             Ok(s) => s.code().unwrap_or(1),

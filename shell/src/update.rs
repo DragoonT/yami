@@ -126,6 +126,17 @@ pub struct Rel {
     pub date: u64,
 }
 
+impl Rel {
+    /// можно ставить: подпись выпуска по правилам updateVerify
+    pub fn sig_ok(&self, policy: &str) -> bool {
+        match policy {
+            "off" => true,
+            "require" => self.sig.starts_with("good:"),
+            _ => self.sig.starts_with("good:") || self.sig == "nokeys" || self.sig == "off",
+        }
+    }
+}
+
 impl Info {
     /// можно ставить: подпись по правилам updateVerify
     pub fn sig_ok(&self, policy: &str) -> bool {

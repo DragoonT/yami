@@ -657,7 +657,7 @@ pub fn ghostty(cx: &Cx, p: &P) -> Res {
         if cfg.exists() {
             let t = read_lossy(&cfg)?;
             if t.contains("yami-colors.ghostty") || t.contains(GHOSTTY_MARK) {
-                write_keep_link(&cfg, &ghostty_strip(&t))?;
+                write_keep(&cfg, &ghostty_strip(&t))?;
                 signal("USR2", "ghostty");
             }
         }
@@ -688,7 +688,7 @@ pub fn ghostty(cx: &Cx, p: &P) -> Res {
         }
         next.push_str(GHOSTTY_MARK);
         next.push_str("\nconfig-file = ?yami-colors.ghostty\n");
-        write_keep_link(&cfg, &next)?;
+        write_keep(&cfg, &next)?;
     }
     signal("USR2", "ghostty");
     Ok(())
@@ -1237,14 +1237,6 @@ pub fn icons(cx: &Cx, _p: &P) -> Res {
 
 const GS_KEYS: [&str; 9] = ["gtk-theme", "color-scheme", "font-name", "document-font-name", "monospace-font-name", "icon-theme", "cursor-theme", "cursor-size", "accent-color"];
 
-fn write_keep_link(path: &Path, text: &str) -> Res {
-    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        std::fs::write(path, text)
-    } else {
-        write(path, text)
-    }
-}
-
 /// сохранить текущие gsettings до первого перекрашивания (один раз, если снимка ещё нет)
 pub fn save_gsettings(cx: &Cx) -> Res {
     let dst = cx.state.join("gsettings.orig");
@@ -1431,7 +1423,7 @@ pub fn revert(cx: &Cx) -> Res {
                 }
                 out.push(l.to_string());
             }
-            let _ = write_keep_link(&qt, &(out.join("\n") + "\n"));
+            let _ = write_keep(&qt, &(out.join("\n") + "\n"));
         }
     }
     let kdeg = cx.cfg.join("kdeglobals");
@@ -1452,7 +1444,7 @@ pub fn revert(cx: &Cx) -> Res {
                 let _ = std::fs::remove_file(&kdeg);
             } else {
                 let text = secs.iter().map(|(s, kv)| format!("{s}\n{}", kv.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("\n"))).collect::<Vec<_>>().join("\n\n") + "\n";
-                let _ = write_keep_link(&kdeg, &text);
+                let _ = write_keep(&kdeg, &text);
             }
         }
     }
@@ -1472,7 +1464,7 @@ pub fn revert(cx: &Cx) -> Res {
                 })
                 .collect();
             if keep.len() != lines_of(&t).len() {
-                let _ = write_keep_link(&ini, &(keep.join("\n") + "\n"));
+                let _ = write_keep(&ini, &(keep.join("\n") + "\n"));
             }
         }
     }
@@ -1489,7 +1481,7 @@ pub fn revert(cx: &Cx) -> Res {
     if let Ok(t) = read_lossy(&foot_ini) {
         if t.contains("yami-colors.ini") || t.contains(FOOT_MARK) {
             let stripped = foot_strip(&t);
-            let _ = write_keep_link(&foot_ini, &stripped);
+            let _ = write_keep(&foot_ini, &stripped);
         }
     }
     let _ = std::fs::remove_file(cx.cfg.join("foot/yami-colors.ini"));
@@ -1498,7 +1490,7 @@ pub fn revert(cx: &Cx) -> Res {
         let gcfg = cx.cfg.join("ghostty").join(name);
         if let Ok(t) = read_lossy(&gcfg) {
             if t.contains("yami-colors.ghostty") || t.contains(GHOSTTY_MARK) {
-                let _ = write_keep_link(&gcfg, &ghostty_strip(&t));
+                let _ = write_keep(&gcfg, &ghostty_strip(&t));
             }
         }
     }
@@ -1520,7 +1512,7 @@ pub fn revert(cx: &Cx) -> Res {
             let _ = std::fs::remove_file(&btop_c);
         } else if t.lines().any(|l| l.trim() == "color_theme = \"yami\"") {
             let replaced = set_lines(&t, |l| l.trim() == "color_theme = \"yami\"", "color_theme = \"Default\"");
-            let _ = write_keep_link(&btop_c, &replaced);
+            let _ = write_keep(&btop_c, &replaced);
         }
     }
     // cava
@@ -1528,7 +1520,7 @@ pub fn revert(cx: &Cx) -> Res {
     if let Ok(t) = read_lossy(&cava_c) {
         let rev = revert_cava(&t);
         if rev != t {
-            let _ = write_keep_link(&cava_c, &rev);
+            let _ = write_keep(&cava_c, &rev);
             signal("USR2", "cava");
         }
     }
@@ -1537,7 +1529,7 @@ pub fn revert(cx: &Cx) -> Res {
     if let Ok(t) = read_lossy(&star_c) {
         let rev = revert_starship(&t);
         if rev != t {
-            let _ = write_keep_link(&star_c, &rev);
+            let _ = write_keep(&star_c, &rev);
         }
     }
     // MangoHud
@@ -1558,7 +1550,7 @@ pub fn revert(cx: &Cx) -> Res {
                 if rev.is_empty() {
                     let _ = std::fs::remove_file(&uj);
                 } else {
-                    let _ = write_keep_link(&uj, &rev);
+                    let _ = write_keep(&uj, &rev);
                 }
             }
         }

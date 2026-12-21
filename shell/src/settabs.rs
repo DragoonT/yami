@@ -184,9 +184,10 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
     y += 8;
     ui.text_in(PX, R::new(b.x, y, lw, 20), "добавить:", t.text_dim);
     y += 22;
+    let can_add = s.widgets.len() < 32;
     for (i, (k, n)) in KINDS.iter().enumerate() {
         let r = R::new(b.x + (i as i32 % 2) * (lw / 2 + 2), y + (i as i32 / 2) * 28, lw / 2 - 2, 24);
-        ui.button(r, n, "", Tone::Plain, false, true, Act::SWidgetAdd(k));
+        ui.button(r, n, "", Tone::Plain, false, can_add, Act::SWidgetAdd(k));
     }
     // параметры справа
     let px = b.x + lw + 20;

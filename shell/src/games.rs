@@ -126,16 +126,22 @@ impl App {
             return;
         }
         gm.game = game;
-        if !self.st.set.game_profile || !self.st.prof.present {
-            return;
-        }
-        if game {
-            if self.st.prof.active != "performance" && self.st.prof.list.iter().any(|p| p == "performance") {
-                self.st.game.prof_before = Some(self.st.prof.active.clone());
+        self.game_profile_sync();
+    }
+
+    /// применить или откатить профиль питания для игры (при смене фокуса и переключении `game_profile`)
+    pub fn game_profile_sync(&mut self) {
+        if self.st.game.game && self.st.set.game_profile {
+            if self.st.prof.present && self.st.prof.active != "performance" && self.st.prof.list.iter().any(|p| p == "performance") {
+                if self.st.game.prof_before.is_none() {
+                    self.st.game.prof_before = Some(self.st.prof.active.clone());
+                }
                 self.prof_set("performance".into());
             }
         } else if let Some(p) = self.st.game.prof_before.take() {
-            self.prof_set(p);
+            if self.st.prof.present {
+                self.prof_set(p);
+            }
         }
     }
 

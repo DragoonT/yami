@@ -11,14 +11,6 @@ const MARK_LINE_ALACRITTY: &str = "import = [\"~/.config/alacritty/yami-colors.t
 const MARK_LINE_FUZZEL: &str = "include=~/.config/fuzzel/yami-colors.ini";
 const MARK_LINE_TMUX: &str = "source-file -q ~/.config/tmux/yami-colors.conf";
 
-fn write_keep(path: &Path, text: &str) -> Res {
-    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        std::fs::write(path, text)
-    } else {
-        write(path, text)
-    }
-}
-
 /// убрать помеченный блок подключения из текстового конфига, оставляя строки пользователя нетронутыми
 pub fn detach_marked(text: &str, needle: &str) -> String {
     let mut out: Vec<&str> = Vec::new();

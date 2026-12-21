@@ -118,8 +118,8 @@ pub fn vrr_of(name: &str) -> Option<u8> {
     Some(v.min(2) as u8)
 }
 
-/// экраны: оба вида; включённые сдвинуты так, чтобы схема начиналась в 0,0
-pub fn write_monitors(outs: &[crate::displays::Out]) {
+/// экраны: оба вида; включённые сдвинуты так, чтобы схема начиналась в 0,0; false — ошибка записи
+pub fn write_monitors(outs: &[crate::displays::Out]) -> bool {
     let on: Vec<&crate::displays::Out> = outs.iter().filter(|o| o.on).collect();
     let mx = on.iter().map(|o| o.x).min().unwrap_or(0);
     let my = on.iter().map(|o| o.y).min().unwrap_or(0);
@@ -141,23 +141,47 @@ pub fn write_monitors(outs: &[crate::displays::Out]) {
         conf += &format!("monitor = {}, {mode}, {pos}, {sc}, transform, {tr}, vrr, {}\n", o.name, o.vrr);
     }
     let d = dir();
-    let a = put(&d.join("monitors.lua"), &lua);
-    let b = put(&d.join("monitors.conf"), &conf);
+    if std::fs::create_dir_all(&d).is_err() {
+        return false;
+    }
+    let a = crate::config::write_atomic(&d.join("monitors.lua"), &lua).is_ok();
+    let b = crate::config::write_atomic(&d.join("monitors.conf"), &conf).is_ok();
+    if !a || !b {
+        return false;
+    }
     // части включаются в yami.lua по настройкам: экраны записали — их часть должна быть в списке
     let set = Settings::load();
     for dl in [Dialect::Lua, Dialect::Legacy] {
         put(&d.join(format!("yami.{}", ext(dl))), &entry(&set, dl));
     }
-    if a || b {
-        reload();
-    }
+    reload();
+    true
 }
 
-/// запущенный Hyprland перечитывает конфиг: dofile-части сам он не видит
+/// запущенный Hyprland перечитывает конфиг в фоне со схлопыванием: не блокируем главный цикл Wayland
 pub(crate) fn reload() {
-    if crate::comp::running() == crate::comp::Comp::Hyprland {
-        let _ = crate::hypr::request("reload");
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if crate::comp::running() != crate::comp::Comp::Hyprland {
+        return;
     }
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    PENDING.store(true, Ordering::SeqCst);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("hypr-reload".into()).spawn(|| {
+        loop {
+            PENDING.store(false, Ordering::SeqCst);
+            let _ = crate::hypr::request("reload");
+            if !PENDING.load(Ordering::SeqCst) {
+                RUNNING.store(false, Ordering::SeqCst);
+                if !PENDING.load(Ordering::SeqCst) || RUNNING.swap(true, Ordering::SeqCst) {
+                    break;
+                }
+            }
+        }
+    });
 }
 
 pub(crate) fn head(d: Dialect, what: &str) -> String {
@@ -411,7 +435,7 @@ fn rules(set: &Settings, d: Dialect, curtain: bool) -> String {
         r.push(Rule { class: hide, title: vec![], does: vec![("no_screen_share", "true".into())] });
     }
     // слои шелла: размытие под панелями (прозрачные поля под тенью — не размывать), уведомления — не в трансляции
-    let blur_ns = "^yami-(bar|dock|popup|menu|launcher|power|settings|walls|osd|notif|widget|reply|title|auth|screen)$";
+    let blur_ns = "^yami-(bar|dock|popup|menu|launcher|power|settings|walls|osd|notif|widget|reply|title|auth|screen|emoji|maskedit)$";
     let mut layers: Vec<(String, Vec<(&str, String)>)> = vec![];
     if set.blur_on() {
         layers.push((blur_ns.into(), vec![("blur", "true".into()), ("ignore_alpha", "0.3".into())]));

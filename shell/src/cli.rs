@@ -53,12 +53,15 @@ fn tidy(v: &Value) -> Value {
 }
 
 fn save(s: &Settings) -> bool {
-    let j = s.to_json();
-    if crate::config::write_atomic(&settings_path(), &j).is_ok() {
-        Settings::save_last_good(&j);
-        true
-    } else {
-        false
+    crate::config::save_preserving_unknown(s).is_ok()
+}
+
+/// предупредить, если ключ перекрыт файлом в conf.d/ (правки в shell.json не перекроют conf.d)
+fn warn_if_in_conf_d(key: &str) {
+    for f in crate::config::conf_files(&crate::config::conf_dir()) {
+        if crate::config::read_json_obj(&f).is_some_and(|m| m.contains_key(key)) {
+            eprintln!("note: `{key}` is also set in {} (conf.d overrides shell.json)", f.display());
+        }
     }
 }
 
@@ -146,13 +149,22 @@ fn split_conf() -> i32 {
 }
 
 fn merge_conf() -> i32 {
-    let s = Settings::load();
-    if !save(&s) {
-        eprintln!("cannot write {}", settings_path().display());
+    let (raw, errs) = crate::config::load_raw_layers();
+    if !errs.is_empty() {
+        for (p, e) in &errs {
+            eprintln!("syntax error in {}: {e}", p.display());
+        }
+        eprintln!("refusing to merge/remove conf.d files while syntax errors exist");
         return 1;
     }
     let files = crate::config::conf_files(&crate::config::conf_dir());
     let n = files.len();
+    let body = serde_json::to_string_pretty(&Value::Object(raw)).unwrap_or_default() + "\n";
+    if crate::config::write_atomic(&settings_path(), &body).is_err() {
+        eprintln!("cannot write {}", settings_path().display());
+        return 1;
+    }
+    Settings::save_last_good(&body);
     for f in files {
         let _ = std::fs::remove_file(f);
     }
@@ -167,7 +179,7 @@ fn write_raw(d: serde_json::Map<String, Value>) -> bool {
 
 /// установщик: ключи разом. Значение — true, false или строка; look — четыре числа панелей в процентах
 fn seed(pairs: &[&str]) -> i32 {
-    let mut d = file_json();
+    let mut d = crate::config::read_json_obj(&settings_path()).unwrap_or_default();
     for p in pairs {
         let Some((k, v)) = p.split_once('=') else { continue };
         if k == "look" {
@@ -190,7 +202,7 @@ fn seed(pairs: &[&str]) -> i32 {
 
 /// установщик: что перекрашивать. Пиксельный курсор включён — размер и вид, уже заданные, остаются
 fn restyle(list: &str, cursor: &str) -> i32 {
-    let mut d = file_json();
+    let mut d = crate::config::read_json_obj(&settings_path()).unwrap_or_default();
     let before = d.clone();
     d.insert("themeApps".into(), list.split_whitespace().map(Value::from).collect::<Vec<_>>().into());
     d.remove("appThemes");
@@ -253,11 +265,13 @@ pub fn config(args: &[String]) -> i32 {
                 eprintln!("wallAccent turned off: an accent of your own replaces the palette from the wallpaper");
             }
             match serde_json::from_value::<Settings>(cur) {
-                Ok(s) => {
+                Ok(mut s) => {
+                    s.sanitize();
                     if !save(&s) {
                         eprintln!("cannot write {}", settings_path().display());
                         return 1;
                     }
+                    warn_if_in_conf_d(k);
                 }
                 Err(e) => {
                     eprintln!("bad value for {k}: {e}");
@@ -281,9 +295,10 @@ pub fn config(args: &[String]) -> i32 {
             };
             let mut cur = serde_json::to_value(Settings::load()).unwrap_or_default();
             cur[*k] = d.clone();
-            if !serde_json::from_value::<Settings>(cur).map(|s| save(&s)).unwrap_or(false) {
+            if !serde_json::from_value::<Settings>(cur).map(|mut s| { s.sanitize(); save(&s) }).unwrap_or(false) {
                 return 1;
             }
+            warn_if_in_conf_d(k);
         }
         ["kdl"] | ["kdl", _] => {
             // что шелл пишет в ~/.config/yami/niri/rules.kdl; `kdl yami` — как для yami-niri
@@ -307,11 +322,12 @@ pub fn config(args: &[String]) -> i32 {
         // установщик, чистая установка: убрать из начального бара и центра управления отсутствующее железо
         // (Wi-Fi, Bluetooth, батарея, подсветка, отпечаток); заданные пользователем ключи не трогаем
         ["hw-auto"] => {
-            let mut d = file_json();
+            let eff = file_json();
+            let mut d = crate::config::read_json_obj(&settings_path()).unwrap_or_default();
             let hw = crate::hw::Hw::probe();
             let def = Settings::default();
             let mut changed = Vec::new();
-            if !d.contains_key("barRight") {
+            if !eff.contains_key("barRight") {
                 let has_ddc = crate::proc::have("ddcutil");
                 let bar = crate::hw::filter_bar_right(def.bar_right.clone(), &hw, has_ddc);
                 if bar != def.bar_right {
@@ -319,18 +335,18 @@ pub fn config(args: &[String]) -> i32 {
                     changed.push("barRight");
                 }
             }
-            if !d.contains_key("controlTiles") {
+            if !eff.contains_key("controlTiles") {
                 let tiles = crate::hw::filter_control_tiles(def.control_tiles.clone(), &hw);
                 if tiles != def.control_tiles {
                     d.insert("controlTiles".into(), serde_json::json!(tiles));
                     changed.push("controlTiles");
                 }
             }
-            if !d.contains_key("fingerLock") && !hw.fingerprint {
+            if !eff.contains_key("fingerLock") && !hw.fingerprint {
                 d.insert("fingerLock".into(), Value::Bool(false));
                 changed.push("fingerLock");
             }
-            if !d.contains_key("btReconnect") && !hw.bt {
+            if !eff.contains_key("btReconnect") && !hw.bt {
                 d.insert("btReconnect".into(), Value::Bool(false));
                 changed.push("btReconnect");
             }
@@ -342,14 +358,18 @@ pub fn config(args: &[String]) -> i32 {
             }
         }
         ["check"] => {
-            let (bad, unknown) = Settings::problems(&file_json());
+            let (raw, errs) = crate::config::load_raw_layers();
+            for (p, e) in &errs {
+                println!("syntax error in {}: {e}", p.display());
+            }
+            let (bad, unknown) = Settings::problems(&raw);
             for k in &bad {
                 println!("bad value, default used: {k}");
             }
             for k in &unknown {
                 println!("unknown key, ignored: {k}");
             }
-            if bad.is_empty() && unknown.is_empty() {
+            if errs.is_empty() && bad.is_empty() && unknown.is_empty() {
                 println!("ok");
             } else {
                 return 1;

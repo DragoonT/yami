@@ -198,7 +198,7 @@ impl App {
             "profile" => {
                 crate::profile::refresh(None, self.tx.clone());
                 if self.st.sys.bat.is_some() && !self.st.bat_hist.loaded {
-                    self.st.bat_hist.load();
+                    self.st.bat_hist.load_async(&self.tx);
                 }
             }
             "cal" => self.st.cal_month = 0,
@@ -302,7 +302,7 @@ impl App {
         let y = m.y.clamp(y_min, (oh - h - 8 - bb).max(y_min));
         self.st.menu = Some(m);
         self.mk_catcher(&out);
-        self.mk(SKind::Menu, &out, Layer::Overlay, "yami-menu", Anchor::TOP | Anchor::LEFT, (w, h + 4), (y, 0, 0, x), -1, KeyboardInteractivity::OnDemand);
+        self.mk(SKind::Menu, &out, Layer::Overlay, "yami-menu", Anchor::TOP | Anchor::LEFT, (w, h), (y, 0, 0, x), -1, KeyboardInteractivity::OnDemand);
     }
     pub fn close_menu(&mut self) {
         if self.st.menu.take().is_some() {

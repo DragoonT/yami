@@ -529,9 +529,7 @@ impl App {
     }
 
     fn welcome_save(&mut self) {
-        let j = self.st.set.to_json();
-        let _ = crate::config::write_atomic(&crate::config::settings_path(), &j);
-        self.set_saved = j;
+        self.save_now();
     }
 
     /// крестик, Esc, щелчок мимо: сначала спросить
@@ -571,9 +569,10 @@ impl App {
             return false;
         }
         let at = self.st.welcome.as_ref().map_or(0, |w| w.step);
+        let installing = self.st.welcome.as_ref().is_some_and(|w| w.inst.running);
         match a {
-            Act::WStep(i) => self.welcome_go(*i),
-            Act::WBack => {
+            Act::WStep(i) if !installing => self.welcome_go(*i),
+            Act::WBack if !installing => {
                 // сначала закрываются «все настройки», потом — шаг назад
                 if self.st.welcome.as_ref().is_some_and(|w| w.more.is_some()) {
                     self.welcome_more(u8::MAX);
@@ -581,7 +580,8 @@ impl App {
                     self.welcome_go(at.saturating_sub(1));
                 }
             }
-            Act::WMore(i) => self.welcome_more(*i),
+            Act::WMore(i) if !installing => self.welcome_more(*i),
+            Act::WStep(_) | Act::WBack | Act::WMore(_) => return true,
             Act::WLeave(0) => {
                 if let Some(w) = self.st.welcome.as_mut() {
                     w.ask = false;
@@ -599,6 +599,9 @@ impl App {
             }
             Act::WSet(k) => page::set(self, k),
             Act::WNext => {
+                if installing {
+                    return true;
+                }
                 let n = self.st.welcome.as_ref().map_or(0, |w| w.steps.len());
                 if at + 1 >= n {
                     self.welcome_end();
@@ -677,9 +680,7 @@ impl App {
         w.inst = Inst { running: true, pass: w.inst.pass, sudo: w.inst.sudo, ..Default::default() };
         self.st.field_focus = None;
         // установщик читает настройки с диска (что перекрашивать, язык): сначала они
-        let j = self.st.set.to_json();
-        let _ = crate::config::write_atomic(&crate::config::settings_path(), &j);
-        self.set_saved = j;
+        self.save_now();
         crate::wizinst::start(list, self.st.set.lang.clone(), pass, self.tx.clone());
     }
 

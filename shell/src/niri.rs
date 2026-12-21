@@ -464,7 +464,7 @@ impl Niri {
         self.stacking = on;
         let _ = std::fs::write(crate::config::state_dir().join("stacking"), if on { "1\n" } else { "0\n" });
         if on {
-            let ids: Vec<u64> = self.wins.iter().filter(|w| !w.floating && !self.is_min(w)).map(|w| w.id).collect();
+            let ids: Vec<u64> = self.wins.iter().filter(|w| !w.floating && !self.is_min(w) && !self.floated_by_us.contains(&w.id)).map(|w| w.id).collect();
             for id in ids {
                 self.floated_by_us.push(id);
                 self.act(json!({"ToggleWindowFloating": {"id": id}}));
@@ -533,7 +533,7 @@ impl Niri {
                 if !known {
                     out.push(Ev::NewWindow(w.id));
                     // сток в режиме «стол»: новые окна тоже плавающие
-                    if self.stacking && !w.floating {
+                    if self.stacking && !w.floating && !self.floated_by_us.contains(&w.id) {
                         self.floated_by_us.push(w.id);
                         self.act(json!({"ToggleWindowFloating": {"id": w.id}}));
                     }

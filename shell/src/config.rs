@@ -126,11 +126,65 @@ pub fn conf_stamp() -> (Option<std::time::SystemTime>, Vec<(PathBuf, Option<std:
     (base, extra)
 }
 
+/// прочитать JSON-объект (с поддержкой JSONC) из файла, различая отсутствие файла и ошибку синтаксиса
+pub fn read_json_obj_checked(p: &std::path::Path) -> Result<Option<serde_json::Map<String, serde_json::Value>>, String> {
+    let raw = match std::fs::read_to_string(p) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let clean = strip_jsonc(&raw);
+    match serde_json::from_str::<serde_json::Value>(&clean) {
+        Ok(serde_json::Value::Object(m)) => Ok(Some(m)),
+        Ok(_) => Err("top-level JSON value must be an object".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// прочитать JSON-объект (с поддержкой JSONC) из файла
 pub fn read_json_obj(p: &std::path::Path) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let raw = std::fs::read_to_string(p).ok()?;
-    let clean = strip_jsonc(&raw);
-    serde_json::from_str::<serde_json::Value>(&clean).ok()?.as_object().cloned()
+    read_json_obj_checked(p).ok().flatten()
+}
+
+/// собрать сырые слои настроек (shell.json + conf.d/*.json(c)) и список файлов с ошибками синтаксиса
+pub fn load_raw_layers() -> (serde_json::Map<String, serde_json::Value>, Vec<(PathBuf, String)>) {
+    let mut map = serde_json::Map::new();
+    let mut errs = Vec::new();
+    let base = settings_path();
+    match read_json_obj_checked(&base) {
+        Ok(Some(o)) => map.extend(o),
+        Ok(None) => {}
+        Err(e) => errs.push((base, e)),
+    }
+    for f in conf_files(&conf_dir()) {
+        match read_json_obj_checked(&f) {
+            Ok(Some(o)) => map.extend(o),
+            Ok(None) => {}
+            Err(e) => errs.push((f, e)),
+        }
+    }
+    (map, errs)
+}
+
+/// единая точка сохранения shell.json: сохраняет неизвестные ключи пользователя, пишет атомарно и обновляет last-good
+pub fn save_preserving_unknown(s: &Settings) -> std::io::Result<String> {
+    let j = s.to_json();
+    let p = settings_path();
+    let out = if let Some(mut disk) = read_json_obj(&p) {
+        if let Some(new_obj) = serde_json::from_str::<serde_json::Value>(&j).ok().and_then(|v| v.as_object().cloned()) {
+            for (k, v) in new_obj {
+                disk.insert(k, v);
+            }
+            serde_json::to_string_pretty(&serde_json::Value::Object(disk)).map(|t| t + "\n").unwrap_or_else(|_| j.clone())
+        } else {
+            j.clone()
+        }
+    } else {
+        j.clone()
+    };
+    write_atomic(&p, &out)?;
+    Settings::save_last_good(&out);
+    Ok(j)
 }
 
 /// собрать итоговый JSON: shell.json + наложенные по порядку файлы conf.d/*.json
@@ -1166,13 +1220,23 @@ impl Settings {
     /// GTK и Qt: имена — без управляющих символов, кавычек и разделителей (иначе перевод строки
     /// в имени шрифта дописал бы в kitty.conf свою команду), акцент — только #rrggbb
     pub fn sanitize(&mut self) {
-        let name = |s: &mut String| {
-            s.retain(|c| !c.is_control() && !"\"\\'`$;,{}<>|&#=".contains(c));
+        // шрифты могут нести fontconfig-суффикс вида «Inter:style=SemiBold», а темы/курсоры — только имена папок
+        let font_name = |s: &mut String| {
+            s.retain(|c| !c.is_control() && !"\"\\'`$;,{}<>|&#".contains(c));
             if s.chars().count() > 64 {
                 *s = s.chars().take(64).collect();
             }
         };
-        for f in [&mut self.font_shell, &mut self.font_files, &mut self.font_view, &mut self.font_ui, &mut self.font_mono, &mut self.icon_theme, &mut self.cursor] {
+        let name = |s: &mut String| {
+            s.retain(|c| !c.is_control() && !"\"\\'`$;,{}<>|&#=:".contains(c));
+            if s.chars().count() > 64 {
+                *s = s.chars().take(64).collect();
+            }
+        };
+        for f in [&mut self.font_shell, &mut self.font_files, &mut self.font_view, &mut self.font_ui, &mut self.font_mono] {
+            font_name(f);
+        }
+        for f in [&mut self.icon_theme, &mut self.cursor] {
             name(f);
         }
         self.lang = yami_px::i18n::normalize(&self.lang).into();
@@ -1302,6 +1366,7 @@ impl Settings {
         self.font_pt = self.font_pt.clamp(0, 48);
         self.binds.retain(|_, k| k.is_empty() || crate::keys::key_ok(k));
         self.custom_binds.retain(|c| c.key.is_empty() || crate::keys::key_ok(&c.key));
+        self.custom_binds.truncate(crate::keys::MAX_CUSTOM);
         // модули-скрипты: только имя файла в ~/.config/yami/scripts; «rec» (повтор) убран
         for l in [&mut self.bar_left, &mut self.bar_center, &mut self.bar_right] {
             l.retain(|m| m != "rec" && m.strip_prefix("x:").is_none_or(crate::plugins::name_ok));
@@ -1405,8 +1470,25 @@ impl Settings {
             }
             let mut one = base.clone();
             one[k] = x.clone();
-            if serde_json::from_value::<Settings>(one).is_err() {
-                bad.push(k.clone());
+            match serde_json::from_value::<Settings>(one) {
+                Err(_) => bad.push(k.clone()),
+                Ok(parsed) => {
+                    // ловим заведомо неверные строковые перечисления и кривой hex, которые sanitize() иначе тихо сбросит
+                    let invalid = match k.as_str() {
+                        "accent" => !parsed.accent.is_empty() && crate::theme::parse_hex(&parsed.accent).is_none(),
+                        "barPos" => !crate::bar::EDGES.iter().any(|(e, _)| *e == parsed.bar_pos),
+                        "notifPos" => !crate::notif::POS.iter().any(|(e, _)| *e == parsed.notif_pos),
+                        "osdPos" => !crate::notif::OSD_POS.iter().any(|(e, _)| *e == parsed.osd_pos),
+                        "updateChannel" => !matches!(parsed.update_channel.as_str(), "release" | "beta" | "main"),
+                        "updateMode" => !matches!(parsed.update_mode.as_str(), "auto" | "prebuilt" | "source"),
+                        "updateVerify" => !matches!(parsed.update_verify.as_str(), "auto" | "require" | "off"),
+                        "weatherUnits" => !matches!(parsed.weather_units.as_str(), "c" | "f"),
+                        _ => false,
+                    };
+                    if invalid {
+                        bad.push(k.clone());
+                    }
+                }
             }
         }
         (bad, unknown)
@@ -1840,6 +1922,14 @@ mod tests {
         let mut over = load(r#"{"tint": 5.0}"#);
         over.sanitize();
         assert_eq!(over.tint, 2.0);
+    }
+
+    #[test]
+    fn font_sanitize_preserves_fontconfig_style_and_strips_injection() {
+        let mut s = load(r#"{"fontUi": "Inter:style=SemiBold", "fontMono": "JetBrains Mono;rm -rf /"}"#);
+        s.sanitize();
+        assert_eq!(s.font_ui, "Inter:style=SemiBold");
+        assert!(!s.font_mono.contains(';'));
     }
 
     #[test]

@@ -34,8 +34,21 @@ fn ensure_wake() -> i32 {
     WAKE_FD.load(Ordering::Acquire)
 }
 
-fn devices() -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir("/dev").into_iter().flatten().flatten().map(|e| e.path().to_string_lossy().into_owned()).filter(|p| p.starts_with("/dev/video")).collect();
+fn devices() -> Vec<(String, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let mut v: Vec<(String, u64)> = std::fs::read_dir("/dev")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path().to_string_lossy().into_owned();
+            if !p.starts_with("/dev/video") {
+                return None;
+            }
+            let ino = std::fs::symlink_metadata(&p).map(|m| m.ino()).unwrap_or(0);
+            Some((p, ino))
+        })
+        .collect();
     v.sort();
     v
 }
@@ -90,15 +103,15 @@ fn watch(tx: &Sender<Msg>) -> bool {
         return false;
     }
     let wfd = ensure_wake();
-    let mut watched: Vec<String> = vec![];
+    let mut watched: Vec<(String, u64)> = vec![];
     let mut last: Option<Vec<String>> = None;
     let mut buf = [0u8; 4096];
     while WANT.load(Ordering::Relaxed) {
         let now = devices();
         if now != watched {
-            for d in &now {
+            for (d, _) in &now {
                 if let Ok(c) = CString::new(d.as_str()) {
-                    unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE) };
+                    unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE | libc::IN_DELETE_SELF) };
                 }
             }
             watched = now;
@@ -135,10 +148,29 @@ fn watch(tx: &Sender<Msg>) -> bool {
                 continue;
             }
             if (pfds[0].revents & libc::POLLIN) != 0 {
-                while unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) } > 0 {}
+                let mut need_rewatch = false;
+                let drain = |fd: i32, buf: &mut [u8], rewatch: &mut bool| loop {
+                    let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+                    if n <= 0 {
+                        break;
+                    }
+                    let mut off = 0usize;
+                    let hdr = std::mem::size_of::<libc::inotify_event>();
+                    while off + hdr <= n as usize {
+                        let ev = unsafe { std::ptr::read_unaligned(buf.as_ptr().add(off) as *const libc::inotify_event) };
+                        if (ev.mask & (libc::IN_IGNORED | libc::IN_DELETE_SELF)) != 0 {
+                            *rewatch = true;
+                        }
+                        off += hdr + ev.len as usize;
+                    }
+                };
+                drain(fd, &mut buf, &mut need_rewatch);
                 // открытие и закрытие идут пачкой: дать программе договорить
                 std::thread::sleep(std::time::Duration::from_millis(150));
-                while unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) } > 0 {}
+                drain(fd, &mut buf, &mut need_rewatch);
+                if need_rewatch {
+                    watched.clear();
+                }
             }
         }
     }

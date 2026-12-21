@@ -373,7 +373,8 @@ impl App {
             self.st.media_pick.clear();
         }
         let cur = pick(ps, &self.st.media_pick).cloned().unwrap_or_default();
-        if !cur.art.is_empty() && !self.st.art.contains_key(&cur.art) {
+        let net_blocked = !self.st.set.media_art_net && (cur.art.starts_with("http://") || cur.art.starts_with("https://"));
+        if !cur.art.is_empty() && !net_blocked && !self.st.art.contains_key(&cur.art) {
             // обложки прошлых треков не копим: за долгий вечер с плеером их были бы тысячи
             if self.st.art.len() >= 8 {
                 let keep = self.st.media.art.clone();

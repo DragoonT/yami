@@ -10,10 +10,13 @@ use std::process::{Command, Stdio};
 // ── установка и откат (процесс `yami update apply`, отдельно от шелла) ─────
 /// замок: две установки сразу не пойдут; хранит PID процесса для чистой отмены (`yami update cancel`)
 /// файл держится открытым, пока жив замок: закрытие снимает flock
-pub struct Lock(#[allow(dead_code)] std::fs::File, PathBuf);
+pub struct Lock {
+    _file: std::fs::File,
+    pid: PathBuf,
+}
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.1);
+        let _ = std::fs::remove_file(&self.pid);
     }
 }
 pub(crate) fn pid_path() -> PathBuf {
@@ -30,7 +33,7 @@ pub fn lock() -> Option<Lock> {
     }
     let pidf = pid_path();
     let _ = std::fs::write(&pidf, format!("{}\n", std::process::id()));
-    Some(Lock(f, pidf))
+    Some(Lock { _file: f, pid: pidf })
 }
 
 /// отменить идущее обновление (`yami update cancel` / кнопка во вкладке):

@@ -5,17 +5,6 @@ use crate::app::*;
 use crate::config::{self, Settings};
 use crate::font::Fonts;
 
-
-/// сохранить неизвестные ключи из текущего файла на диске поверх нового JSON настроек
-fn merge_preserving_unknown(p: &std::path::Path, new_json: &str) -> Option<String> {
-    let mut disk = crate::config::read_json_obj(p)?;
-    let new_obj = serde_json::from_str::<serde_json::Value>(new_json).ok()?.as_object()?.clone();
-    for (k, v) in new_obj {
-        disk.insert(k, v);
-    }
-    Some(serde_json::to_string_pretty(&serde_json::Value::Object(disk)).ok()? + "\n")
-}
-
 /// сериализованный запуск recolor: пока один процесс работает, повторные запросы схлопываются в один хвост
 fn spawn_recolor_serialized(p: std::path::PathBuf, tx: calloop::channel::Sender<Msg>) {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -114,13 +103,10 @@ impl App {
     fn write_settings_file(&mut self) -> bool {
         let j = self.st.set.to_json();
         if j != self.set_saved {
-            // сохраняем неизвестные ключи пользователя, если файл на диске валиден
-            let out = merge_preserving_unknown(&config::settings_path(), &j).unwrap_or_else(|| j.clone());
-            if config::write_atomic(&config::settings_path(), &out).is_err() {
+            let Ok(saved) = config::save_preserving_unknown(&self.st.set) else {
                 return false;
-            }
-            Settings::save_last_good(&out);
-            self.set_saved = j;
+            };
+            self.set_saved = saved;
             self.set_mtime = config::conf_stamp();
         }
         self.set_seen = self.st.set.clone();

@@ -517,8 +517,9 @@ impl App {
         self.dirty(&SKind::Modal);
     }
 
-    /// сменился размер — соседи справа/снизу не должны наезжать
+    /// сменился размер или позиция — развести пересекающиеся экраны, оставляя выбранный на месте
     fn disp_unoverlap(&mut self) {
+        let anchor = self.st.disp.sel;
         let outs = &mut self.st.disp.outs;
         for _ in 0..outs.len() {
             let mut moved = false;
@@ -527,18 +528,33 @@ impl App {
                     if a == b || !outs[a].on || !outs[b].on {
                         continue;
                     }
+                    // выбранный экран остаётся якорем; между двумя другими сдвигаем тот, что дальше вправо/вниз
+                    if b == anchor {
+                        continue;
+                    }
                     let (aw, ah) = outs[a].size();
                     let (bw, bh) = outs[b].size();
                     let (ax, ay, bx, by) = (outs[a].x, outs[a].y, outs[b].x, outs[b].y);
-                    if ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah && (bx, by) >= (ax, ay) {
-                        // сдвигаем b в ту сторону, где перекрытие меньше
-                        if ax + aw - bx <= ay + ah - by {
-                            outs[b].x = ax + aw;
-                        } else {
-                            outs[b].y = ay + ah;
-                        }
-                        moved = true;
+                    let overlaps = ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+                    if !overlaps {
+                        continue;
                     }
+                    if a != anchor && (bx < ax || (bx == ax && by < ay)) {
+                        continue;
+                    }
+                    // минимальный сдвиг b наружу от a по ближайшей оси
+                    let dx_r = ax + aw - bx;
+                    let dx_l = bx + bw - ax;
+                    let dy_d = ay + ah - by;
+                    let dy_u = by + bh - ay;
+                    let min_x = dx_r.min(dx_l);
+                    let min_y = dy_d.min(dy_u);
+                    if min_x <= min_y {
+                        outs[b].x = if dx_r <= dx_l { ax + aw } else { ax - bw };
+                    } else {
+                        outs[b].y = if dy_d <= dy_u { ay + ah } else { ay - bh };
+                    }
+                    moved = true;
                 }
             }
             if !moved {
@@ -558,10 +574,14 @@ impl App {
             let old = std::fs::read_to_string(&p).ok();
             (p, old)
         }).collect();
-        if hypr() {
-            crate::hyprcfg::write_monitors(&self.st.disp.outs);
+        let ok = if hypr() {
+            crate::hyprcfg::write_monitors(&self.st.disp.outs)
         } else {
-            let _ = crate::config::write_atomic(&path(), &kdl(&self.st.disp.outs));
+            crate::config::write_atomic(&path(), &kdl(&self.st.disp.outs)).is_ok()
+        };
+        if !ok {
+            eprintln!("yami-shell: failed to save display config");
+            return;
         }
         crate::login::publish(&self.st.set);
         self.st.disp.edited = false;

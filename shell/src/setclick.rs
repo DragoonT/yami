@@ -244,7 +244,10 @@ impl App {
                     "game_tearing" => s.game_tearing = !s.game_tearing,
                     "game_cache" => s.game_cache = !s.game_cache,
                     "game_dnd" => s.game_dnd = !s.game_dnd,
-                    "game_profile" => s.game_profile = !s.game_profile,
+                    "game_profile" => {
+                        s.game_profile = !s.game_profile;
+                        self.game_profile_sync();
+                    }
                     "game_ntsync" => s.game_ntsync = !s.game_ntsync,
                     "game_gamemode" => s.game_gamemode = !s.game_gamemode,
                     "night" => s.night = !s.night,
@@ -263,6 +266,9 @@ impl App {
                         if k == "lyrics_net" {
                             self.st.lyrics = Default::default();
                             self.lyrics_want();
+                        } else if k == "media_art_net" {
+                            self.st.art.retain(|_, v| v.is_some());
+                            self.media_pick_sync();
                         }
                     }
                     "browser_menus" | "browser_font" => {
@@ -688,10 +694,8 @@ impl App {
                     });
                 }
                 "open_config" => {
-                    // на диске должно быть то, что сейчас в настройках
-                    let j = self.st.set.to_json();
-                    let _ = crate::config::write_atomic(&crate::config::settings_path(), &j);
-                    self.set_saved = j;
+                    // на диске должно быть то, что сейчас в настройках (не теряя неизвестные ключи)
+                    self.save_now();
                     // настройки — слой над окнами: редактор открылся бы под ними (#8)
                     self.close_modal();
                     App::spawn(&["xdg-open".into(), crate::config::settings_path().display().to_string()]);
@@ -724,6 +728,9 @@ impl App {
             }
             Act::SWidgetSel(id) => self.st.sel_widget = *id,
             Act::SWidgetAdd(k) => {
+                if s.widgets.len() >= 32 {
+                    return true;
+                }
                 let id = s.next_widget_id();
                 let mut w = Widget::new(id, k);
                 if *k == "net" {

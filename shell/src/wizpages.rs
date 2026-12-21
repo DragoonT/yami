@@ -541,12 +541,21 @@ pub fn set(app: &mut App, k: &str) {
         "restyle_none" => {
             s.theme_apps.clear();
             s.cursor = "system".into();
+            app.settings_changed();
+            app.theme_rerun();
+            return;
         }
         "restyle_basic" => {
             s.theme_apps = vec!["gtk".into(), "qt".into(), "kitty".into()];
+            app.settings_changed();
+            app.theme_rerun();
+            return;
         }
         "restyle_all" => {
             s.theme_apps = crate::config::THEME_APPS.iter().map(|a| a.0.to_string()).collect();
+            app.settings_changed();
+            app.theme_rerun();
+            return;
         }
         _ => return,
     }
@@ -620,9 +629,8 @@ fn scene_cell(t: &crate::theme::Theme, cols: i32, rows: i32, cx: i32, cy: i32) -
         return (c, true);
     }
     // обои: от фона к тону акцента, Байер 4×4; редкие звёзды наверху
-    const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
     let level = ((cy - 3) * 17 / (rows - 3).max(1)) as u8;
-    let lower = BAYER[((cy & 3) * 4 + (cx & 3)) as usize] < level;
+    let lower = yami_px::gfx::BAYER[(cy & 3) as usize][(cx & 3) as usize] < level;
     if !lower && cy < rows / 2 && h.is_multiple_of(71) {
         return (t.text_faint, false);
     }

@@ -50,12 +50,6 @@ fn head(p: &Path) -> (String, String) {
     struct H {
         label: String,
         yami: String,
-        #[allow(dead_code)]
-        wallpaper: Option<serde::de::IgnoredAny>,
-        #[allow(dead_code)]
-        settings: Option<serde::de::IgnoredAny>,
-        #[allow(dead_code)]
-        files: Option<serde::de::IgnoredAny>,
     }
     let h: H = std::fs::File::open(p).ok().and_then(|f| serde_json::from_reader(std::io::BufReader::new(f)).ok()).unwrap_or_default();
     (h.label, h.yami)
@@ -183,8 +177,9 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         } else {
             ui.button(R::new(r.right() - bw - 60, by, bw, 28), "вернуть", "rotl", Tone::Plain, false, !st.bak.busy, Act::BakSure(p.clone()));
         }
-        ui.ghost(R::new(r.right() - 56, by + 3, 24, 22), "down", Act::BakExport(p.clone()));
-        ui.ghost(R::new(r.right() - 28, by + 3, 24, 22), "trash", Act::BakDelete(p));
+        let del_sure = st.bak.sure_del.as_deref() == Some(p.as_str());
+        ui.button(R::new(r.right() - 56, by + 3, 24, 22), "", "down", Tone::Ghost, false, !st.bak.busy && crate::proc::have("yami-files"), Act::BakExport(p.clone()));
+        ui.button(R::new(r.right() - 28, by + 3, 24, 22), "", if del_sure { "check" } else { "trash" }, if del_sure { Tone::Danger } else { Tone::Ghost }, false, !st.bak.busy, Act::BakDelete(p));
         y += 50;
     }
     y += 6;
@@ -201,6 +196,8 @@ pub struct Bak {
     pub err: bool,
     /// «вернуть» нажато один раз: путь, ждущий подтверждения
     pub sure: Option<String>,
+    /// «удалить» нажато один раз: путь, ждущий подтверждения
+    pub sure_del: Option<String>,
 }
 
 /// образец для `shot settings:backups`
@@ -215,23 +212,25 @@ impl App {
     pub fn bak_open(&mut self) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Backups(list(), Ok(String::new())));
+            let _ = tx.send(Msg::Backups(list(), None));
         });
     }
 
-    pub fn bak_got(&mut self, l: Vec<Entry>, r: Result<String, String>) {
+    pub fn bak_got(&mut self, l: Vec<Entry>, r: Option<Result<String, String>>) {
         let b = &mut self.st.bak;
         b.list = l;
-        b.busy = false;
-        match r {
-            Ok(n) if n.is_empty() => {}
-            Ok(n) => {
-                b.note = n;
-                b.err = false;
-            }
-            Err(e) => {
-                b.note = e;
-                b.err = true;
+        if let Some(r) = r {
+            b.busy = false;
+            match r {
+                Ok(n) if n.is_empty() => {}
+                Ok(n) => {
+                    b.note = n;
+                    b.err = false;
+                }
+                Err(e) => {
+                    b.note = e;
+                    b.err = true;
+                }
             }
         }
         self.dirty(&SKind::Modal);
@@ -239,13 +238,17 @@ impl App {
 
     /// дело в нити, по концу — новый список и итог словами
     fn bak_job(&mut self, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
+        if self.st.bak.busy {
+            return;
+        }
         self.st.bak.busy = true;
         self.st.bak.sure = None;
+        self.st.bak.sure_del = None;
         self.save_now();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let r = job();
-            let _ = tx.send(Msg::Backups(list(), r));
+            let _ = tx.send(Msg::Backups(list(), Some(r)));
             yami_px::trim_heap();
         });
         self.dirty(&SKind::Modal);
@@ -265,12 +268,13 @@ impl App {
                 self.settings_changed();
             }
             Act::BakKeep => {
-                let i = KEEP.iter().position(|k| *k == self.st.set.backup_keep).map(|i| (i + 1) % KEEP.len()).unwrap_or(1);
-                self.st.set.backup_keep = KEEP[i];
+                let cur = self.st.set.backup_keep;
+                self.st.set.backup_keep = KEEP.iter().copied().find(|&k| k > cur).unwrap_or(KEEP[0]);
                 self.settings_changed();
             }
             Act::BakSure(p) => {
                 self.st.bak.sure = Some(p);
+                self.st.bak.sure_del = None;
                 self.dirty(&SKind::Modal);
             }
             Act::BakRestore(p) => {
@@ -278,6 +282,16 @@ impl App {
                 self.bak_job(move || crate::bundle::restore(Path::new(&p)).map(|(_, skip)| skipped(crate::tf!("копия возвращена: прежнее — в «перед импортом»", "backup restored: what was there is under «before import»", "cópia restaurada: o anterior está em «antes da importação»"), &skip)));
             }
             Act::BakDelete(p) => {
+                if self.st.bak.busy {
+                    return;
+                }
+                if self.st.bak.sure_del.as_deref() != Some(p.as_str()) {
+                    self.st.bak.sure_del = Some(p);
+                    self.st.bak.sure = None;
+                    self.dirty(&SKind::Modal);
+                    return;
+                }
+                self.st.bak.sure_del = None;
                 let p = PathBuf::from(p);
                 // только свои копии и копии перед импортом
                 let ok = p.starts_with(dir()) || p.starts_with(crate::config::state_dir());

@@ -56,6 +56,7 @@ pub struct BatHistory {
     pub samples: Vec<BatSample>,
     pub last_record: u64,
     pub loaded: bool,
+    pub loading: bool,
     /// диапазон графика в часах: 24 или 6
     pub hours: u8,
     /// вид графика: false = линия, true = столбики
@@ -67,23 +68,41 @@ impl BatHistory {
         if self.hours == 6 { 6 } else { 24 }
     }
 
-    /// загрузить историю с диска (UPower + локальный журнал)
-    pub fn load(&mut self) {
+    /// прочитать историю с диска (UPower + локальный журнал) — для вызова в фоне
+    fn read_disk() -> Vec<BatSample> {
         let now = now_unix();
         let cutoff = now.saturating_sub(KEEP_SECS);
         let mut all = read_upower(cutoff);
         all.extend(read_local(&local_path(), cutoff));
         merge_samples(&mut all);
-        self.samples = all;
-        self.last_record = self.samples.last().map(|s| s.ts).unwrap_or(0);
-        self.loaded = true;
+        all
     }
 
-    /// записать текущий замер батареи (раз в 2 минуты или при смене состояния)
-    pub fn record(&mut self, bat: Bat) {
-        if !self.loaded {
-            self.load();
+    /// влить фоновую загрузку с диска поверх уже накопленных свежих замеров
+    pub fn merge_loaded(&mut self, mut disk: Vec<BatSample>) {
+        disk.extend(self.samples.iter().copied());
+        merge_samples(&mut disk);
+        self.samples = disk;
+        self.last_record = self.samples.last().map(|s| s.ts).unwrap_or(0);
+        self.loaded = true;
+        self.loading = false;
+    }
+
+    /// запустить фоновую загрузку истории с диска (не блокируя главный поток)
+    pub fn load_async(&mut self, tx: &calloop::channel::Sender<crate::app::Msg>) {
+        if self.loaded || self.loading {
+            return;
         }
+        self.loading = true;
+        let tx = tx.clone();
+        let _ = std::thread::Builder::new().name("bathist-load".into()).spawn(move || {
+            let _ = tx.send(crate::app::Msg::BatHist(Self::read_disk()));
+        });
+    }
+
+    /// неблокирующая запись замера батареи: чтение истории и сохранение TSV идут в фоне
+    pub fn record_async(&mut self, bat: Bat, tx: &calloop::channel::Sender<crate::app::Msg>) {
+        self.load_async(tx);
         let now = now_unix();
         let state = if bat.charging {
             BatState::Charge
@@ -101,7 +120,11 @@ impl BatHistory {
         let cutoff = now.saturating_sub(KEEP_SECS);
         self.samples.retain(|s| s.ts >= cutoff);
         self.samples.push(BatSample { ts: now, pct, state });
-        let _ = write_local(&local_path(), &self.samples);
+        if self.loaded {
+            let snap = self.samples.clone();
+            let path = local_path();
+            spawn_write(path, snap);
+        }
     }
 
     /// построить корзины графика по оси X (от -hours до сейчас): None — пусто/сон
@@ -149,7 +172,7 @@ impl BatHistory {
             let p = 72.0 - (i as f32 / 10.0) * 25.0;
             s.push(BatSample { ts: t, pct: p, state: BatState::Discharge });
         }
-        Self { samples: s, last_record: now, loaded: true, hours: 24, bars: false }
+        Self { samples: s, last_record: now, loaded: true, loading: false, hours: 24, bars: false }
     }
 }
 
@@ -224,19 +247,22 @@ fn read_local(path: &Path, cutoff: u64) -> Vec<BatSample> {
     read_capped_regular(path).map(|s| parse_tsv(&s, cutoff)).unwrap_or_default()
 }
 
+/// сериализованная фоновая запись TSV через атомарный write_atomic
+fn spawn_write(path: PathBuf, samples: Vec<BatSample>) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _ = std::thread::Builder::new().name("bathist-save".into()).spawn(move || {
+        let _g = LOCK.lock();
+        let _ = write_local(&path, &samples);
+    });
+}
+
 fn write_local(path: &Path, samples: &[BatSample]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
     let mut out = String::with_capacity(samples.len() * 20);
     for s in samples.iter().rev().take(1200).collect::<Vec<_>>().into_iter().rev() {
         use std::fmt::Write;
         let _ = writeln!(out, "{}\t{:.1}\t{}", s.ts, s.pct, s.state.code());
     }
-    let tmp = path.with_extension("tsv.tmp");
-    fs::write(&tmp, out)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    yami_px::paths::write_atomic(path, &out)
 }
 
 fn merge_samples(v: &mut Vec<BatSample>) {

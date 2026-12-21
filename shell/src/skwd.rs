@@ -26,6 +26,8 @@ pub struct Skwd {
     colors_at: Option<(PathBuf, Instant)>,
     /// слои niri спрашиваются в нити; не чаще раза в 3 с
     layers_at: Option<Instant>,
+    /// исходные акцент и тема пользователя до подмены палитрой skwd-wall
+    saved_theme: Option<(String, bool)>,
 }
 
 /// папка, куда skwd-walld пишет last-wallpaper.json (всегда $XDG_CACHE_HOME/skwd-wall-v2)
@@ -218,12 +220,25 @@ impl App {
         self.ensure_output_surfaces();
     }
 
-    /// палитра skwd-wall → акцент и тема шелла (всё остальное перекрашивается само)
+    /// палитра skwd-wall → акцент и тема шелла (при выключении возвращаем прежние)
     pub fn skwd_colors(&mut self) {
-        let s = &mut self.st.set;
-        let Some((a, light)) = self.st.skwd.colors.filter(|_| s.wall_skwd && s.wall_skwd_colors) else { return };
+        let on = self.st.set.wall_skwd && self.st.set.wall_skwd_colors;
+        if !on {
+            if let Some((accent, light)) = self.st.skwd.saved_theme.take() {
+                if self.st.set.accent != accent || self.st.set.light != light {
+                    self.st.set.accent = accent.clone();
+                    self.st.set.light = light;
+                    self.st.hex.set(&accent);
+                    self.settings_changed();
+                }
+            }
+            return;
+        }
+        let Some((a, light)) = self.st.skwd.colors else { return };
         let hex = format!("#{a:06x}");
+        let s = &mut self.st.set;
         if hex != s.accent || light != s.light {
+            self.st.skwd.saved_theme.get_or_insert_with(|| (s.accent.clone(), s.light));
             s.accent = hex.clone();
             s.light = light;
             self.st.hex.set(&hex);

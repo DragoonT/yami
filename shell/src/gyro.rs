@@ -107,28 +107,51 @@ fn has_accel() -> Option<bool> {
     bool::try_from(v).ok()
 }
 
-/// запустить подписку на датчик ориентации; cancel останавливает нить и освобождает датчик
-pub fn spawn(tx: Sender<Msg>, cancel: Arc<AtomicBool>) {
-    std::thread::spawn(move || {
+static WANTED: AtomicBool = AtomicBool::new(false);
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static CLAIMED: AtomicBool = AtomicBool::new(false);
+
+fn claim_and_read(c: &zbus::blocking::Connection, tx: &Sender<Msg>) -> bool {
+    if c.call_method(Some(DEST), PATH, Some(IFACE), "ClaimAccelerometer", &()).is_err() {
+        return false;
+    }
+    CLAIMED.store(true, Ordering::SeqCst);
+    if let Ok(m) = c.call_method(Some(DEST), PATH, Some(PROPS), "Get", &(IFACE, "AccelerometerOrientation")) {
+        if let Ok(v) = m.body().deserialize::<OwnedValue>() {
+            if let Ok(s) = String::try_from(v) {
+                let _ = tx.send(Msg::Gyro(Ev::Orient(s)));
+            }
+        }
+    }
+    true
+}
+
+/// запустить единую подписку на датчик ориентации без накопления нитей и D-Bus match rules
+pub fn spawn(tx: Sender<Msg>, _cancel: Arc<AtomicBool>) {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        // нить и MatchRule уже активны: просто снова забираем датчик
+        std::thread::spawn(move || {
+            if let Some(c) = crate::net::system() {
+                let _ = claim_and_read(&c, &tx);
+            }
+        });
+        return;
+    }
+    let _ = std::thread::Builder::new().name("gyro".into()).spawn(move || {
         let Some(c) = crate::net::system() else {
             let _ = tx.send(Msg::Gyro(Ev::Available(false)));
+            RUNNING.store(false, Ordering::SeqCst);
             return;
         };
         if !has_accel().unwrap_or(false) {
             let _ = tx.send(Msg::Gyro(Ev::Available(false)));
+            RUNNING.store(false, Ordering::SeqCst);
             return;
         }
         let _ = tx.send(Msg::Gyro(Ev::Available(true)));
-        if c.call_method(Some(DEST), PATH, Some(IFACE), "ClaimAccelerometer", &()).is_err() {
+        if WANTED.load(Ordering::SeqCst) && !claim_and_read(&c, &tx) {
+            RUNNING.store(false, Ordering::SeqCst);
             return;
-        }
-        // начальное положение экрана
-        if let Ok(m) = c.call_method(Some(DEST), PATH, Some(PROPS), "Get", &(IFACE, "AccelerometerOrientation")) {
-            if let Ok(v) = m.body().deserialize::<OwnedValue>() {
-                if let Ok(s) = String::try_from(v) {
-                    let _ = tx.send(Msg::Gyro(Ev::Orient(s)));
-                }
-            }
         }
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -140,10 +163,10 @@ pub fn spawn(tx: Sender<Msg>, cancel: Arc<AtomicBool>) {
         if let Some(rule) = rule {
             if let Ok(iter) = zbus::blocking::MessageIterator::for_match_rule(rule, &c, Some(16)) {
                 for msg in iter {
-                    if cancel.load(Ordering::Relaxed) {
-                        break;
-                    }
                     let Ok(msg) = msg else { continue };
+                    if !WANTED.load(Ordering::SeqCst) {
+                        continue;
+                    }
                     let Ok((iface, changed, _)): Result<(String, HashMap<String, OwnedValue>, Vec<String>), _> = msg.body().deserialize() else { continue };
                     if iface != IFACE {
                         continue;
@@ -156,7 +179,10 @@ pub fn spawn(tx: Sender<Msg>, cancel: Arc<AtomicBool>) {
                 }
             }
         }
-        let _ = c.call_method(Some(DEST), PATH, Some(IFACE), "ReleaseAccelerometer", &());
+        if CLAIMED.swap(false, Ordering::SeqCst) {
+            let _ = c.call_method(Some(DEST), PATH, Some(IFACE), "ReleaseAccelerometer", &());
+        }
+        RUNNING.store(false, Ordering::SeqCst);
     });
 }
 
@@ -164,18 +190,22 @@ impl App {
     /// синхронизировать подписку на акселерометр с настройкой `auto_rotate`
     pub fn sync_gyro(&mut self) {
         if self.st.set.auto_rotate {
+            WANTED.store(true, Ordering::SeqCst);
             if self.gyro_cancel.is_none() {
                 let c = Arc::new(AtomicBool::new(false));
                 self.gyro_cancel = Some(c.clone());
                 spawn(self.tx.clone(), c);
             }
         } else if let Some(c) = self.gyro_cancel.take() {
+            WANTED.store(false, Ordering::SeqCst);
             c.store(true, Ordering::Relaxed);
-            std::thread::spawn(|| {
-                if let Some(conn) = crate::net::system() {
-                    let _ = conn.call_method(Some(DEST), PATH, Some(IFACE), "ReleaseAccelerometer", &());
-                }
-            });
+            if CLAIMED.swap(false, Ordering::SeqCst) {
+                std::thread::spawn(|| {
+                    if let Some(conn) = crate::net::system() {
+                        let _ = conn.call_method(Some(DEST), PATH, Some(IFACE), "ReleaseAccelerometer", &());
+                    }
+                });
+            }
         }
     }
 

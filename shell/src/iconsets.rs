@@ -184,7 +184,25 @@ pub fn install(src: &Path) -> Result<Vec<String>, String> {
         }
         let mut names = Vec::new();
         for d in found {
-            let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            // архив с index.theme или cursors/ прямо в корне: берём имя из имени файла архива
+            let root_archive = !meta.is_dir() && d == work;
+            let name = if root_archive {
+                let stem = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let stem = stem
+                    .strip_suffix(".tar.gz")
+                    .or_else(|| stem.strip_suffix(".tar.xz"))
+                    .or_else(|| stem.strip_suffix(".tar.zst"))
+                    .or_else(|| stem.strip_suffix(".tar.bz2"))
+                    .or_else(|| stem.strip_suffix(".tgz"))
+                    .or_else(|| stem.strip_suffix(".txz"))
+                    .or_else(|| stem.strip_suffix(".zip"))
+                    .or_else(|| stem.strip_suffix(".7z"))
+                    .or_else(|| stem.strip_suffix(".tar"))
+                    .unwrap_or(&stem);
+                stem.to_string()
+            } else {
+                d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            };
             if !good_name(&name) {
                 continue;
             }
@@ -196,14 +214,39 @@ pub fn install(src: &Path) -> Result<Vec<String>, String> {
                 if !ok {
                     continue;
                 }
+            } else if root_archive {
+                if std::fs::create_dir_all(&stage).is_err() {
+                    continue;
+                }
+                let mut ok = true;
+                if let Ok(rd) = std::fs::read_dir(&work) {
+                    for e in rd.flatten() {
+                        let nm = e.file_name();
+                        if nm.to_string_lossy().starts_with(".stage-") || nm.to_string_lossy().starts_with(".old-") {
+                            continue;
+                        }
+                        if std::fs::rename(e.path(), stage.join(&nm)).is_err() {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if !ok {
+                    continue;
+                }
             } else if std::fs::rename(&d, &stage).is_err() {
                 continue;
             }
-            if std::fs::symlink_metadata(&to).is_ok() {
-                let _ = if to.is_dir() && !std::fs::symlink_metadata(&to).map(|m| m.file_type().is_symlink()).unwrap_or(false) { std::fs::remove_dir_all(&to) } else { std::fs::remove_file(&to) };
+            // атомарная подмена: старую папку прячем в .old-*, при ошибке переименования возвращаем на место
+            let backup = work.join(format!(".old-{name}"));
+            let had_old = std::fs::symlink_metadata(&to).is_ok();
+            if had_old && std::fs::rename(&to, &backup).is_err() {
+                continue;
             }
             if std::fs::rename(&stage, &to).is_ok() {
                 names.push(name);
+            } else if had_old {
+                let _ = std::fs::rename(&backup, &to);
             }
         }
         if names.is_empty() {

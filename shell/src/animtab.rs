@@ -61,8 +61,9 @@ pub(crate) fn sample(ui: &mut Ui, st: &State, gi: usize, r: R) {
     let id = ANIM_GROUPS[gi].0;
     let hov = ui.hover(r);
     ui.cv.pxbox(r, &BoxStyle::new(t.bg, if hov { t.red } else { t.border }));
-    let (k, closing) = demo_k(st, gi).unwrap_or((1.0, false));
-    if st.anim_demo.is_some_and(|d| d.0 as usize == gi) {
+    let active = demo_k(st, gi);
+    let (k, closing) = active.unwrap_or((1.0, false));
+    if active.is_some() {
         ui.anim = true;
     }
     let a = st.set.anim_of(id);

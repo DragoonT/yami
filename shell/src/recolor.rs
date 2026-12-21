@@ -71,6 +71,15 @@ pub fn write(path: &Path, text: &str) -> Res {
     }
 }
 
+/// запись файла с сохранением симлинка (если цель — ссылка, правим её цель на месте)
+pub fn write_keep(path: &Path, text: &str) -> Res {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        std::fs::write(path, text)
+    } else {
+        write(path, text)
+    }
+}
+
 /// текст с заменой испорченных байтов
 pub fn read_lossy(p: &Path) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&std::fs::read(p)?).into_owned())
@@ -140,7 +149,7 @@ pub fn real_path(p: &Path) -> PathBuf {
 }
 
 pub fn which(name: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+    yami_px::paths::find_exe(name).is_some()
 }
 
 /// команда молча; её результат не важен
@@ -206,14 +215,12 @@ pub struct Cx {
 const APPS: [&str; 10] = ["gtk", "qt", "kitty", "fastfetch", "btop", "firefox", "mangohud", "foot", "cava", "starship"];
 const OPT_IN_OLD: [&str; 3] = ["foot", "cava", "starship"];
 
-fn env_dir(k: &str, fallback: PathBuf) -> PathBuf {
-    std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or(fallback)
-}
-
-/// символы, которых в имени шрифта или набора быть не должно: строки из настроек идут в kitty.conf,
-/// settings.ini, qt6ct и KDL, перевод строки из чужой темы иначе дописал бы туда свою команду
 fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !(c.is_control() || "\"\\'`$;,{}<>|&#=".contains(*c))).take(64).collect()
+}
+
+fn clean_font_name(s: &str) -> String {
+    s.chars().filter(|c| !(c.is_control() || "\"\\'`$;,{}<>|&#".contains(*c))).take(64).collect()
 }
 
 /// число как его записали руками: 24, 24.5, "24", true; нет — None
@@ -239,14 +246,22 @@ pub fn truthy(v: Option<&Value>) -> bool {
 
 impl Cx {
     pub fn new() -> Cx {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
-        let cfg = env_dir("XDG_CONFIG_HOME", home.join(".config"));
-        let state = env_dir("XDG_STATE_HOME", home.join(".local/state")).join("yami");
-        let data = env_dir("XDG_DATA_HOME", home.join(".local/share"));
-        // настройки шелла: ~/.config/yami/shell.json, до переноса — старый ~/.config/yami-shell.json
-        let sj = if cfg.join("yami/shell.json").exists() || !cfg.join("yami-shell.json").exists() { cfg.join("yami/shell.json") } else { cfg.join("yami-shell.json") };
-        let mut st = std::fs::read_to_string(&sj).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
-        for k in ["fontUi", "fontMono", "fontShell", "fontFiles", "fontView", "cursor", "iconTheme"] {
+        let home = yami_px::paths::home();
+        let cfg = yami_px::paths::config_dir();
+        let state = yami_px::paths::state_dir();
+        let data = yami_px::paths::data_dir();
+        // настройки шелла: shell.json + conf.d/*.json(c) с поддержкой JSONC
+        let sj = yami_px::paths::shell_settings();
+        let conf_d = cfg.join("yami/conf.d");
+        let mut st = crate::config::layered_json_from(&sj, &conf_d)
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        for k in ["fontUi", "fontMono", "fontShell", "fontFiles", "fontView"] {
+            let v = st.get(k).and_then(|x| x.as_str()).map(clean_font_name).unwrap_or_default();
+            st.insert(k.into(), v.into());
+        }
+        for k in ["cursor", "iconTheme"] {
             let v = st.get(k).and_then(|x| x.as_str()).map(clean_name).unwrap_or_default();
             st.insert(k.into(), v.into());
         }

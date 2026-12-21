@@ -120,6 +120,10 @@ impl App {
             }
             PointerEventKind::Press { button, .. } => {
                 self.ptr = Some((sid, x, y));
+                // не перебиваем активное нажатие/перетаскивание другой кнопкой мыши
+                if self.press.is_some() {
+                    return;
+                }
                 let z = self.zone_at(sid, x, y);
                 let (sx, sy) = self.surfs.get(&sid).map(|s| s.applied).unwrap_or((0, 0));
                 if let Some(z) = z {
@@ -157,6 +161,9 @@ impl App {
                 self.mark(sid);
             }
             PointerEventKind::Release { button, .. } => {
+                if self.press.as_ref().is_some_and(|p| p.button != button) {
+                    return;
+                }
                 let p = self.press.take();
                 self.mark(sid);
                 if let Some(p) = p {
@@ -167,7 +174,7 @@ impl App {
                         }
                     }
                     let z = self.zone_at(sid, x, y);
-                    if z.map(|z| z.act == p.act).unwrap_or(false) && p.button == button {
+                    if z.map(|z| z.act == p.act && z.r == p.zone).unwrap_or(false) && p.button == button {
                         let double = matches!(&self.last_click, Some((a, t)) if *a == p.act && t.elapsed() < Duration::from_millis(350));
                         self.last_click = Some((p.act.clone(), Instant::now()));
                         self.on_click(p.act, button, sid, p.zone, double);

@@ -96,8 +96,9 @@ for m in "${list[@]}"; do
   fi
   if [[ $m != yami-greet ]]; then
     h="$TMP/home-$m"
-    mkdir -p "$h"
-    box=(env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u YAMI_STYLE -u PREFIX HOME="$h")
+    mkdir -p "$h/run" "$h/cache"
+    chmod 700 "$h/run"
+    box=(env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u NIRI_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u I3SOCK -u YAMI_STYLE -u PREFIX HOME="$h" XDG_RUNTIME_DIR="$h/run" XDG_CACHE_HOME="$h/cache")
     if "${box[@]}" "$exe" install </dev/null >/dev/null 2>&1 || [[ -e $h/.local/bin/$m ]]; then bad "install without a yes"; fi
     if "${box[@]}" "$exe" install --yes --all >/dev/null 2>&1 && [[ -x $h/.local/bin/$m ]] && "${box[@]}" "$exe" uninstall --yes >/dev/null 2>&1 && [[ ! -e $h/.local/bin/$m ]]; then ok "install, uninstall"; else bad "install, uninstall"; fi
   fi

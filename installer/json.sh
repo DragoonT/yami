@@ -8,7 +8,24 @@ json_field() { # file key
   LC_ALL=C awk -v want="$2" '
     function ws(c) { return c == " " || c == "\t" || c == "\r" || c == "\n" }
     function skip_ws() { while (i <= n && ws(substr(s, i, 1))) i++ }
-    function str(   c, e, out) {
+    function hex4(h,   k, ch, v, p) {
+      v = 0
+      for (k = 1; k <= 4; k++) {
+        ch = substr(h, k, 1)
+        p = index("0123456789abcdefABCDEF", ch)
+        if (p == 0) return -1
+        if (p > 16) p -= 6
+        v = v * 16 + (p - 1)
+      }
+      return v
+    }
+    function utf8(cp) {
+      if (cp < 0) return "?"
+      if (cp < 128) return sprintf("%c", cp)
+      if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + (cp % 64))
+      return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + (int(cp / 64) % 64), 128 + (cp % 64))
+    }
+    function str(   c, e, out, cp) {
       out = ""; i++
       while (i <= n) {
         c = substr(s, i, 1)
@@ -16,8 +33,16 @@ json_field() { # file key
           e = substr(s, i + 1, 1)
           if (e == "n") out = out "\n"
           else if (e == "t") out = out "\t"
-          else if (e == "u") { out = out "?"; i += 4 }
-          else out = out e
+          else if (e == "r") out = out "\r"
+          else if (e == "b") out = out "\b"
+          else if (e == "f") out = out "\f"
+          else if (e == "\"" || e == "\\" || e == "/") out = out e
+          else if (e == "u") {
+            cp = hex4(substr(s, i + 2, 4))
+            out = out utf8(cp)
+            i += 4
+          }
+          else out = out "\\" e
           i += 2
           continue
         }
@@ -79,7 +104,9 @@ json_field() { # file key
         if (c == ",") { i++; continue }
         if (c != "\"") exit
         k = str()
-        skip_ws(); i++; skip_ws()
+        skip_ws()
+        if (substr(s, i, 1) != ":") exit
+        i++; skip_ws()
         if (k == want) { show(); rc = 0; exit }
         skip()
       }

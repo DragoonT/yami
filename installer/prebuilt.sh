@@ -121,10 +121,15 @@ prebuilt_fetch() {
   prebuilt_get SHA256SUMS.sig "$dl/SHA256SUMS.sig" 65536 2>/dev/null || rm -f -- "$dl/SHA256SUMS.sig"
   prebuilt_verify "$dl" || return 1
   prebuilt_tar_safe "$dl/$PREBUILT_ASSET" "$root" || return 1
+  want_ver="$(cat "$ROOT/VERSION" 2>/dev/null)"
+  got_ver="$(tar -xOzf "$dl/$PREBUILT_ASSET" "$root/VERSION" 2>/dev/null || tar -xOzf "$dl/$PREBUILT_ASSET" "./$root/VERSION" 2>/dev/null || true)"
+  if [[ -n $want_ver && -n $got_ver && $want_ver != "$got_ver" ]]; then
+    echo "archive version mismatch: expected $want_ver, got $got_ver"
+    return 1
+  fi
   tar -xzf "$dl/$PREBUILT_ASSET" --no-same-owner -C "$ex" || return 1
   rm -rf -- "$dl"
   [[ -f $PREBUILT_DIR/bin/yami-shell && -x $PREBUILT_DIR/bin/yami-shell && ! -L $PREBUILT_DIR/bin/yami-shell ]] || { echo "the archive holds no yami-shell"; return 1; }
-  want_ver="$(cat "$ROOT/VERSION" 2>/dev/null)"
   got_ver="$(cat "$PREBUILT_DIR/VERSION" 2>/dev/null)"
   if [[ -n $want_ver && -n $got_ver && $want_ver != "$got_ver" ]]; then
     echo "archive version mismatch: expected $want_ver, got $got_ver"

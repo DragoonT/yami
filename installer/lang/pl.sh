@@ -141,4 +141,9 @@ TR=(
   ["phone: remove yami-connect (not chosen)"]="telefon: usuń yami-connect (nie wybrano)"
   ["module {} is unavailable on the server: untick it or check the network"]="moduł {} jest niedostępny na serwerze: odznacz go lub sprawdź sieć"
   ["a module repository is unavailable: untick that module or check the network"]="repozytorium modułu jest niedostępne: odznacz ten moduł lub sprawdź sieć"
+  ["Compositor config left untouched (--no-wm-config). Add autostart yourself:"]="Konfiguracja kompozytora pozostała nietknięta (--no-wm-config). Dodaj autostart samodzielnie:"
+  ["--dry-run: disconnect niri/Hyprland, revert restyling (recolor --revert), remove binaries and caches (settings in ~/.config/yami stay)"]="--dry-run: odłączyć niri/Hyprland, cofnąć motywy (recolor --revert), usunąć binaria i pamięci podręczne (ustawienia w ~/.config/yami zostają)"
+  ["the screen is locked: refusing to uninstall (use --force)"]="ekran jest zablokowany: odmowa odinstalowania (użyj --force)"
+  ["a yami update is running: wait for it to finish and try again"]="trwa aktualizacja yami: poczekaj na zakończenie i spróbuj ponownie"
+  ["a source-built niri remains in /usr/local/bin/niri: remove it manually with root if no longer needed"]="zbudowany ze źródeł niri pozostał w /usr/local/bin/niri: usuń go ręcznie jako root, jeśli nie jest już potrzebny"
 )

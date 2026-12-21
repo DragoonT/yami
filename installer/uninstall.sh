@@ -105,7 +105,7 @@ uninstall() {
     "$CFG/environment.d/60-yami-path.conf" "$CFG/systemd/user/niri.service.d/60-yami-path.conf" "$CFG/fontconfig/conf.d/50-yami-pixel.conf" \
     "$CFG"/niri/yami-{local,binds,fx,colors,cursor}.kdl "$CFG/niri/.yami"
   local data="${XDG_DATA_HOME:-$HOME/.local/share}"
-  pkill -u "$me_uid" -f 'yami-files --portal' 2>/dev/null
+  pkill -u "$me_uid" -f 'yami-files --portal$' 2>/dev/null
   pkill -u "$me_uid" -x yami-agents 2>/dev/null
   [[ -x $BIN/yami-connect ]] && "$BIN/yami-connect" quit >/dev/null 2>&1
   rm -f -- "$BIN/yami-setup" "$BIN/yami-shot" "$BIN/yami-connect" "$BIN/yami-agents" "$data/applications/yami-connect.desktop" \

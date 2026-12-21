@@ -65,8 +65,9 @@ components_init() {
   return 0
 }
 # packages or files outside the home folder; the rest installs into it (missing packages of those go
-# to packages-needed)
-needs_root() { case $1 in files | view | play | shot | connect | fork | look) return 1 ;; *) return 0 ;; esac; }
+# to packages-needed). core stays on without sudo so --update / home-only installs still rebuild the
+# shell and its user services (system packages, services and niri builds gate on SUDO themselves)
+needs_root() { case $1 in login | games) return 0 ;; *) return 1 ;; esac; }
 # the packages of a component are optional: without sudo they go to packages-needed
 can() { ! needs_root "$1" || ((SUDO)); }
 on() { local i; i="$(c_idx "$1")" || return 1; ((C_ON[i])); }

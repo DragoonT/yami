@@ -40,7 +40,7 @@ ok() { printf '\e[32m✓ %s\e[0m\n' "$1"; }
 # 1. Core check suite
 if ((FULL)); then
   "$ROOT/tools/check.sh" || fail=1
-elif ((DEV && !VISUAL)); then
+elif ((DEV)); then
   "$ROOT/tools/check.sh" --dev || fail=1
 else
   "$ROOT/tools/check.sh" --fast || fail=1
@@ -90,12 +90,24 @@ fi
 # 4. Visual QA pack (--visual [DIR]): render key panels across compositors and looks + verify PNG headers
 if ((VISUAL)); then
   step "visual QA pack"
-  BIN="$ROOT/shell/target/release/yami-shell"
-  AG="$ROOT/shell/target/release/yami-agents"
+  if ((DEV)) && [[ -x "$ROOT/shell/target/debug/yami-shell" && -x "$ROOT/shell/target/debug/yami-agents" ]]; then
+    BIN="$ROOT/shell/target/debug/yami-shell"
+    AG="$ROOT/shell/target/debug/yami-agents"
+  else
+    BIN="$ROOT/shell/target/release/yami-shell"
+    AG="$ROOT/shell/target/release/yami-agents"
+  fi
   OUT="${VDIR:-${TMPDIR:-/tmp}/yami-qa-shots}"
   case "$OUT" in "" | / | "$HOME" | "$ROOT" | /*/..* | ..*) echo "qa: refusing unsafe --visual output dir: $OUT" >&2; exit 2 ;; esac
-  rm -rf -- "$OUT"
+  if [[ -e $OUT ]]; then
+    if [[ ! -d $OUT ]] || { [[ -n "$(ls -A "$OUT" 2>/dev/null)" ]] && [[ ! -f "$OUT/.yami-qa-shots" ]]; }; then
+      echo "qa: refusing to overwrite non-empty dir without .yami-qa-shots marker: $OUT" >&2
+      exit 2
+    fi
+    rm -rf -- "$OUT"
+  fi
   mkdir -p "$OUT/niri" "$OUT/hyprland" "$OUT/sway" "$OUT/wlr" "$OUT/agents-yami" "$OUT/agents-plain"
+  : >"$OUT/.yami-qa-shots"
   if [[ -d $ROOT/fonts ]] && [[ "$(fc-match -f '%{family}' Tiny5 2>/dev/null)" != "Tiny5" ]]; then
     cat >"$TMP/fonts.conf" <<EOF
 <?xml version="1.0"?>
@@ -133,10 +145,11 @@ EOF
   wait "$p_wlr" && ok "rendered wlroots panels" || { tail -15 "$TMP/vis-wlr.log"; bad "visual wlroots render failed"; }
   { wait "$p_agy" && wait "$p_agp"; } && ok "rendered yami-agents (yami + plain)" || bad "visual yami-agents render failed"
 
-  # Verify every rendered PNG is non-empty and starts with a real PNG signature
-  png_bad=0
+  # Verify every rendered PNG is non-empty, starts with a real PNG signature, and every expected target exists
+  png_bad=0 png_count=0
   printf '\nVisual QA manifest (%s):\n' "$OUT"
   while IFS= read -r png; do
+    png_count=$((png_count + 1))
     sz="$(stat -c %s "$png")"
     magic="$(od -An -tx1 -N4 "$png" | tr -d ' \n')"
     if [[ $sz -lt 128 || $magic != "89504e47" ]]; then
@@ -146,7 +159,18 @@ EOF
       printf '  %-44s %7d B\n' "${png#"$OUT"/}" "$sz"
     fi
   done < <(find "$OUT" -type f -name '*.png' | sort)
-  ((png_bad)) && bad "corrupt or empty PNG found in visual output"
+  for t in "${targets[@]}"; do
+    want="$OUT/niri/${t//:/-}.png"
+    if [[ ! -s $want ]]; then
+      printf '  MISSING: %s\n' "${want#"$OUT"/}"
+      png_bad=1
+    fi
+  done
+  if ((png_count == 0)); then
+    bad "no PNGs rendered in visual output"
+  elif ((png_bad)); then
+    bad "corrupt, empty or missing PNG found in visual output"
+  fi
 fi
 
 echo

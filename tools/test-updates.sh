@@ -16,6 +16,7 @@ GH="$WORK/github/Trendorin"
 SRC="$WORK/work"
 SHIMS="$WORK/shims"
 LOGS="$WORK/logs"
+CARGO_DIR="$WORK/cargo"
 H="$WORK/home"
 REAL_HOME="$HOME"
 # the modules, each its own repository; the shell's services (yami-agents) come from the shell's tree
@@ -153,7 +154,22 @@ world() {
   done
   lock_all 3.0.0
   shell_tag 3.0.0
+  seed_cargo_git
   ok "repositories at 3.0.0"
+}
+# isolated CARGO_HOME sharing crates.io registry with host, pre-seeded with local px-v* git checkouts
+# so subsequent sandbox builds work strictly with CARGO_NET_OFFLINE=true even on a clean ~/.cargo/git
+seed_cargo_git() {
+  mkdir -p "$CARGO_DIR/git"
+  [[ -e $CARGO_DIR/registry ]] || ln -s "$REAL_HOME/.cargo/registry" "$CARGO_DIR/registry"
+  [[ -e $CARGO_DIR/bin || ! -d $REAL_HOME/.cargo/bin ]] || ln -s "$REAL_HOME/.cargo/bin" "$CARGO_DIR/bin"
+  [[ -f $SRC/yami-greet/Cargo.toml ]] || return 0
+  env -i HOME="$REAL_HOME" PATH="$REAL_HOME/.cargo/bin:/usr/bin:/bin" \
+    CARGO_HOME="$CARGO_DIR" RUSTUP_HOME="$REAL_HOME/.rustup" CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    GIT_CONFIG_COUNT=2 \
+    GIT_CONFIG_KEY_0="url.file://$GH/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/Trendorin/" \
+    GIT_CONFIG_KEY_1="protocol.https.allow" GIT_CONFIG_VALUE_1="never" \
+    cargo fetch --locked --manifest-path "$SRC/yami-greet/Cargo.toml" >/dev/null 2>&1 || true
 }
 # yami-px comes through cargo from the shell's repository with its real history: the modules' Cargo.lock
 # names a commit of it (the tag px-vX.Y.Z), which the test history of the shell does not have
@@ -192,7 +208,7 @@ sandbox() { # command…: everything the installer and the updater run goes thro
   env -i -C "$H" HOME="$H" USER=tester LOGNAME=tester LANG=en_US.UTF-8 TERM=dumb SHELL=/bin/bash \
     PATH="$SHIMS:$H/.local/bin:$REAL_HOME/.cargo/bin:/usr/bin:/bin" \
     XDG_RUNTIME_DIR="$H/run" \
-    CARGO_HOME="$REAL_HOME/.cargo" RUSTUP_HOME="$REAL_HOME/.rustup" CARGO_NET_OFFLINE=true CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_HOME="$CARGO_DIR" RUSTUP_HOME="$REAL_HOME/.rustup" CARGO_NET_OFFLINE=true CARGO_NET_GIT_FETCH_WITH_CLI=true \
     CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_STRIP=false CARGO_BUILD_JOBS=8 \
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$GH/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/Trendorin/" \
     "${SANDBOX_ENV[@]}" "$@"
@@ -312,7 +328,7 @@ t_module() { # one module on its own through a whole update, then back, then for
   check "  niri accepts the config" niri_ok
   check "  a rollback point exists" sh -c "ls -d '$(state snapshots)'/*/ | grep -q ."
   [[ $m == fork ]] && check "  yami-niri was built" exists "$H/.local/lib/yami-niri/current/niri"
-  [[ $m == login ]] && check "  the greeter is built, offered, not installed without root" sh -c "grep -q '^login ' '$(state packages-needed)' || true"
+  [[ $m == login ]] && check "  the greeter is built, offered, not installed without root" sh -c "test -x '$H/.cache/yami/target/release/yami-greet' && { test ! -x /usr/local/bin/yami-greet || grep -q '^login ' '$(state packages-needed)'; }"
   check "the rollback goes through" yami update rollback
   check "  the shell is 3.0.0 again" is_ver yami-shell 3.0.0
   check "  the record says 3.0.0" test "$(installed_version)" = 3.0.0

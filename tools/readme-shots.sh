@@ -28,8 +28,9 @@ say() { printf '\e[38;2;196;22;28m▪\e[0m %s\n' "$*"; }
 die() { printf '\e[31m✕ %s\e[0m\n' "$*" >&2; exit 1; }
 
 [[ -n ${NIRI_SOCKET:-} ]] || die "$(t "нужен сеанс niri" "needs a niri session")"
+[[ ! -e ${XDG_RUNTIME_DIR:-/nonexistent}/yami-locked ]] || die "$(t "экран заблокирован — не снимаю" "screen is locked: not shooting")"
 f="$(niri msg --json focused-window 2>/dev/null || true)"
-if grep -qiE '"app_id":"(steam_app_[0-9]+|gamescope|org\.vinegarhq\.Sober|[^"]*\.exe)"' <<<"$f" || grep -q '"is_fullscreen":true' <<<"$f"; then
+if grep -qiE '"app_id":"(steam_app_[0-9]+|gamescope[^"]*|org\.vinegarhq\.Sober|[^"]*\.exe)"' <<<"$f" || grep -q '"is_fullscreen":true' <<<"$f"; then
   die "$(t "в фокусе игра или окно на весь экран — не снимаю" "a game or a fullscreen window has focus: not shooting")"
 fi
 # README целиком в «пепле» (шапка рисуется yami-dev readme-art '#a8a29c'): в другой палитре не снимаем
@@ -65,21 +66,22 @@ pids=()
 demo="$(mktemp -d "${TMPDIR:-/tmp}/yami-demo.XXXXXX")"
 made=1
 restore() {
+  set +e
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
-  yami config set lang "$lang0" >/dev/null
-  yami config set dnd "$dnd0" >/dev/null
-  yami config set audioNames "$names0" >/dev/null
-  yami config set wallpaper "$wall0" >/dev/null
-  yami config set weatherCity "$city0" >/dev/null
-  yami config set widgets "$widgets0" >/dev/null
-  yami config set barLeft "${bar0[0]}" >/dev/null
-  yami config set barCenter "${bar0[1]}" >/dev/null
-  yami config set barRight "${bar0[2]}" >/dev/null
-  for a in "${hidden[@]}"; do rm -f -- "$apps_dir/$a.desktop"; done
-  [[ -f $TMP/update.log ]] && mv -f "$TMP/update.log" "$ulog"
+  yami config set lang "$lang0" >/dev/null 2>&1 || true
+  yami config set dnd "$dnd0" >/dev/null 2>&1 || true
+  yami config set audioNames "$names0" >/dev/null 2>&1 || true
+  yami config set wallpaper "$wall0" >/dev/null 2>&1 || true
+  yami config set weatherCity "$city0" >/dev/null 2>&1 || true
+  yami config set widgets "$widgets0" >/dev/null 2>&1 || true
+  yami config set barLeft "${bar0[0]}" >/dev/null 2>&1 || true
+  yami config set barCenter "${bar0[1]}" >/dev/null 2>&1 || true
+  yami config set barRight "${bar0[2]}" >/dev/null 2>&1 || true
+  for a in "${hidden[@]}"; do rm -f -- "$apps_dir/$a.desktop" || true; done
+  [[ -f $TMP/update.log ]] && mv -f "$TMP/update.log" "$ulog" || true
   niri msg action focus-workspace "$back" >/dev/null 2>&1 || true
-  rm -rf "$TMP"
-  ((made)) && rm -rf "$demo"
+  rm -rf -- "$TMP" || true
+  ((made)) && rm -rf -- "$demo" || true
   return 0
 }
 trap restore EXIT

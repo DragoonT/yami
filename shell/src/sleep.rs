@@ -21,6 +21,21 @@ fn inhibit(c: &Connection) -> Option<zbus::zvariant::OwnedFd> {
     m.body().deserialize::<zbus::zvariant::OwnedFd>().ok()
 }
 
+fn logind_owner(c: &Connection) -> Option<String> {
+    let p = Proxy::new(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus").ok()?;
+    let m = p.call_method("GetNameOwner", &("org.freedesktop.login1",)).ok()?;
+    m.body().deserialize::<String>().ok().filter(|s| s.starts_with(':'))
+}
+
+fn from_logind(c: &Connection, owner: &mut Option<String>, msg_sender: Option<&str>) -> bool {
+    let Some(s) = msg_sender.filter(|s| s.starts_with(':')) else { return false };
+    if owner.as_deref() == Some(s) {
+        return true;
+    }
+    *owner = logind_owner(c);
+    owner.as_deref() == Some(s)
+}
+
 /// нить сна; возвращает, куда главная сообщит «заперто» (или «запирать не нужно»)
 pub fn spawn(tx: Sender<Msg>) -> mpsc::Sender<()> {
     let (ack_tx, ack_rx) = mpsc::channel::<()>();
@@ -28,6 +43,10 @@ pub fn spawn(tx: Sender<Msg>) -> mpsc::Sender<()> {
         .name("sleep".into())
         .spawn(move || {
             let Some(c) = crate::net::system() else { return };
+            let mut owner = logind_owner(&c);
+            if owner.is_none() {
+                return;
+            }
             // слушаем только настоящий logind на системной шине: чужой локальный процесс не подделает сон
             let rule = zbus::MatchRule::builder()
                 .msg_type(zbus::message::Type::Signal)
@@ -44,6 +63,9 @@ pub fn spawn(tx: Sender<Msg>) -> mpsc::Sender<()> {
             }
             for m in it {
                 let Ok(m) = m else { continue };
+                if !from_logind(&c, &mut owner, m.header().sender().map(|s| s.as_str())) {
+                    continue;
+                }
                 let Ok(start) = m.body().deserialize::<bool>() else { continue };
                 if start {
                     // подтверждения прошлых раз — мимо
@@ -105,8 +127,7 @@ impl App {
         let gen = self.st.caffeine_gen;
         let mark = Self::caffeine_mark();
         if on {
-            let _ = std::fs::create_dir_all(crate::config::state_dir());
-            let _ = std::fs::write(mark, "1\n");
+            let _ = yami_px::paths::write_atomic(&mark, "1\n");
             let tx = self.tx.clone();
             std::thread::Builder::new()
                 .name("caffeine".into())

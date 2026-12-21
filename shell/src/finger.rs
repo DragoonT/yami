@@ -141,6 +141,24 @@ pub fn probe(tx: Sender<Msg>) {
         .ok();
 }
 
+/// уникальное имя владельца сервиса на системной шине: в zbus 5 MatchRule с well-known sender
+/// пропускает unicast-сигналы от любого процесса, поэтому sender проверяем явно по GetNameOwner
+fn fprint_owner(c: &zbus::blocking::Connection) -> Option<String> {
+    let p = Proxy::new(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus").ok()?;
+    let m = p.call_method("GetNameOwner", &("net.reactivated.Fprint",)).ok()?;
+    m.body().deserialize::<String>().ok().filter(|s| s.starts_with(':'))
+}
+
+fn sender_is_owner(c: &zbus::blocking::Connection, owner: &mut Option<String>, msg_sender: Option<&str>) -> bool {
+    let Some(s) = msg_sender.filter(|s| s.starts_with(':')) else { return false };
+    if owner.as_deref() == Some(s) {
+        return true;
+    }
+    // сервис мог перезапуститься с новым unique name: переспрашиваем у брокера D-Bus (fail-closed)
+    *owner = fprint_owner(c);
+    owner.as_deref() == Some(s)
+}
+
 /// запись выбранного пальца (в фоновой нити, с отменой по флагу)
 pub fn enroll_start(finger: String, total: u32, tx: Sender<Msg>, cancel: Arc<AtomicBool>) {
     std::thread::Builder::new()
@@ -152,6 +170,10 @@ pub fn enroll_start(finger: String, total: u32, tx: Sender<Msg>, cancel: Arc<Ato
             let Some(c) = crate::net::system() else { return fail("нет доступа к системной шине D-Bus") };
             let Some(path) = device_path(&c) else { return fail("сканер отпечатков не найден") };
             let Ok(dev) = Proxy::new(&c, "net.reactivated.Fprint", path.as_str(), "net.reactivated.Fprint.Device") else { return fail("ошибка подключения к fprintd") };
+            let mut owner = fprint_owner(&c);
+            if owner.is_none() {
+                return fail("ошибка подключения к fprintd");
+            }
             let Ok(rule) = zbus::MatchRule::builder()
                 .msg_type(zbus::message::Type::Signal)
                 .sender("net.reactivated.Fprint")
@@ -180,6 +202,9 @@ pub fn enroll_start(finger: String, total: u32, tx: Sender<Msg>, cancel: Arc<Ato
                     break;
                 }
                 let Ok(m) = m else { continue };
+                if !sender_is_owner(&c, &mut owner, m.header().sender().map(|s| s.as_str())) {
+                    continue;
+                }
                 let Ok((res, done)) = m.body().deserialize::<(String, bool)>() else { continue };
                 if res == "enroll-stage-passed" {
                     stage = (stage + 1).min(total);
@@ -232,6 +257,10 @@ pub fn verify_lock(gen: u64, max_tries: i32, tx: Sender<Msg>, cancel: Arc<Atomic
             if enrolled.is_empty() || cancel.load(Ordering::Relaxed) {
                 return;
             }
+            let mut owner = fprint_owner(&c);
+            if owner.is_none() {
+                return;
+            }
             let Ok(rule) = zbus::MatchRule::builder()
                 .msg_type(zbus::message::Type::Signal)
                 .sender("net.reactivated.Fprint")
@@ -257,11 +286,17 @@ pub fn verify_lock(gen: u64, max_tries: i32, tx: Sender<Msg>, cancel: Arc<Atomic
                         break 'outer;
                     }
                     let Ok(m) = m else { continue };
+                    // защита от подделки VerifyStatus локальным процессом на system bus
+                    if !sender_is_owner(&c, &mut owner, m.header().sender().map(|s| s.as_str())) {
+                        continue;
+                    }
                     let Ok((res, done)) = m.body().deserialize::<(String, bool)>() else { continue };
                     if res == "verify-match" {
                         let _ = dev.call_method("VerifyStop", &());
                         let _ = dev.call_method("Release", &());
-                        let _ = tx.send(Msg::Finger(FEv::LockMatch(gen)));
+                        if !cancel.load(Ordering::Relaxed) {
+                            let _ = tx.send(Msg::Finger(FEv::LockMatch(gen)));
+                        }
                         return;
                     }
                     if res == "verify-no-match" {
@@ -550,6 +585,7 @@ impl App {
 
     /// остановить проверку отпечатка (разблокировали паролем или отменили)
     pub fn finger_lock_stop(&mut self) {
+        self.finger_lock_gen = self.finger_lock_gen.wrapping_add(1);
         if let Some(c) = self.finger_lock_cancel.take() {
             c.store(true, Ordering::Relaxed);
         }

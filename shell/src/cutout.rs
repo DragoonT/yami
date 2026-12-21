@@ -724,7 +724,9 @@ impl App {
                     continue;
                 }
                 let tmp = p.with_extension("part");
-                let child = crate::proc::curl(3600, size + (1 << 20)).args(["-f", "-L", "--retry", "3", "-o"]).arg(&tmp).arg(url).stdin(std::process::Stdio::null()).spawn();
+                let mut cmd = crate::proc::curl(3600, size + (1 << 20));
+                cmd.args(["-f", "-L", "--retry", "3", "-o"]).arg(&tmp).arg(url).stdin(std::process::Stdio::null());
+                let child = crate::proc::owned(&mut cmd).spawn();
                 let Ok(mut child) = child else {
                     let _ = tx.send(Msg::CutDl(None, Err(crate::i18n::tr("нужен curl").to_string())));
                     return;
@@ -1064,17 +1066,32 @@ mod infer {
     fn infer(s: &mut Session, img: &RgbImage, norm: ([f32; 3], [f32; 3])) -> Result<(Vec<f32>, u32, u32), String> {
         let (w, h) = img.dimensions();
         let data = tensor(img, norm);
-        let name = s.inputs()[0].name().to_string();
+        let inp = s.inputs().first().ok_or_else(|| "onnx model has no inputs".to_string())?;
+        let name = inp.name().to_string();
         // DA3 ждёт ещё ось видов: [1,1,3,H,W]
-        let rank = s.inputs()[0].dtype().tensor_shape().map_or(4, |d| d.len());
+        let rank = inp.dtype().tensor_shape().map_or(4, |d| d.len());
         let dims: Vec<usize> = if rank == 5 { vec![1, 1, 3, h as usize, w as usize] } else { vec![1, 3, h as usize, w as usize] };
         let input = TensorRef::from_array_view((dims, &data[..])).map_err(e)?;
         let out = s.run(ort::inputs![name => input]).map_err(e)?;
+        if out.len() == 0 {
+            return Err("onnx model produced no outputs".into());
+        }
         let (shape, v) = out[0].try_extract_tensor::<f32>().map_err(e)?;
-        // [1,1,H,W] или [1,H,W]: две последние оси — размер
+        // [1,1,H,W] или [1,H,W]: проверяем ранг, положительность и границы осей до слайса
         let d: Vec<i64> = shape.iter().copied().collect();
-        let (oh, ow) = (d[d.len() - 2] as u32, d[d.len() - 1] as u32);
-        let v = &v[..(ow * oh) as usize];
+        if !(2..=5).contains(&d.len()) {
+            return Err("unexpected onnx output rank".into());
+        }
+        let (oh_i, ow_i) = (d[d.len() - 2], d[d.len() - 1]);
+        if !(1..=16384).contains(&oh_i) || !(1..=16384).contains(&ow_i) {
+            return Err("unexpected onnx output dimensions".into());
+        }
+        let (oh, ow) = (oh_i as u32, ow_i as u32);
+        let need = (ow as usize).checked_mul(oh as usize).ok_or_else(|| "onnx output size overflow".to_string())?;
+        if v.len() < need {
+            return Err("onnx output tensor shorter than shape".into());
+        }
+        let v = &v[..need];
         // fp16-сеть на видеокарте переполняется: одни NaN — ошибка, run_model пересчитает на процессоре
         if !v.iter().any(|x| x.is_finite()) {
             return Err(crate::i18n::tr("сеть вернула NaN").to_string());

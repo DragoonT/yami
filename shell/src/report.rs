@@ -190,16 +190,46 @@ fn scrub_custom_binds(text: &str) -> String {
 }
 
 fn private_keys(text: &str) -> String {
-    let Ok(serde_json::Value::Object(mut m)) = serde_json::from_str::<serde_json::Value>(text) else { return text.to_string() };
-    for k in PRIVATE {
-        if let Some(v) = m.get_mut(*k) {
-            let empty = v.as_str().is_some_and(str::is_empty) || v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(serde_json::Map::is_empty);
-            if !empty {
-                *v = serde_json::Value::String("<hidden>".into());
+    // shell.json и conf.d поддерживают JSONC (комментарии и висячие запятые): сначала чистим JSONC
+    let clean = crate::config::strip_jsonc(text);
+    if let Ok(serde_json::Value::Object(mut m)) = serde_json::from_str::<serde_json::Value>(&clean) {
+        for k in PRIVATE {
+            if let Some(v) = m.get_mut(*k) {
+                let empty = v.as_str().is_some_and(str::is_empty) || v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(serde_json::Map::is_empty);
+                if !empty {
+                    *v = serde_json::Value::String("<hidden>".into());
+                }
             }
         }
+        return serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap_or_default();
     }
-    serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap_or_default()
+    // битый JSON всё равно не должен выпускать значения приватных ключей наружу
+    let mut out = String::with_capacity(text.len());
+    let mut hide_depth = 0i32;
+    for l in text.lines() {
+        if hide_depth > 0 {
+            for b in l.bytes() {
+                if matches!(b, b'[' | b'{') {
+                    hide_depth += 1;
+                } else if matches!(b, b']' | b'}') {
+                    hide_depth -= 1;
+                }
+            }
+            out.push_str("  <hidden>\n");
+            continue;
+        }
+        if let Some(k) = PRIVATE.iter().find(|k| l.contains(&format!("\"{k}\""))) {
+            let after = l.split_once(':').map(|(_, r)| r).unwrap_or("");
+            let opens = after.bytes().filter(|b| matches!(b, b'[' | b'{')).count() as i32;
+            let closes = after.bytes().filter(|b| matches!(b, b']' | b'}')).count() as i32;
+            hide_depth = (opens - closes).max(0);
+            out.push_str(&format!("  \"{k}\": \"<hidden>\"\n"));
+        } else {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn display(p: &Path) -> String {
@@ -222,6 +252,14 @@ mod tests {
         assert!(!s.contains("abc"));
         let j = super::private_keys(r#"{"nightGeo":"55.7, 37.6","weatherCity":"Tver","servers":["smb://nas"],"devsHidden":["uuid:1234-ABCD"],"lang":"ru"}"#);
         assert!(!j.contains("55.7") && !j.contains("Tver") && !j.contains("nas") && !j.contains("1234-ABCD") && j.contains("\"ru\""));
+        // JSONC с комментариями и висячей запятой тоже прячет приватные ключи
+        let jsonc = "// comment\n{\n  \"nightGeo\": \"55.7, 37.6\",\n  \"weatherCity\": \"Tver\",\n  \"lang\": \"ru\",\n}\n";
+        let j_jsonc = super::private_keys(jsonc);
+        assert!(!j_jsonc.contains("55.7") && !j_jsonc.contains("Tver") && j_jsonc.contains("\"ru\""));
+        // даже синтаксически битый JSON не утекает приватными ключами
+        let broken = "{\n  \"weatherCity\": \"SecretTown\",\n  \"customBinds\": [\n    {\"cmd\": \"curl -H tok999\"}\n  ],\n  broken!!\n";
+        let j_broken = super::private_keys(broken);
+        assert!(!j_broken.contains("SecretTown") && !j_broken.contains("tok999"));
         let p = super::scrub("pam: logname=ann user=ann annotation\n", "/home/ann", "ann", "annpc", true);
         assert_eq!(p, "pam: logname=<user> user=<user> annotation\n");
         let b = super::scrub_custom_binds(

@@ -72,12 +72,12 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, main: bool) {
 /// метка «экран заперт» для других программ сеанса: yami-agents не подключает под ней чужие флешки.
 /// Внутри — ключ сеанса (сокет niri с его pid, подпись Hyprland): по нему шелл после перезапуска узнаёт свой же замок
 pub fn flag(on: bool) {
-    let Some(d) = std::env::var_os("XDG_RUNTIME_DIR") else { return };
-    let p = std::path::PathBuf::from(d).join("yami-locked");
+    let Some(d) = yami_px::paths::runtime_dir() else { return };
+    let p = d.join("yami-locked");
     if on {
         let key = crate::comp::session_key();
         let body = if key.is_empty() { format!("pid:{}", std::process::id()) } else { key };
-        let _ = std::fs::write(p, body);
+        let _ = yami_px::paths::write_atomic(&p, &body);
     } else {
         let _ = std::fs::remove_file(p);
     }
@@ -95,11 +95,16 @@ fn shell_pid_alive(pid: i32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "yami-shell").unwrap_or(false)
 }
 
+fn read_lock_flag() -> Option<String> {
+    let d = yami_px::paths::runtime_dir()?;
+    let b = yami_px::paths::read_capped_nofollow(&d.join("yami-locked"), 4096)?;
+    String::from_utf8(b).ok()
+}
+
 /// заперт ли сейчас экран — проверка из внешнего CLI-процесса (yami restart / uninstall / update),
 /// в том числе под wlroots без ключа сеанса (pid:<N>) и из SSH/TTY без переменных композитора
 pub fn is_locked_now() -> bool {
-    let Some(d) = yami_px::paths::runtime_dir() else { return false };
-    let Ok(s) = std::fs::read_to_string(d.join("yami-locked")) else { return false };
+    let Some(s) = read_lock_flag() else { return false };
     let s = s.trim();
     if let Some(pid) = s.strip_prefix("pid:").and_then(|p| p.parse::<i32>().ok()) {
         return shell_pid_alive(pid);
@@ -115,8 +120,7 @@ pub fn is_locked_now() -> bool {
 /// шелл перезапустился (обновление, msg restart) или упал, пока экран был заперт: niri держит сеанс
 /// запертым, но поверхностей замка больше нет, и отпереть нечем. Метка того же niri — запереть снова
 pub fn was_locked() -> bool {
-    let Some(d) = yami_px::paths::runtime_dir() else { return false };
-    let Ok(s) = std::fs::read_to_string(d.join("yami-locked")) else { return false };
+    let Some(s) = read_lock_flag() else { return false };
     let s = s.trim();
     let key = crate::comp::session_key();
     if key.is_empty() {

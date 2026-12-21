@@ -63,10 +63,10 @@ Everything it does and its flags: [Installation](#installation).
   Brightness of a laptop screen and of external monitors over DDC/CI (ddcutil): the `bright` bar module
   with a slider per screen, the wheel and the brightness keys.
   Notification cards and the volume OSD go to whichever corner you click on a screen map.
-- **Desktop widgets.** Clock, calendar, weather, Bluetooth devices with their battery, the output of your own script, music card with an
+- **Desktop widgets & depth-clock cutout.** Clock (six faces, alignment, and depth placement behind wallpaper subjects via the interactive `maskedit` lasso/brush cutout editor or optional ONNX cutout), calendar, weather, Bluetooth devices with their battery, the output of your own script, music card with an
   audio-reactive equalizer, and graphs
   for CPU, RAM, temperature and rx/tx network traffic in five styles (bars, line, blocks, wave,
-  dots) and four animations. Drag them into place in edit mode (they stick to a grid, the screen centre and each other; Shift drags freely), hide or resize them. Widgets
+  dots) and four animations. Drag and resize them freely in edit mode (they stick to a grid, the screen centre and each other; Shift drags freely), style their plates/opacity or tweak them live from an RMB menu. Widgets
   without a frame follow the wallpaper under them: dark text on a light spot, light on a dark one.
 - **Pixel dock.** Pinned apps and open windows on any edge, window markers, a hover animation to
   choose (grow, wave, lift or none) that steps in whole pixels, a stepped bounce on launch; never, smart (empty workspace) or always hidden.
@@ -96,9 +96,9 @@ Everything it does and its flags: [Installation](#installation).
   palette, wallpaper, language, monitors, keyboard layouts; if it ever cannot start, greetd's text
   login takes that one boot, so the machine always lets you in. Settings → system → login screen:
   its wallpaper, veil, clock, user list, power buttons, a preview and how its last start went.
-- **Desk mode.** Toggle niri between tiling and a classic floating desktop with DE-style title
-  bars, a resize corner on every window, click to focus and raise, minimize/restore and a task
-  list in the bar.
+- **Desk mode & desktop icons.** Toggle niri between tiling and a classic floating desktop with DE-style title
+  bars (`classic`, `compact`, `accent`), maximize/restore, a resize corner on every window, click to focus and raise, minimize/restore, a task
+  list in the bar, and an optional real `~/Desktop` icon grid with drag-and-drop, inline `F2` rename and trash menus.
 - **yami-niri.** Our niri: upstream 26.04 plus a short patch series, built for your CPU (fat
   LTO, `target-cpu=native`): tearing for fullscreen games (async page flips, less input lag), a
   realtime compositor thread so a game loading every core doesn't make the desktop stutter. The
@@ -113,10 +113,8 @@ Everything it does and its flags: [Installation](#installation).
   commands. Keyboard layouts too: by default they follow the system languages (an English system
   gets `us`, a Russian one `us,ru`), any xkb codes and the switch combination are a choice. Written
   to `~/.config/yami/niri/binds.kdl`.
-- **One palette everywhere.** Seven presets or any custom accent recolor the shell, wallpaper,
-  niri borders, kitty, foot, cava, starship, btop, fastfetch (闇 logo), Qt/KDE and GTK apps, the browser's menus (its
-  own theme stays yours), the pixel cursor and the login screen at once; your own templates
-  (`~/.config/yami/templates`) recolour any other app. App icons in the launcher, dock, file manager and tray are
+- **One palette everywhere (strictly opt-in).** Seven presets or any custom accent recolor the shell and wallpaper immediately; any third-party app is strictly opt-in (up to 24 targets including niri, Hyprland, kitty, ghostty, foot, alacritty, fuzzel, tmux, cava, starship, btop, fastfetch, nvim, zed, vscode, yazi, bat, discord, telegram, spicetify, Qt/KDE, GTK, browser menus, pixel cursor and the login screen — each cleanly reversible), plus your own templates
+  (`~/.config/yami/templates`). App icons in the launcher, dock, file manager and tray are
   redrawn as 16×16 pixel art in the palette tones (can be turned off).
 - **Qt and KDE apps look like the shell.** Notched buttons, fields, checkboxes and tabs drawn from
   the palette (qt6ct + QSS, KDE apps kept on Fusion instead of Breeze), and their file dialogs open
@@ -149,9 +147,9 @@ Everything it does and its flags: [Installation](#installation).
   blocks), the cell size, an instant close and CRT scanlines over the panels.
 - **Light or dark.** One switch (settings → color, or `install.sh --theme light`) turns the whole
   rice light: the shell, GTK/Qt/KDE, kitty, the cursor, the lock and login screens.
-- **A launcher that does more.** Frecency-ranked apps and windows, inline math (`2+2*3`) and unit
+- **A launcher that does more & emoji picker.** Frecency-ranked apps and windows (list or pixel grid with `Ctrl+G`), inline math (`2+2*3`) and unit
   conversion (`10 km in mi`, `72 f in c`, `512 mib in gb`), `vrr` to land on that setting, `>cmd` to
-  run a command, `/name` to find a file at home.
+  run a command, `/name` to find a file at home, plus a built-in Pixel Emoji Picker (`Mod+Period`).
 - **Your own bar modules.** Any script in `~/.config/yami/scripts/` that prints text or JSON
   becomes a module or a desktop widget (crypto, GitHub, anything); weather is built in (Open-Meteo,
   bar module and widget); see [docs/CONFIG.md](docs/CONFIG.md).
@@ -161,7 +159,7 @@ Everything it does and its flags: [Installation](#installation).
   the bar and «find the phone» makes it ring; a pixel popup, a widget and settings → phone.
 - **Backups.** Settings → backups: every setting in one click and once a day by itself, any copy back
   (the current one is kept too), a copy saved as a file or brought back from one (`yami backup`).
-- **Small comforts.** Reply to a message right from its notification, a night light (wlsunset),
+- **Small comforts.** Reply to a message right from its notification, modular `~/.config/yami/conf.d/*.json|jsonc` drop-in configs (`yami config files | split | merge`), a night light (wlsunset),
   the programs of your last session reopened at login (opt-in), your themes one click away
   (settings → color → themes), shared as one file or a link (`yami theme export | import`) and the
   whole setup moved to a new system (`yami export | import`).
@@ -255,15 +253,17 @@ No flag is needed for a normal install; these are for the rest:
 | `--font sans\|pixel` | app font: readable sans (default) or the pixel Tiny5 everywhere |
 | `--fetch mini\|full` | fastfetch: who, system and desktop (default) or with the hardware too |
 | `--no-ID`, `--ID` | with `--full`: a module off or on |
-| `--restyle LIST` | what yami restyles: `all`, `none` or a list of `gtk` `qt` `cursor` `kitty` `fastfetch` `btop` `firefox` `mangohud` `foot` `cava` `starship`; a program left out is never touched (later: settings → color → apps) |
+| `--restyle LIST` | what yami restyles (`all`, `none` — default, or a list from the 24 supported apps such as `gtk` `qt` `cursor` `niri` `hyprland` `kitty` `ghostty` `foot` `alacritty` `btop` `fastfetch` `firefox` `nvim` `vscode`…); a program left out is never touched (later: settings → color → apps) |
+| `--no-wm-config` | leave compositor configs and systemd PATH drop-ins untouched (autostart `yami-shell` yourself) |
 | `--no-sudo` | home directory only: no packages, no system files |
 | `--from-source` | build everything here instead of taking the release's ready binaries |
 | `--main` | the head of the development branch instead of the newest release (builds from source) |
 | `--prebuilt DIR\|URL` | take the ready binaries from this folder or address |
+| `--prebuilt-only` | require signed ready binaries, fail instead of compiling from source |
 | `--dry-run` | print the plan, change nothing |
-| `--no-count` | do not add this machine to the «installs» badge (one anonymous request, [details](docs/SECURITY.md#install-count)); `DO_NOT_TRACK=1` does the same |
+| `--count` | opt-in anonymous install counter (off by default; one request, [details](docs/SECURITY.md#install-count)) |
 | `--uninstall` | remove yami and its modules, restore the backups and the previous login manager |
-| `--update` | rebuild from this tree keeping every setting, no sudo (what `yami update apply` runs) |
+| `--update` | rebuild from this tree keeping every setting, no sudo (what `yami update apply` runs; accepts `--only LIST`) |
 | `--no-anim` | disable the installer animations |
 
 What the base install does:

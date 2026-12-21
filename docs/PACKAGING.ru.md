@@ -14,7 +14,7 @@
 ./stage.sh --prefix /usr --destdir "$pkgdir" --managed --only yami-shell
 ```
 
-`--only` берёт одну программу (`yami-shell`, с ним его службы yami-agents, `yami-files` `yami-view` `yami-play` `yami-shot` `yami-greet`), без него — все; `--managed` оставляет метку `share/yami/package-managed`, которая выключает обновления в этих же бинарниках. Службы `org.freedesktop.FileManager1` в пакете нет: в большинстве систем ею владеет Nautilus, а «показать в папке» для всех программ — личный выбор каждого (`yami-files install` спросит и положит её в домашнюю папку).
+`--only` берёт одну программу (`yami-shell`, с ним его службы yami-agents, `yami-files` `yami-view` `yami-play` `yami-shot` `yami-connect` `yami-greet`), без него — все; `--managed` оставляет метку `share/yami/package-managed`, которая выключает обновления в этих же бинарниках. Службы `org.freedesktop.FileManager1` в пакете нет: в большинстве систем ею владеет Nautilus, а «показать в папке» для всех программ — личный выбор каждого (`yami-files install` спросит и положит её в домашнюю папку).
 
 | Система | Файл |
 |---|---|

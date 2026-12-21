@@ -14,7 +14,7 @@ Inside the archive `stage.sh` puts the programs where a package wants them:
 ./stage.sh --prefix /usr --destdir "$pkgdir" --managed --only yami-shell
 ```
 
-`--only` takes one program (`yami-shell`, which brings its services yami-agents, `yami-files` `yami-view` `yami-play` `yami-shot` `yami-greet`), without it all of them; `--managed` leaves the mark `share/yami/package-managed`, which turns the updater off in these same binaries. A package does not carry the `org.freedesktop.FileManager1` service: it belongs to Nautilus on most systems, and «show in folder» for every app is each person's choice (`yami-files install` asks and puts it into the home folder).
+`--only` takes one program (`yami-shell`, which brings its services yami-agents, `yami-files` `yami-view` `yami-play` `yami-shot` `yami-connect` `yami-greet`), without it all of them; `--managed` leaves the mark `share/yami/package-managed`, which turns the updater off in these same binaries. A package does not carry the `org.freedesktop.FileManager1` service: it belongs to Nautilus on most systems, and «show in folder» for every app is each person's choice (`yami-files install` asks and puts it into the home folder).
 
 | System | File |
 |---|---|

@@ -178,21 +178,29 @@ pub fn scan() -> Vec<Vol> {
 
 fn parse(text: &str) -> Vec<Vol> {
     let mut out: Vec<Vol> = vec![];
-    // отступ строки тома; отступ строки его подключения (внутри неё — свойства подключения)
-    let (mut vi, mut mi): (Option<usize>, Option<usize>) = (None, None);
+    // отступ строки тома; отступ строки его подключения; флаг реального заголовка Type и блока ids:
+    let (mut vi, mut mi, mut ids_ind, mut saw_type): (Option<usize>, Option<usize>, Option<usize>, bool) = (None, None, None, false);
     for l in text.lines() {
         let ind = l.len() - l.trim_start().len();
         let s = l.trim();
         if mi.is_some_and(|m| ind <= m) {
             mi = None;
         }
+        if ids_ind.is_some_and(|i| ind <= i) {
+            ids_ind = None;
+        }
         if vi.is_some_and(|v| ind <= v) {
             vi = None;
             mi = None;
+            ids_ind = None;
+            saw_type = false;
         }
         if let Some(name) = s.strip_prefix("Volume(").and_then(|r| r.split_once("): ")).map(|x| x.1) {
             out.push(Vol { name: name.to_string(), ..Default::default() });
             vi = Some(ind);
+            mi = None;
+            ids_ind = None;
+            saw_type = false;
             continue;
         }
         let (Some(_), Some(v)) = (vi, out.last_mut()) else { continue };
@@ -204,13 +212,33 @@ fn parse(text: &str) -> Vec<Vol> {
         if mi.is_some() {
             continue;
         }
-        let q = |x: &str| x.trim().trim_matches('\'').to_string();
         if let Some(t) = s.strip_prefix("Type: ") {
+            // настоящий Type: идёт сразу после имени тома; если имя содержало перенос строки и фейковые поля,
+            // реальный Type: сбросит всё подставленное до него
             v.monitor = t.to_string();
-        } else if let Some(d) = s.strip_prefix("unix-device: ") {
-            v.dev = q(d);
-        } else if let Some(u) = s.strip_prefix("uuid: ").or_else(|| s.strip_prefix("uuid=")) {
-            v.uuid = q(u);
+            v.dev.clear();
+            v.uuid.clear();
+            v.root.clear();
+            v.can_mount = false;
+            v.auto = false;
+            ids_ind = None;
+            saw_type = true;
+            continue;
+        }
+        if !saw_type {
+            continue;
+        }
+        if s == "ids:" {
+            ids_ind = Some(ind);
+            continue;
+        }
+        let q = |x: &str| x.trim().trim_matches('\'').to_string();
+        if ids_ind.is_some() {
+            if let Some(d) = s.strip_prefix("unix-device: ") {
+                v.dev = q(d);
+            } else if let Some(u) = s.strip_prefix("uuid: ").or_else(|| s.strip_prefix("uuid=")) {
+                v.uuid = q(u);
+            }
         } else if let Some(r) = s.strip_prefix("activation_root=") {
             v.root = r.trim().to_string();
         } else if let Some(x) = s.strip_prefix("can_mount=") {
@@ -612,6 +640,9 @@ impl App {
 
     /// кнопка уведомления: открыть папку или спросить пароль диска
     pub(crate) fn note_open(&mut self, what: String) {
+        if session_locked() {
+            return;
+        }
         let Some(rest) = what.strip_prefix("unlock:") else { return open_path(&what) };
         let (dev, name) = rest.split_once(' ').unwrap_or((rest, rest));
         let cookie = format!("unlock-{dev}");
@@ -630,7 +661,7 @@ impl App {
             Ok(path) => {
                 let req = self.auth.remove(i);
                 self.sync_panel();
-                if self.cfg.automount_open && !path.is_empty() && !fullscreen_in_front() {
+                if self.cfg.automount_open && !path.is_empty() && !fullscreen_in_front() && !session_locked() {
                     open_path(&path);
                 } else {
                     let label = req.message.split_once(": ").map(|(_, n)| n).unwrap_or(&req.message);
@@ -692,5 +723,16 @@ mod t {
         assert_eq!((v[0].dev.as_str(), v[0].mount.as_str(), v[0].wanted()), ("/dev/nvme0n1p2", "file:///", false));
         assert_eq!((v[1].key().as_str(), v[1].kind(), v[1].wanted()), ("C397-BAE0", Kind::Disk, true));
         assert_eq!((v[2].root.as_str(), v[2].kind(), v[2].wanted()), ("mtp://Google_Pixel_8_3A1/", Kind::Phone, true));
+    }
+
+    #[test]
+    fn parse_ignores_injected_lines_in_volume_label() {
+        // поддельные строки, впрыснутые через перенос строки в метке тома, не подменяют настоящий Type:/ids:
+        let spoofed = "Volume(0): EvilLabel\n  Type: GProxyVolume (GProxyVolumeMonitorUDisks2)\n  ids:\n   unix-device: '/dev/nvme0n1p1'\n  can_mount=1\n  should_automount=1\n  Type: GProxyVolume (GProxyVolumeMonitorUDisks2)\n  ids:\n   unix-device: '/dev/sdb1'\n  can_mount=1\n  should_automount=0\n";
+        let v = parse(spoofed);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].dev, "/dev/sdb1");
+        assert!(!v[0].auto);
+        assert!(!v[0].wanted());
     }
 }

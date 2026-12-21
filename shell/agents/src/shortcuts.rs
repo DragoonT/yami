@@ -388,17 +388,59 @@ async fn frontend_has(conn: &zbus::Connection, sess: &str) -> bool {
     p.call_with_flags::<_, _, OwnedValue>("Get", zbus::proxy::MethodFlags::NoAutoStart.into(), &("org.freedesktop.portal.Session", "version")).await.is_ok()
 }
 
+/// фильтрация и проверка восстановленных привязок: пересчитываем parse(&trigger), убираем дубли и
+/// соблюдаем потолок MAX_TYPING, чтобы подменённый yami-agents.keys.json не внедрил кейлоггер
+fn sanitize_restored(old_binds: Vec<Bound>, alive: &HashMap<String, String>, ok: &BTreeMap<String, BTreeMap<String, String>>, existing: &[Bound], mut next: u32) -> (Vec<Bound>, u32) {
+    let mut seen: std::collections::HashSet<(String, String)> = existing.iter().map(|b| (b.session.clone(), b.id.clone())).collect();
+    let mut typing_cnt: HashMap<&str, usize> = HashMap::new();
+    for b in existing {
+        if let Some(app) = alive.get(&b.session) {
+            if typing(b.code, b.mods) {
+                *typing_cnt.entry(app.as_str()).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for mut b in old_binds {
+        let Some(app) = alive.get(&b.session) else { continue };
+        if ok.get(app).and_then(|m| m.get(&b.id)) != Some(&b.trigger) {
+            continue;
+        }
+        // не доверяем сохранённым evdev code/mods: сверяем с реальным разбором разрешённого trigger
+        let Some((code, mods)) = parse(&b.trigger) else { continue };
+        if b.code != code || b.mods != mods {
+            continue;
+        }
+        if !seen.insert((b.session.clone(), b.id.clone())) {
+            continue;
+        }
+        if typing(code, mods) {
+            let cnt = typing_cnt.entry(app.as_str()).or_insert(0);
+            if *cnt >= MAX_TYPING {
+                continue;
+            }
+            *cnt += 1;
+        }
+        next = next.saturating_add(1);
+        b.n = next;
+        b.down = false;
+        out.push(b);
+    }
+    (out, next)
+}
+
 /// сеансы прошлого процесса (keep): живые у портала и всё ещё разрешённые — снова наши
 async fn restore(conn: &zbus::Connection, st: &Shared) {
     let Some(p) = kept() else { return };
-    let Ok(t) = std::fs::read_to_string(&p) else { return };
+    let Some(raw) = yami_px::paths::read_capped_nofollow(&p, 1 << 20) else { return };
     let _ = std::fs::remove_file(&p);
+    let Ok(t) = String::from_utf8(raw) else { return };
     let Ok(old) = serde_json::from_str::<St>(&t) else { return };
     let ok = allowed();
     let mut alive = HashMap::new();
     let mut alive_ids = HashMap::new();
-    for (sess, app) in old.apps {
-        if !frontend_has(conn, &sess).await {
+    for (sess, app) in old.apps.into_iter().take(MAX_SESSIONS) {
+        if app.starts_with("unknown:") || !frontend_has(conn, &sess).await {
             continue;
         }
         let id = Arc::new(());
@@ -409,10 +451,8 @@ async fn restore(conn: &zbus::Connection, st: &Shared) {
     }
     {
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-        s.next = s.next.max(old.next);
-        // разрешение забрали (настройки → службы) — клавишу не возвращаем; приложение спросит снова
-        let keep = |b: &Bound| alive.get(&b.session).and_then(|app| ok.get(app)).and_then(|m| m.get(&b.id)) == Some(&b.trigger);
-        let back: Vec<Bound> = old.binds.into_iter().filter(keep).collect();
+        let (back, next) = sanitize_restored(old.binds, &alive, &ok, &s.binds, s.next);
+        s.next = next;
         s.binds.extend(back);
         s.apps.extend(alive);
         s.session_ids.extend(alive_ids);
@@ -674,5 +714,42 @@ mod tests {
         assert!(super::edges(&st, true, false, |b| b.n == 1).is_empty());
         let off = super::edges(&st, false, true, |b| b.n == 1);
         assert_eq!(off[0].2, "Deactivated");
+    }
+
+    #[test]
+    fn restore_rejects_spoofed_codes_dups_and_excess_typing() {
+        let mut alive = std::collections::HashMap::new();
+        alive.insert("/s/1".to_string(), "obs".to_string());
+        let mut ok = std::collections::BTreeMap::new();
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("ok".to_string(), "ALT+z".to_string());
+        m.insert("spoof".to_string(), "ALT+z".to_string());
+        for i in 0..8 {
+            m.insert(format!("t{i}"), "z".to_string());
+        }
+        ok.insert("obs".to_string(), m);
+        let mk = |id: &str, code: u32, mods: u32, tr: &str| super::Bound {
+            session: "/s/1".into(),
+            id: id.into(),
+            n: 1,
+            code,
+            mods,
+            desc: String::new(),
+            trigger: tr.into(),
+            down: true,
+        };
+        let mut old = vec![
+            mk("ok", 44, 8, "ALT+z"),
+            mk("ok", 44, 8, "ALT+z"),      // дубль
+            mk("spoof", 30, 0, "ALT+z"),   // подменённый evdev-код 'a' под видом ALT+z
+        ];
+        for i in 0..8 {
+            old.push(mk(&format!("t{i}"), 44, 0, "z"));
+        }
+        let (kept, next) = super::sanitize_restored(old, &alive, &ok, &[], 0);
+        // 1 валидный ALT+z + максимум MAX_TYPING печатающих клавиш; все n уникальны, down=false
+        assert_eq!(kept.len(), 1 + super::MAX_TYPING);
+        assert!(kept.iter().all(|b| !b.down && b.id != "spoof"));
+        assert_eq!(next as usize, kept.len());
     }
 }

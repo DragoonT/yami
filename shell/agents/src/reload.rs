@@ -43,10 +43,27 @@ fn lock_path() -> Option<PathBuf> {
     Some(yami_px::paths::runtime_dir()?.join("yami-agents.lock"))
 }
 
-/// замок экземпляра; None — уже запущен
+/// открыть файл замка без следования по симлинкам и только если он обычный файл текущего пользователя
+fn open_lock(p: &std::path::Path, create: bool) -> Option<File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut opt = OpenOptions::new();
+    opt.read(true).write(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    if create {
+        opt.create(true).truncate(false).mode(0o600);
+    }
+    let f = opt.open(p).ok()?;
+    let m = f.metadata().ok()?;
+    let me = unsafe { libc::getuid() };
+    if !m.is_file() || m.uid() != me {
+        return None;
+    }
+    Some(f)
+}
+
+/// замок экземпляра; None — уже запущен или файл замка небезопасен (fail-closed)
 pub fn single_instance() -> Option<Option<File>> {
     let Some(p) = lock_path() else { return Some(None) };
-    let Ok(mut f) = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(p) else { return Some(None) };
+    let mut f = open_lock(&p, true)?;
     // SAFETY: flock на своём открытом файле; снимается при закрытии
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return None;
@@ -60,7 +77,7 @@ pub fn single_instance() -> Option<Option<File>> {
 
 /// pid запущенного экземпляра: файл замка занят
 pub fn running_pid() -> Option<i32> {
-    let mut f = OpenOptions::new().read(true).write(true).open(lock_path()?).ok()?;
+    let mut f = open_lock(&lock_path()?, false)?;
     // SAFETY: проба на своём открытом файле
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
         return None;
@@ -69,7 +86,7 @@ pub fn running_pid() -> Option<i32> {
     for _ in 0..5 {
         let mut s = String::new();
         let _ = f.rewind();
-        if f.read_to_string(&mut s).is_ok() {
+        if (&f).take(32).read_to_string(&mut s).is_ok() {
             if let Some(pid) = parse_pid(&s) {
                 return Some(pid);
             }
@@ -83,10 +100,21 @@ fn parse_pid(s: &str) -> Option<i32> {
     s.trim().parse::<i32>().ok().filter(|&p| p > 0)
 }
 
+/// процесс с pid действительно наш yami-agents (чтобы подменённый PID не получил SIGHUP)
+fn is_own_agents(pid: i32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let dir = format!("/proc/{pid}");
+    let me = unsafe { libc::getuid() };
+    if !std::fs::metadata(&dir).is_ok_and(|m| m.uid() == me) {
+        return false;
+    }
+    std::fs::read_to_string(format!("{dir}/comm")).is_ok_and(|c| c.trim() == "yami-agents")
+}
+
 pub fn signal() -> i32 {
     match running_pid() {
-        Some(pid) if pid > 0 => {
-            // SAFETY: pid > 0 проверен, сигнал уходит конкретному процессу из файла замка
+        Some(pid) if pid > 0 && is_own_agents(pid) => {
+            // SAFETY: pid > 0 проверен и принадлежит процессу yami-agents текущего UID
             unsafe { libc::kill(pid, libc::SIGHUP) };
             0
         }

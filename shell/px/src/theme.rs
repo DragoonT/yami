@@ -1,5 +1,5 @@
 // Тема из одного акцента: все оттенки выводятся из него.
-// Набор цветов уходит в ~/.local/state/yami/palette.json — по нему tools/theme.py
+// Набор цветов уходит в ~/.local/state/yami/palette.json — по нему `yami-shell recolor`
 // перекрашивает Qt, KDE, GTK, kitty, fastfetch, рамки niri и рисует обои.
 
 use crate::gfx::C;
@@ -102,6 +102,22 @@ pub fn lightness(c: C) -> f32 {
     (r.max(g).max(b) + r.min(g).min(b)) / 2.0
 }
 
+/// относительная яркость sRGB (WCAG 2.1): 0.0 (чёрный) .. 1.0 (белый)
+pub fn luminance(c: C) -> f32 {
+    let (r, g, b) = c.rgbf();
+    let lin = |u: f32| if u <= 0.03928 { u / 12.92 } else { ((u + 0.055) / 1.055).powf(2.4) };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// контрастный цвет текста (тёмный или белый) поверх заливки `bg` по WCAG
+pub fn contrast_fg(bg: C) -> C {
+    let l = luminance(bg);
+    let dark = C::hex(0x0b0909);
+    let c_white = 1.05 / (l + 0.05);
+    let c_dark = (l + 0.05) / (luminance(dark) + 0.05);
+    if c_dark > c_white { dark } else { WHITE }
+}
+
 pub fn parse_hex(s: &str) -> Option<u32> {
     let h = s.trim().trim_start_matches('#');
     if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -140,7 +156,7 @@ impl Theme {
             text: mix(0xebe5e4, 0.05),
             text_dim: mix(0x8c8282, 0.12),
             text_faint: mix(0x5c5252, 0.1),
-            on_accent: if lightness(a) > 0.6 { C::hex(0x0b0909) } else { WHITE },
+            on_accent: contrast_fg(a),
             text_hi: WHITE,
             shade: C(0xb4000000),
             ok: C::hex(0x78c878),
@@ -185,7 +201,7 @@ impl Theme {
             text,
             text_dim: C::hex(0x5e5555).lerp(a, 0.1),
             text_faint: C::hex(0x958c89).lerp(a, 0.08),
-            on_accent: if lightness(a) > 0.6 { C::hex(0x0b0909) } else { WHITE },
+            on_accent: contrast_fg(a),
             text_hi: C::hex(0x000000),
             shade: text.alpha(0.32),
             ok: C::hex(0x2e8b3a),
@@ -197,6 +213,8 @@ impl Theme {
 
     /// цвета из style.json поверх выведенных из акцента; ключи — как в palette_json
     pub fn override_colors(&mut self, colors: &serde_json::Map<String, serde_json::Value>) {
+        let mut accent_overridden = false;
+        let has_on_accent = colors.contains_key("onAccent");
         for (k, v) in colors {
             let Some(c) = v.as_str().and_then(parse_hex) else { continue };
             let c = C::hex(c);
@@ -208,7 +226,10 @@ impl Theme {
                 "codeBg" => &mut self.code_bg,
                 "border" => &mut self.border,
                 "dim" => &mut self.dim,
-                "accent" => &mut self.red,
+                "accent" => {
+                    accent_overridden = true;
+                    &mut self.red
+                }
                 "deep" => &mut self.blood,
                 "glow" => &mut self.glow,
                 "bright" => &mut self.ember,
@@ -222,7 +243,12 @@ impl Theme {
                 "warn" => &mut self.warn,
                 _ => continue,
             };
-            *slot = c;
+            // сохраняем прозрачность полупрозрачных слотов (surface, surface_hi, code_bg)
+            let a = slot.a();
+            *slot = if a < 255 { C((c.0 & 0x00ff_ffff) | (a << 24)) } else { c };
+        }
+        if accent_overridden && !has_on_accent {
+            self.on_accent = contrast_fg(self.red);
         }
     }
 
@@ -242,11 +268,11 @@ impl Theme {
 
     /// тона для пиксельных значков программ: обводка, затем от тёмного к светлому
     pub fn icon_ramp(&self) -> [u32; 5] {
-        // значки одинаковы в обеих темах: тёмная обводка, светлый блик
+        // значки одинаковы в обеих темах: непрозрачная тёмная обводка, светлый блик
         if self.light {
-            [self.text.0 | 0xff000000, self.blood.0, self.red.0, scale_v(self.red, 1.3).0, self.code_bg.0 | 0xff000000]
+            [self.text.0 | 0xff000000, self.blood.0 | 0xff000000, self.red.0 | 0xff000000, scale_v(self.red, 1.3).0 | 0xff000000, self.code_bg.0 | 0xff000000]
         } else {
-            [self.code_bg.0, self.blood.0, self.red.0, self.ember.0, self.text.0]
+            [self.code_bg.0 | 0xff000000, self.blood.0 | 0xff000000, self.red.0 | 0xff000000, self.ember.0 | 0xff000000, self.text.0 | 0xff000000]
         }
     }
 

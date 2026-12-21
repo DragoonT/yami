@@ -385,7 +385,7 @@ fn refresh_session_caches(has_dbus: bool, has_desktop: bool) {
     let quiet = |prog: &str, args: &[&str]| {
         let _ = std::process::Command::new(prog).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     };
-    if has_dbus {
+    if has_dbus && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
         quiet("busctl", &["--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReloadConfig"]);
     }
     if has_desktop {
@@ -401,13 +401,17 @@ fn refresh_session_caches(has_dbus: bool, has_desktop: bool) {
 /// остановить работающий демон этого модуля (того же UID, не текущий процесс) перед удалением
 fn stop_running_daemon(name: &str, bin: &Path) {
     if name == "yami-connect" && bin.is_file() {
-        let _ = std::process::Command::new(bin).arg("quit").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        // сокет yami-connect лежит в XDG_RUNTIME_DIR: без него останавливать некого
+        if paths::runtime_dir().is_some_and(|d| d.join("yami-connect.sock").exists()) {
+            let _ = std::process::Command::new(bin).arg("quit").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        }
         return;
     }
     if name != "yami-agents" && name != "yami-files" {
         return;
     }
     use std::os::unix::fs::MetadataExt;
+    let target_exe = std::fs::canonicalize(bin).ok();
     let me_uid = unsafe { libc::getuid() };
     let self_pid = std::process::id();
     let Ok(rd) = std::fs::read_dir("/proc") else { return };
@@ -423,6 +427,16 @@ fn stop_running_daemon(name: &str, bin: &Path) {
         let Ok(comm) = std::fs::read_to_string(dir.join("comm")) else { continue };
         if comm.trim_end_matches('\n') != name {
             continue;
+        }
+        // сверяем путь исполняемого файла: удаление тестовой копии в throwaway HOME не должно бить живой системный демон
+        if let Some(ref want) = target_exe {
+            let Ok(exe) = std::fs::read_link(dir.join("exe")) else { continue };
+            let exe_clean = exe.to_string_lossy();
+            let exe_path = Path::new(exe_clean.strip_suffix(" (deleted)").unwrap_or(&exe_clean));
+            let same = std::fs::canonicalize(exe_path).map(|c| c == *want).unwrap_or(exe_path == want.as_path());
+            if !same {
+                continue;
+            }
         }
         if name == "yami-files" {
             let Ok(cmd) = std::fs::read(dir.join("cmdline")) else { continue };

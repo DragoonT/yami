@@ -378,12 +378,25 @@ pub fn pixelate(src: &Img, size: i32, ramp: &[u32; 5], tint: bool) -> Img {
     let (g, cell) = grid(size);
     let (w, h) = (src.w.max(1), src.h.max(1));
     let gu = g as usize;
-    // 1. усреднение по площади (предумноженные каналы)
+    // 1. усреднение по площади (предумноженные каналы) с сохранением пропорций неквадратных значков
+    let side = w.max(h) as i64;
+    let ox = (side - w as i64) / 2;
+    let oy = (side - h as i64) / 2;
     let mut cells = vec![[0u32; 4]; gu * gu];
     for ty in 0..g {
-        let (y0, y1) = (((ty as i64 * h as i64) / g as i64) as i32, ((((ty + 1) as i64 * h as i64) / g as i64) as i32).max(((ty as i64 * h as i64) / g as i64) as i32 + 1).min(h));
+        let sy0 = (ty as i64 * side) / g as i64 - oy;
+        let sy1 = (((ty + 1) as i64 * side) / g as i64 - oy).max(sy0 + 1);
+        let (y0, y1) = (sy0.clamp(0, h as i64) as i32, sy1.clamp(0, h as i64) as i32);
+        if y0 >= y1 {
+            continue;
+        }
         for tx in 0..g {
-            let (x0, x1) = (((tx as i64 * w as i64) / g as i64) as i32, ((((tx + 1) as i64 * w as i64) / g as i64) as i32).max(((tx as i64 * w as i64) / g as i64) as i32 + 1).min(w));
+            let sx0 = (tx as i64 * side) / g as i64 - ox;
+            let sx1 = (((tx + 1) as i64 * side) / g as i64 - ox).max(sx0 + 1);
+            let (x0, x1) = (sx0.clamp(0, w as i64) as i32, sx1.clamp(0, w as i64) as i32);
+            if x0 >= x1 {
+                continue;
+            }
             let mut s = [0u32; 4];
             let mut n = 0u32;
             for y in y0..y1 {

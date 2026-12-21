@@ -339,6 +339,11 @@ pub fn tidy(dir: &Path, days: u64, max_bytes: u64) {
 /// запись через временный файл (O_EXCL | O_NOFOLLOW, mode 0600, sync_all + fsync родителя):
 /// читатель не увидит половину, подложенная ссылка не перенаправит запись, голые имена работают
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    write_atomic_bytes(path, text.as_bytes())
+}
+
+/// атомарная запись произвольных байт (PNG, бинарные кэши и т.д.) с теми же гарантиями, что write_atomic
+pub fn write_atomic_bytes(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -346,7 +351,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     // fast-path только для обычного файла: FIFO/устройство не блокируют запись
     let existing_meta = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file());
     if let Some(ref m) = existing_meta {
-        if m.len() == text.len() as u64 && read_capped_nofollow(path, m.len()).is_some_and(|b| b == text.as_bytes()) {
+        if m.len() == data.len() as u64 && read_capped_nofollow(path, m.len()).is_some_and(|b| b == data) {
             return Ok(());
         }
     }
@@ -373,7 +378,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         }
         opened.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::AlreadyExists))?
     };
-    let write_res = f.write_all(text.as_bytes()).and_then(|_| {
+    let write_res = f.write_all(data).and_then(|_| {
         if let Some(perm) = existing_perm {
             f.set_permissions(perm)?;
         }

@@ -505,7 +505,8 @@ impl Fonts {
     }
 
     pub fn glyph(&mut self, face: Face, ch: char) -> Option<&Glyph> {
-        if !self.cache.contains_key(&(face, ch)) {
+        let key = (face, ch);
+        if !self.cache.contains_key(&key) {
             let g = self.raster(face, ch);
             // чистим до вставки, иначе только что добавленный глиф >= 0x500 (например ■, …) тут же удалится
             if self.cache.len() >= 2048 {
@@ -514,9 +515,9 @@ impl Fonts {
                     self.cache.clear();
                 }
             }
-            self.cache.insert((face, ch), g);
+            self.cache.insert(key, g);
         }
-        self.cache.get(&(face, ch)).and_then(|g| g.as_ref())
+        self.cache.get(&key).and_then(|g| g.as_ref())
     }
 
     fn raster(&mut self, face: Face, ch: char) -> Option<Glyph> {
@@ -655,8 +656,49 @@ impl Fonts {
         lines
     }
 
+    /// высота перенесённого текста без выделения Vec<String>
     pub fn wrap_height(&mut self, face: Face, s: &str, max: i32, max_lines: usize) -> i32 {
-        self.wrap(face, s, max, max_lines).len() as i32 * (self.line(face) + 2)
+        if max_lines == 0 {
+            return 0;
+        }
+        let mut lines = 0usize;
+        let space = self.advance(face, ' ');
+        'outer: for para in s.split('\n') {
+            let mut cw = 0;
+            for word in para.split(' ') {
+                let ww = self.width(face, word);
+                if cw > 0 && cw + space + ww > max {
+                    lines += 1;
+                    cw = 0;
+                    if lines >= max_lines {
+                        break 'outer;
+                    }
+                }
+                if ww > max {
+                    for ch in word.chars() {
+                        let a = self.advance(face, ch);
+                        if cw + a > max && cw > 0 {
+                            lines += 1;
+                            cw = 0;
+                            if lines >= max_lines {
+                                break 'outer;
+                            }
+                        }
+                        cw += a;
+                    }
+                    continue;
+                }
+                if cw > 0 {
+                    cw += space;
+                }
+                cw += ww;
+            }
+            lines += 1;
+            if lines >= max_lines {
+                break;
+            }
+        }
+        lines as i32 * (self.line(face) + 2)
     }
 }
 

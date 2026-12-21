@@ -245,19 +245,18 @@ impl Field {
 
     /// сдвиг текста поля с внутренней шириной w: прокрутка держит курсор на виду (как его рисует field)
     pub fn shift(&self, fonts: &mut font::Fonts, face: font::Face, w: i32) -> i32 {
-        let before: String = self.text.chars().take(self.cur).collect();
-        (fonts.width(face, &before) - (w - 10)).max(0)
+        let bw = fonts.width(face, &self.text[..self.byte(self.cur)]);
+        (bw - (w - 10)).max(0)
     }
 
     /// какой символ под точкой x поля, текст которого начинается в x0 (с учётом прокрутки): ближайшая
-    /// граница между буквами
+    /// граница между буквами (O(n) без аллокаций)
     pub fn char_at(&self, fonts: &mut font::Fonts, face: font::Face, x0: i32, x: i32) -> usize {
         let mut prev = 0;
-        let mut acc = String::new();
+        let rel = x - x0;
         for (i, c) in self.text.chars().enumerate() {
-            acc.push(c);
-            let w = fonts.width(face, &acc);
-            if x - x0 < (prev + w) / 2 {
+            let w = prev + if c == '\n' { 0 } else { fonts.advance(face, c) };
+            if rel < (prev + w) / 2 {
                 return i;
             }
             prev = w;
@@ -368,8 +367,8 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         } else {
             base.lerp(t.surface_hi, h)
         };
-        // на глубоком акценте (выбранное, «опасные») — белый в обеих темах
-        let on_deep = if crate::theme::lightness(fill) > 0.6 { crate::gfx::C::hex(0x0b0909) } else { crate::theme::WHITE };
+        // на глубоком акценте (выбранное, «опасные») — контрастный цвет по WCAG
+        let on_deep = crate::theme::contrast_fg(fill);
         let fg = if !enabled {
             t.text_faint
         } else if tone == Tone::Ghost && !selected {
@@ -388,9 +387,10 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
             let st = BoxStyle::new(fill, outline).shadow(if solid { 2 } else { 0 }).bevel(solid).pressed(down);
             self.cv.pxbox(R::new(r.x + d, r.y + d, r.w, r.h), &st);
         }
-        // содержимое по центру
+        // содержимое по центру (переводим и меряем один раз)
         let face = font::PX;
-        let tw = if text.is_empty() { 0 } else { self.w(face, text) };
+        let label = if text.is_empty() { "" } else { (self.tr)(text) };
+        let tw = if label.is_empty() { 0 } else { self.f.width(face, label) };
         // длинная надпись (другой язык) важнее значка: значок уступает ей место
         let iw = if icon.is_empty() || (tw > 0 && tw + 21 + 8 > r.w) { 0 } else { 14 };
         let gap = if tw > 0 && iw > 0 { 7 } else { 0 };
@@ -402,7 +402,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         }
         if tw > 0 {
             let avail = r.right() - x - 4;
-            self.text_in(face, R::new(x, r.y + d, avail.max(0), r.h), text, fg);
+            self.cv.text_in_w(self.f, face, R::new(x, r.y + d, avail.max(0), r.h), label, tw, fg);
         }
         if enabled {
             self.zone(r, act, Cur::Pointer);
@@ -426,7 +426,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         } else {
             t.selection.alpha(0.6 * h)
         };
-        let on_deep = if crate::theme::lightness(fill) > 0.6 { crate::gfx::C::hex(0x0b0909) } else { crate::theme::WHITE };
+        let on_deep = crate::theme::contrast_fg(fill);
         let fg = if selected { on_deep } else { t.text_dim.lerp(t.text_hi, h) };
         let ic = if selected { on_deep } else if hov { t.red } else { t.text_dim };
         let d = if down { 1 } else { 0 };
@@ -481,10 +481,17 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         self.cv.pxbox(r, &BoxStyle::new(t.code_bg, if focused { t.red } else { t.border }));
         let inner = R::new(r.x + 10, r.y, r.w - 20, r.h);
         let face = font::PX;
-        let shown: String = if masked { "■".repeat(f.text.chars().count()) } else { f.text.clone() };
-        let before: String = shown.chars().take(f.cur).collect();
+        let mask_buf: String;
+        let shown: &str = if masked {
+            mask_buf = "■".repeat(f.text.chars().count());
+            &mask_buf
+        } else {
+            &f.text
+        };
+        let char_byte = |s: &str, ci: usize| s.char_indices().nth(ci).map(|(b, _)| b).unwrap_or(s.len());
+        let b_cur = char_byte(shown, f.cur);
         // введённое — как есть, без перевода интерфейса (набранное «сон» не станет «sleep»)
-        let bw = self.f.width(face, &before);
+        let bw = self.f.width(face, &shown[..b_cur]);
         // прокрутка: курсор всегда виден
         let shift = (bw - (inner.w - 10)).max(0);
         self.cv.push_clip(inner);
@@ -494,14 +501,15 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
             self.text_in(face, R::new(inner.x + off, inner.y, inner.w - off, inner.h), placeholder, t.text_faint);
         } else {
             let y = inner.y + (inner.h - self.f.line(face)) / 2;
-            self.cv.text(self.f, face, inner.x - shift, y, &shown, t.text);
+            self.cv.text(self.f, face, inner.x - shift, y, shown, t.text);
             if let Some((a, b)) = f.sel() {
                 // выделение: подложка цвета выделения и светлые буквы поверх — только под выделенным
-                let xa = self.f.width(face, &shown.chars().take(a).collect::<String>());
-                let mid: String = shown.chars().skip(a).take(b - a).collect();
-                let xb = xa + self.f.width(face, &mid);
+                let (ba, bb) = (char_byte(shown, a), char_byte(shown, b));
+                let xa = self.f.width(face, &shown[..ba]);
+                let mid = &shown[ba..bb];
+                let xb = xa + self.f.width(face, mid);
                 self.cv.fill(R::new(inner.x - shift + xa - 1, y - 1, xb - xa + 2, self.f.line(face) + 2), t.selection);
-                self.cv.text(self.f, face, inner.x - shift + xa, y, &mid, t.text_hi);
+                self.cv.text(self.f, face, inner.x - shift + xa, y, mid, t.text_hi);
             }
         }
         if focused && self.blink {
@@ -524,9 +532,14 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
             self.cv.icon(icon, x, r.cy() - 7, 2, t.red);
             x += 22;
         }
-        let w = self.text_in(font::PX, R::new(x, r.y, r.w - x - 40, r.h - 1), title, t.text);
+        let title_w = (r.right() - x - 40).max(0);
+        let w = self.text_in(font::PX, R::new(x, r.y, title_w, r.h - 1), title, t.text);
         if !sub.is_empty() {
-            self.text_in(font::PX, R::new(x + w + 8, r.y, r.w / 2, r.h - 1), sub, t.text_faint);
+            let sx = x + w + 8;
+            let sw = (r.right() - sx - 40).max(0);
+            if sw > 8 {
+                self.text_in(font::PX, R::new(sx, r.y, sw, r.h - 1), sub, t.text_faint);
+            }
         }
     }
 
@@ -570,8 +583,10 @@ pub fn paste() -> Option<String> {
     std::thread::spawn(move || {
         let mut b = Vec::new();
         let _ = (&mut out).take(64 * 1024).read_to_end(&mut b);
-        if tx.send(b).is_err() {
-            // приёмник уже ушёл по таймауту: буфер освобождается здесь
+        if let Err(e) = tx.send(b) {
+            // приёмник уже ушёл по таймауту: затираем содержимое буфера обмена перед освобождением
+            let mut v = e.0;
+            wipe_bytes(&mut v);
         }
     });
     let r = rx.recv_timeout(std::time::Duration::from_secs(1)).ok();

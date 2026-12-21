@@ -30,7 +30,8 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         if cur {
             ui.cv.outline(r, t.ember, 1);
         }
-        ui.text_right(PX, R::new(r.x, r.y, r.w - 10, r.h), key, t.text_faint);
+        let key_c = if danger { yami_px::theme::contrast_fg(t.blood).fade(0.75) } else { t.text_faint };
+        ui.text_right(PX, R::new(r.x, r.y, r.w - 10, r.h), key, key_c);
     }
 }
 

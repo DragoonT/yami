@@ -51,6 +51,17 @@ impl App {
             s.fresh = false;
             s.born = Instant::now();
         }
+        // анимация закрытия завершилась: не тратим кадр на рисование и upscale, сразу уничтожаем поверхность
+        let group = anim_group(&s.kind);
+        let (k, finished) = match s.kind {
+            SKind::Modal | SKind::Popup | SKind::Menu | SKind::Dim | SKind::Catcher | SKind::Osd | SKind::EditBar | SKind::Widget(_) | SKind::Dock | SKind::CurtainBadge => reveal_of(&self.st, &s, group),
+            _ => (1.0, true),
+        };
+        if s.closing && finished {
+            self.surfs.insert(id, s);
+            self.destroy(id);
+            return;
+        }
         // Dim/Catcher рисуются 1×1 только при наличии wp_viewporter
         let scaled = matches!(s.kind, SKind::Dim | SKind::Catcher) && s.viewport.is_some();
         let (bw, bh) = if scaled { (1, 1) } else { (s.w, s.h) };
@@ -115,7 +126,6 @@ impl App {
         };
         let ptr = self.ptr.filter(|p| p.0 == id).map(|p| (p.1, p.2));
         let down = self.press.as_ref().map(|p| p.sid == id && p.button == 0x110).unwrap_or(false);
-        let mut done_closing = false;
         let blur: Vec<R>;
         {
             let mut ui = Ui {
@@ -126,25 +136,14 @@ impl App {
                 zones: vec![],
                 ptr,
                 down,
-                anim: false,
+                anim: !finished,
                 blink: self.st.blink,
                 tr: crate::i18n::tr,
             };
             ui.cv.clear(CLEAR);
             let st = &self.st;
             // появление: проявление узором группы (настройки → анимации) + всплытие
-            let group = anim_group(&s.kind);
             let style = yami_px::gfx::Reveal::from_id(st.set.reveal_for(group, s.closing));
-            let (k, finished) = match s.kind {
-                SKind::Modal | SKind::Popup | SKind::Menu | SKind::Dim | SKind::Catcher | SKind::Osd | SKind::EditBar | SKind::Widget(_) | SKind::Dock | SKind::CurtainBadge => reveal_of(st, &s, group),
-                _ => (1.0, true),
-            };
-            if !finished {
-                ui.anim = true;
-            }
-            if s.closing && finished {
-                done_closing = true;
-            }
             let rise = match s.kind {
                 SKind::Modal | SKind::Popup => 12,
                 SKind::Widget(_) => crate::widgets::RISE,
@@ -216,7 +215,7 @@ impl App {
         }
         // тот же кадр, что уже у композитора (часы без секунд, датчики не сдвинулись): не отдавать —
         // композитору нечего пересобирать. Обои, скриншот и шторка рисуются один раз и так
-        let hash = if s.anim || done_closing || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain) { 0 } else { frame_hash(buf, [s.w, s.h, pw, ph]) };
+        let hash = if s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain) { 0 } else { frame_hash(buf, [s.w, s.h, pw, ph]) };
         if hash != 0 && hash == s.drawn && s.input == s.input_set && blur == s.blur_set {
             drop(buffer);
             self.scratch = if scratch.capacity() > 1 << 20 { Vec::new() } else { scratch };
@@ -263,13 +262,6 @@ impl App {
                 }
             }
             s.blur_set = blur;
-        }
-        // анимация закрытия завершилась: не шлём пустой кадр, сразу корректно уничтожаем proxy и состояние ввода
-        if done_closing {
-            drop(buffer);
-            self.surfs.insert(id, s);
-            self.destroy(id);
-            return;
         }
         let wants_frame = s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain);
         if wants_frame {

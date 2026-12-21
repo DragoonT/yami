@@ -112,7 +112,8 @@ pub fn size(st: &State, f: &mut font::Fonts) -> (i32, i32) {
             h += card_h(f, n) + 8;
         }
     }
-    (W + 56, h.max(1) + 8)
+    // убираем лишний хвостовой зазор 8 px и оставляем 4 px под тень нижней карточки
+    (W + 56, if h > 0 { h - 4 } else { 1 })
 }
 
 pub fn draw(ui: &mut Ui, st: &State, _w: i32, _h: i32) {
@@ -137,7 +138,16 @@ pub fn draw(ui: &mut Ui, st: &State, _w: i32, _h: i32) {
             ui.anim = true;
         }
         let moves = st.set.anims.get("notifs").is_none_or(|a| a.motion);
-        let x0 = if moves { 48 - ((step * 48.0 / 8.0).round() as i32) * 8 + 4 } else { 4 };
+        let slide = if moves { (((1.0 - step) * 48.0 / 8.0).round() as i32) * 8 } else { 0 };
+        let pos = st.set.notif_pos.as_str();
+        // у правого края держим карточку вплотную справа (4 px на тень), у левого — слева, по центру — посередине
+        let x0 = if pos.ends_with("left") {
+            4 - slide
+        } else if pos.ends_with("right") {
+            48 + slide
+        } else {
+            26
+        };
         let pixel = !matches!(style, "fade" | "none");
         ui.cv.opacity = if pixel { (0.35 + 0.65 * k).min(1.0) } else { step };
         let z0 = ui.zones.len();
@@ -215,10 +225,10 @@ pub fn draw_card(ui: &mut Ui, n: &Note, r: R, close: bool) {
     }
 }
 
-pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, _h: i32) {
+pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let t = ui.t;
     let Some((kind, _)) = st.osd else { return };
-    let fr = R::new(0, 0, w - 8, 56);
+    let fr = R::new(0, 0, w - 4, h - 4);
     ui.cv.pxbox(fr, &BoxStyle::new(t.glass_panel(), t.border).shadow(4));
     if kind == "volume" {
         let a = &st.audio;
@@ -468,7 +478,7 @@ impl App {
         }
         let on = match kind {
             "volume" => self.st.set.osd_volume,
-            "bright" => self.st.set.osd_bright,
+            "bright" | "kbd-bright" => self.st.set.osd_bright,
             "curtain" => self.st.set.osd_curtain,
             "touchpad-on" | "touchpad-off" => true,
             _ => self.st.set.osd_layout,
@@ -502,7 +512,7 @@ impl App {
                 mr = br + 12;
             }
             let margin = (mt, mr, mb, ml);
-            let id = self.mk(SKind::Osd, &out, Layer::Overlay, "yami-osd", anchor, (308, 64 + 8), margin, -1, KeyboardInteractivity::None);
+            let id = self.mk(SKind::Osd, &out, Layer::Overlay, "yami-osd", anchor, (308, 60), margin, -1, KeyboardInteractivity::None);
             if let Some(s) = self.surfs.get(&id) {
                 if let Ok(r) = smithay_client_toolkit::compositor::Region::new(&self.compositor) {
                     s.layer.wl_surface().set_input_region(Some(r.wl_region()));

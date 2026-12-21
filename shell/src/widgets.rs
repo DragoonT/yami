@@ -115,7 +115,7 @@ pub fn min_size(kind: &str) -> (i32, i32) {
     match kind {
         "clock" => (152, 72),
         "cal" => (216, 200),
-        "media" => (240, 96),
+        "media" => (240, 112),
         "weather" => (192, 84),
         "graph" | "net" => (160, 72),
         _ => (160, 64),
@@ -249,7 +249,7 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
                     ("за объектом".into(), MAct::Widget(id, "depth_behind", "1".into()), w.depth_behind),
                 ],
             ));
-            items.push(MItem::new("обвести объект…", "pen", MAct::MaskEdit));
+            items.push(MItem::new("обвести объект…", "lasso", MAct::MaskEdit));
             items.push(MItem::chips(
                 "край",
                 vec![
@@ -605,9 +605,11 @@ fn panel(ui: &mut Ui, w: &Widget, r: R, c: C) {
         _ => 4,
     };
     let mut style = BoxStyle::new(bg, border).shadow(sh);
-    if w.plate_shape == "round" {
-        style.notch = 2;
-    }
+    style.notch = match w.plate_shape.as_str() {
+        "round" => 3,
+        "square" | "line" => 0,
+        _ => 2,
+    };
     ui.cv.pxbox(r, &style);
     if w.plate_shape == "line" {
         ui.cv.fill(R::new(r.x + 2, r.y + 4, 3, (r.h - 8).max(4)), c);
@@ -700,7 +702,8 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
             let lh = ui.f.line(face);
             let total_h = lh * 2 + if w.date { 22 } else { 0 };
             let y0 = inner.y + ((inner.h - total_h) / 2).max(0);
-            for (row, (txt, col)) in [(&hour, t.text_hi), (&min, digit_col)].into_iter().enumerate() {
+            let top_col = if w.depth_behind || !matches!(w.color.as_str(), "accent" | "") { digit_col } else { t.text_hi };
+            for (row, (txt, col)) in [(&hour, top_col), (&min, digit_col)].into_iter().enumerate() {
                 let tw = ui.w(face, txt);
                 let x = match w.align.as_str() {
                     "center" => inner.x + (inner.w - tw) / 2,
@@ -771,10 +774,10 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
         }
         x += ui.text(face, x, y, &full, t.bg.alpha(0.75));
     } else {
-        x += ui.text(face, x, y, &hour, if w.depth_behind { digit_col } else { t.text });
+        x += ui.text(face, x, y, &hour, digit_col);
         let colon = if w.seconds && tm.sec % 2 == 1 { t.dim } else { c };
         x += ui.text(face, x, y, sep, colon);
-        x += ui.text(face, x, y, &min, if w.depth_behind { digit_col } else { t.text });
+        x += ui.text(face, x, y, &min, digit_col);
     }
     if !suf.is_empty() {
         ui.text(PX, x, y + lh - ui.f.line(PX) - 2, suf, t.text_dim);
@@ -1032,8 +1035,8 @@ pub fn media_card(ui: &mut Ui, st: &State, r: R, style: &str, c: C, label: bool,
     if label || !m.artist.is_empty() {
         ui.text_in(PX, R::new(x, r.y + 20, tw, 18), if m.artist.is_empty() { &m.player } else { &m.artist }, t.text_dim);
     }
-    // кнопки
-    let by = r.y + side - 22;
+    // кнопки (не ниже строки исполнителя, даже на компактной карточке)
+    let by = (r.y + side - 22).max(r.y + 40);
     ui.button(R::new(x, by, 26, 22), "", "prev", Tone::Ghost, false, true, Act::MediaPrev);
     ui.button(R::new(x + 30, by, 30, 22), "", if m.playing() { "pause" } else { "play" }, Tone::Primary, false, true, Act::MediaPlay);
     ui.button(R::new(x + 64, by, 26, 22), "", "next", Tone::Ghost, false, true, Act::MediaNext);
@@ -1054,7 +1057,7 @@ pub fn media_card(ui: &mut Ui, st: &State, r: R, style: &str, c: C, label: bool,
             }
         }
     }
-    let vy = r.y + side + 6;
+    let vy = (r.y + side + 6).max(by + 26);
     if style != "off" && r.bottom() - vy >= 8 {
         viz(ui, R::new(r.x, vy, r.w, r.bottom() - vy), &st.viz, style, c, st.viz.is_empty() || !m.playing());
     }

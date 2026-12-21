@@ -136,7 +136,7 @@ pub fn size(m: &MenuState, f: &mut Fonts) -> (i32, i32) {
 pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let t = ui.t;
     let Some(m) = &st.menu else { return };
-    let fr = R::new(0, 0, w - 4, h - 8);
+    let fr = R::new(0, 0, w - 4, h - 4);
     ui.cv.pxbox(fr, &BoxStyle::new(t.panel, t.border).shadow(4));
     // верхняя акцентная полоска, как у всплывашек шелла
     ui.cv.fill(R::new(2, 0, fr.w - 4, 2), t.red);
@@ -182,6 +182,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             continue;
         }
         let hov = it.enabled && (ui.hover(r) || m.cur == Some(i));
+        let danger_fg = yami_px::theme::contrast_fg(t.blood);
         if hov {
             ui.cv.pxbox(r, &BoxStyle::new(if it.danger { t.blood } else { t.surface_hi }, if it.danger { t.ember } else { t.red.fade(0.6) }));
         }
@@ -194,16 +195,16 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             }
         } else if !it.icon.is_empty() {
             if crate::gfx::icon7(&it.icon).is_some() {
-                ui.cv.icon_in(&it.icon, ic, 2, if it.danger { t.ember } else if hov { t.red } else { t.text_dim });
+                ui.cv.icon_in(&it.icon, ic, 2, if it.danger && hov { danger_fg } else if it.danger { t.ember } else if hov { t.red } else { t.text_dim });
             } else {
                 let name = it.icon.clone();
                 ui.app_icon(&name, ic.x - 1, r.cy() - 8, 16, 1.0);
             }
         }
-        let c = if !it.enabled { t.text_faint } else if hov { t.text_hi } else { t.text };
+        let c = if !it.enabled { t.text_faint } else if it.danger && hov { danger_fg } else if hov { t.text_hi } else { t.text };
         ui.text_in(PX, R::new(r.x + 29, r.y, r.w - 48, r.h), &it.label, c);
         if !it.children.is_empty() {
-            ui.cv.icon("right", r.right() - 14, r.cy() - 4, 1, if hov { t.red } else { t.text_dim });
+            ui.cv.icon("right", r.right() - 14, r.cy() - 4, 1, if it.danger && hov { danger_fg } else if hov { t.red } else { t.text_dim });
         }
         if it.enabled {
             ui.zone(r, if i == 0 && m.stack.len() > 1 { Act::MenuBack } else { Act::Menu(i) }, Cur::Pointer);
@@ -273,7 +274,7 @@ impl App {
         let (w, h) = size(m, &mut self.res.fonts);
         for s in self.surfs.values_mut() {
             if s.kind == SKind::Menu && !s.closing {
-                s.layer.set_size(w as u32, (h + 4) as u32);
+                s.layer.set_size(w as u32, h as u32);
                 s.layer.commit();
                 s.dirty = true;
             }

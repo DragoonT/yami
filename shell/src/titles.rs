@@ -124,7 +124,7 @@ pub fn draw(ui: &mut Ui, st: &State, id: u64, w: i32, h: i32) {
         let hov = ui.hover(br);
         if tone == Tone::Danger && hov {
             ui.cv.pxbox(br, &BoxStyle::new(t.blood, t.ember).bevel(true));
-            ui.cv.icon_in(icon, br, 2, t.text_hi);
+            ui.cv.icon_in(icon, br, 2, yami_px::theme::contrast_fg(t.blood));
             ui.zone(br, act, Cur::Pointer);
         } else {
             ui.button(br, "", icon, Tone::Ghost, false, true, act);
@@ -222,7 +222,7 @@ impl App {
         let (ow, oh) = self.output_size(out);
         let (mut bt, mut br, mut bb, mut bl) = self.bar_reserve(out);
         if self.st.set.dock && self.st.set.dock_hide == "never" {
-            let ds = self.st.set.dock_size + 22;
+            let ds = crate::dock::reserve(&self.st);
             match self.st.set.dock_side.as_str() {
                 "top" => bt = bt.max(ds),
                 "left" => bl = bl.max(ds),

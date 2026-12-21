@@ -158,11 +158,17 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
 }
 
 pub(crate) fn head(ui: &mut Ui, r: R, icon: &str, title: &str, sub: &str) -> i32 {
+    head_reserved(ui, r, icon, title, sub, 0)
+}
+
+pub(crate) fn head_reserved(ui: &mut Ui, r: R, icon: &str, title: &str, sub: &str, reserve: i32) -> i32 {
     let t = ui.t;
     ui.cv.icon(icon, r.x, r.y + 3, 2, t.red);
-    let w = ui.text_in(PX, R::new(r.x + 22, r.y, r.w - 22, 20), title, t.text);
-    if !sub.is_empty() {
-        ui.text_in(PX, R::new(r.x + 30 + w, r.y, r.w - 40 - w, 20), sub, t.text_faint);
+    let title_w = (r.w - 22 - reserve).max(24);
+    let w = ui.text_in(PX, R::new(r.x + 22, r.y, title_w, 20), title, t.text);
+    let sub_w = r.w - 38 - w - reserve;
+    if !sub.is_empty() && sub_w > 16 {
+        ui.text_in(PX, R::new(r.x + 30 + w, r.y, sub_w, 20), sub, t.text_faint);
     }
     ui.cv.fill(R::new(r.x, r.y + 26, r.w, 1), t.border);
     r.y + 36
@@ -173,7 +179,7 @@ fn weather(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let w_opt = crate::weather::ready(st);
     let place = w_opt.map(|w| w.place.as_str()).unwrap_or("");
-    let mut y = head(ui, b, "cloud", "погода", place);
+    let mut y = head_reserved(ui, b, "cloud", "погода", place, 120);
     // кнопки управления прямо в шапке всплывашки: авто-гео, поиск города, °C/°F, обновить
     let unit_lbl = if st.set.weather_units == "f" { "°F" } else { "°C" };
     let mut rx = b.right();
@@ -405,12 +411,13 @@ fn pick(ui: &mut Ui, b: R, mut y: i32, title: &str, rows: &[(&str, String)], cur
     let t = ui.t;
     ui.text_in(PX, R::new(b.x, y, b.w, 20), title, t.text_dim);
     y += 24;
+    let on_fg = yami_px::theme::contrast_fg(t.blood);
     for (name, label) in rows.iter().take(5) {
         let on = *name == cur;
         let r = R::new(b.x, y, b.w, 24);
         ui.button(r, "", "", Tone::Ghost, on, true, act(name.to_string()));
-        ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), if on { t.ember } else { t.border });
-        ui.text_in(PX, R::new(r.x + 22, r.y, r.w - 26, r.h), label, if on { t.text_hi } else { t.text });
+        ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), if on { on_fg } else { t.border });
+        ui.text_in(PX, R::new(r.x + 22, r.y, r.w - 26, r.h), label, if on { on_fg } else { t.text });
         y += 26;
     }
     y + 6
@@ -593,19 +600,28 @@ fn net(ui: &mut Ui, st: &State, b: R) {
             y += 24;
         }
         if st.net.wifi_on {
+            let on_fg = yami_px::theme::contrast_fg(t.blood);
             for n in st.net.nets.iter().take(8) {
                 let r = R::new(b.x, y, b.w, 26);
                 ui.button(r, "", "", Tone::Ghost, n.active, !st.net.busy, Act::WifiNet(n.ssid.clone()));
                 // сила сигнала — 4 столбика
                 for k in 0..4 {
                     let on = n.signal as i32 > k * 25;
-                    ui.cv.fill(R::new(r.x + 6 + k * 4, r.y + 18 - k * 3, 3, 3 + k * 3), if on { if n.active { t.ember } else { t.red } } else { t.border });
+                    let col = if on {
+                        if n.active { on_fg } else { t.red }
+                    } else if n.active {
+                        on_fg.fade(0.35)
+                    } else {
+                        t.border
+                    };
+                    ui.cv.fill(R::new(r.x + 6 + k * 4, r.y + 18 - k * 3, 3, 3 + k * 3), col);
                 }
-                ui.text_in(PX, R::new(r.x + 30, r.y, r.w - 90, r.h), &n.ssid, if n.active { t.text_hi } else { t.text });
+                ui.text_in(PX, R::new(r.x + 30, r.y, r.w - 90, r.h), &n.ssid, if n.active { on_fg } else { t.text });
                 if n.secure {
-                    ui.cv.icon("lock", r.right() - 40, r.cy() - 7, 2, if n.known { t.text_dim } else { t.text_faint });
+                    let lock_c = if n.active { on_fg.fade(0.8) } else if n.known { t.text_dim } else { t.text_faint };
+                    ui.cv.icon("lock", r.right() - 40, r.cy() - 7, 2, lock_c);
                 }
-                ui.text_right(PX, R::new(r.x, r.y, r.w - 4, r.h), &format!("{}", n.signal), t.text_faint);
+                ui.text_right(PX, R::new(r.x, r.y, r.w - 4, r.h), &format!("{}", n.signal), if n.active { on_fg.fade(0.8) } else { t.text_faint });
                 y += 28;
                 if st.wifi_target == n.ssid {
                     let focused = st.field_focus == Some("wifi");
@@ -645,17 +661,18 @@ fn bt(ui: &mut Ui, st: &State, b: R) {
         ui.text_in(PX, R::new(b.x, y, b.w, 20), "устройств нет — нажми «искать»", t.text_faint);
     }
     if s.powered {
+        let on_fg = yami_px::theme::contrast_fg(t.blood);
         for d in s.devices.iter().take(8) {
             let r = R::new(b.x, y, b.w, 30);
             ui.button(r, "", "", Tone::Ghost, d.connected, true, Act::BtDev(d.path.clone()));
-            ui.cv.icon(d.icon7(), r.x + 8, r.cy() - 7, 2, if d.connected { t.ember } else { t.text_dim });
-            ui.text_in(PX, R::new(r.x + 30, r.y, r.w - 130, r.h), &d.name, if d.connected { t.text_hi } else { t.text });
+            ui.cv.icon(d.icon7(), r.x + 8, r.cy() - 7, 2, if d.connected { on_fg } else { t.text_dim });
+            ui.text_in(PX, R::new(r.x + 30, r.y, r.w - 130, r.h), &d.name, if d.connected { on_fg } else { t.text });
             let st_txt = if s.busy == d.path { "подождите…".to_string() } else if d.connected { "подключено".to_string() } else if d.paired { "сопряжено".to_string() } else { "новое".to_string() };
             let st_txt = match d.battery {
                 Some(p) => format!("{p}% · {}", crate::i18n::tr(&st_txt)),
                 None => st_txt,
             };
-            ui.text_right(PX, R::new(r.x, r.y, r.w - 8, r.h), &st_txt, t.text_faint);
+            ui.text_right(PX, R::new(r.x, r.y, r.w - 8, r.h), &st_txt, if d.connected { on_fg.fade(0.8) } else { t.text_faint });
             y += 34;
         }
     }

@@ -113,28 +113,34 @@ fn slots(st: &State, n: usize) -> i32 {
     n as i32 + st.set.dock_launcher as i32 + st.set.dock_trash as i32
 }
 
-/// размер поверхности (длина вдоль края, толщина поперёк)
+/// сколько пикселей у края экрана занимает видимый док (панель + отступ от края)
+pub fn reserve(st: &State) -> i32 {
+    let (_, sz) = cell_for(st, items(st).len());
+    sz + 24 + MARGIN
+}
+
+/// размер поверхности (длина вдоль края, толщина поперёк; +4 px справа/снизу под жёсткую тень)
 pub fn size(st: &State) -> (i32, i32) {
     let n = items(st).len();
     let (c, sz) = cell_for(st, n);
     let len = slots(st, n) * c + 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 };
     let thick = sz + 24 + SPARE;
     if vertical(st) {
-        (thick + 140, len)
+        (thick + 140, len + 4)
     } else {
-        (len.max(120), thick)
+        (len.max(120) + 4, thick + 4)
     }
 }
 
-/// панель внутри поверхности
+/// панель внутри поверхности (с запасом 4 px справа и снизу под тень `shadow(4)`)
 pub fn panel(st: &State, w: i32, h: i32) -> R {
     let (_, sz) = cell_for(st, items(st).len());
     let th = sz + 24;
     match st.set.dock_side.as_str() {
-        "top" => R::new(0, 0, w, th),
-        "left" => R::new(0, 0, th, h),
-        "right" => R::new(w - th, 0, th, h),
-        _ => R::new(0, h - th, w, th),
+        "top" => R::new(0, 0, w - 4, th),
+        "left" => R::new(0, 0, th, h - 4),
+        "right" => R::new(w - th - 4, 0, th, h - 4),
+        _ => R::new(0, h - th - 4, w - 4, th),
     }
 }
 
@@ -188,10 +194,11 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         let r = slot(pos);
         let hov = ui.hover(r) || st.modal == Some(crate::app::Modal::Launcher);
         let ic = lift(R::new(r.x + (r.w - sz) / 2, r.y + (r.h - sz) / 2, sz, sz), if hov { 3 } else { 0 });
-        let q = (sz / 2 - 3).max(4);
+        let q = (sz / 2 - 4).max(3);
+        let off = (sz - (2 * q + 4)) / 2;
         for i in 0..4 {
             let col = if i == 0 || hov { t.red } else { t.dim };
-            ui.cv.pxbox(R::new(ic.x + 2 + (i % 2) * (q + 4), ic.y + 2 + (i / 2) * (q + 4), q, q), &BoxStyle::new(col, crate::theme::CLEAR).bevel(true));
+            ui.cv.pxbox(R::new(ic.x + off + (i % 2) * (q + 4), ic.y + off + (i / 2) * (q + 4), q, q), &BoxStyle::new(col, crate::theme::CLEAR).bevel(true));
         }
         ui.zone(r, Act::DockLauncher, Cur::Pointer);
         if hov {
@@ -300,14 +307,16 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             tip = Some((r, crate::i18n::tr("корзина").to_string()));
         }
     }
-    // подсказка — над значком (или сбоку у вертикального дока)
+    // подсказка — над значком (или сбоку у вертикального дока, не выходя за поверхность)
     if let Some((r, s)) = tip {
-        let tw = (ui.w(PX, &s).min(260) + 18).min(w.max(1));
+        let max_tw = if vert { (w - p.w - 14).max(40) } else { w.max(1) };
+        let tw = (ui.w(PX, &s).min(260) + 18).min(max_tw);
         let max_x = (w - tw).max(0);
+        let max_y = (h - 22).max(0);
         let tr = match st.set.dock_side.as_str() {
             "top" => R::new((r.x + r.w / 2 - tw / 2).clamp(0, max_x), p.bottom() + 6, tw, 22),
-            "left" => R::new(p.right() + 6, r.y + (r.h - 22) / 2, tw, 22),
-            "right" => R::new(p.x - tw - 6, r.y + (r.h - 22) / 2, tw, 22),
+            "left" => R::new((p.right() + 6).clamp(0, max_x), (r.y + (r.h - 22) / 2).clamp(0, max_y), tw, 22),
+            "right" => R::new((p.x - tw - 6).clamp(0, max_x), (r.y + (r.h - 22) / 2).clamp(0, max_y), tw, 22),
             _ => R::new((r.x + r.w / 2 - tw / 2).clamp(0, max_x), p.y - 28, tw, 22),
         };
         ui.cv.pxbox(tr, &BoxStyle::new(t.panel.alpha(0.97), t.red));
@@ -387,8 +396,10 @@ impl App {
             for id in self.find(&SKind::DockEdge) {
                 self.destroy(id);
             }
-            let thick = self.st.set.dock_size + 24;
-            let excl = if self.st.set.dock_hide == "never" { thick + MARGIN } else { -1 };
+            let (_, sz) = cell_for(&self.st, items(&self.st).len());
+            let thick = sz + 24;
+            // layer-shell сам прибавляет margin к exclusive_zone — не удваиваем MARGIN
+            let excl = if self.st.set.dock_hide == "never" { thick } else { -1 };
             let p = panel(&self.st, w, h);
             match dock {
                 Some(id) => {

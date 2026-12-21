@@ -175,7 +175,7 @@ const SYS: &[(&str, &str, &str)] = &[
     ("stacking", "режим стол / лента", "float"),
     ("edit", "расставить виджеты", "grid"),
     ("caffeine", "не засыпать", "coffee"),
-    ("maskedit", "обвести объект на обоях", "brush"),
+    ("maskedit", "обвести объект на обоях", "lasso"),
     ("desk-icons", "значки рабочего стола", "desk"),
     ("weather", "погода", "cloudsun"),
 ];

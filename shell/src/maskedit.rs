@@ -107,20 +107,17 @@ pub fn remove_manual(st: &State) {
     let _ = std::fs::remove_file(manual_path(st));
 }
 
-/// сохранить маску атомарно (без порчи файла при сбое)
+/// сохранить маску атомарно (O_EXCL | O_NOFOLLOW + sync_all + rename, без порчи файла и symlink-гонок)
 pub fn save_mask(path: &Path, w: i32, h: i32, mask: &[u8]) -> Result<(), String> {
     if w <= 0 || h <= 0 || mask.len() != (w as usize).saturating_mul(h as usize) {
         return Err("bad mask size".into());
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("tmp.png");
-    image::save_buffer(&tmp, mask, w as u32, h as u32, image::ExtendedColorType::L8).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    let mut png = Vec::new();
+    use image::ImageEncoder;
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(mask, w as u32, h as u32, image::ExtendedColorType::L8)
+        .map_err(|e| e.to_string())?;
+    yami_px::paths::write_atomic_bytes(path, &png).map_err(|e| e.to_string())
 }
 
 // ── геометрия и умное сглаживание контура ───────────────────────────────────
@@ -464,7 +461,7 @@ impl MaskEdit {
     }
 
     fn toolbar_rect(&self, w: i32) -> R {
-        let tw = (w - 40).min(860);
+        let tw = (w - 32).min(940);
         R::new((w - tw) / 2, 16, tw, 44)
     }
 }
@@ -545,28 +542,44 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let tb = ed.toolbar_rect(w);
     ui.frame(tb, true);
     ui.zone(tb, Act::Block, Cur::Default);
-    let mut x = tb.x + 8;
     let by = tb.y + 8;
     let bh = 28;
+    let done_w = ui.w(PX, "готово") + 38;
+    let esc_w = ui.w(PX, "отмена") + 22;
+    let right_x = tb.right() - done_w - esc_w - 20;
+    let snap_lbl = if ed.snap_edge { "край: авто" } else { "край: как есть" };
+    let view_lbl = if ed.view == 0 { "вид: часы" } else { "вид: маска" };
+    let btn_w = |ui: &mut Ui, lbl: &str, ic: &str| -> i32 {
+        if lbl.is_empty() { 30 } else { (ui.w(PX, lbl) + if ic.is_empty() { 18 } else { 34 }).max(54) }
+    };
+    let full_left = btn_w(ui, "лассо", "lasso")
+        + btn_w(ui, "кисть", "brush")
+        + btn_w(ui, "ластик", "eraser")
+        + btn_w(ui, "часы", "clock")
+        + btn_w(ui, snap_lbl, "spark")
+        + btn_w(ui, view_lbl, "eye")
+        + 30 * 2
+        + 6 * 8
+        + 10;
+    let compact_opts = tb.x + 8 + full_left > right_x;
+    let mut x = tb.x + 8;
     let add_btn = |ui: &mut Ui, x: &mut i32, lbl: &str, ic: &str, tone: Tone, active: bool, enabled: bool, act: Act| {
-        let bw = if lbl.is_empty() { 32 } else { (ui.w(PX, lbl) + if ic.is_empty() { 18 } else { 36 }).max(58) };
+        let bw = if lbl.is_empty() { 30 } else { (ui.w(PX, lbl) + if ic.is_empty() { 18 } else { 34 }).max(54) };
         ui.button(R::new(*x, by, bw, bh), lbl, ic, tone, active, enabled, act);
         *x += bw + 6;
     };
-    add_btn(ui, &mut x, "лассо", "pen", Tone::Plain, ed.tool == Tool::Lasso, true, Act::MaskOp("lasso"));
+    add_btn(ui, &mut x, "лассо", "lasso", Tone::Plain, ed.tool == Tool::Lasso, true, Act::MaskOp("lasso"));
     add_btn(ui, &mut x, "кисть", "brush", Tone::Plain, ed.tool == Tool::Brush, true, Act::MaskOp("brush"));
     add_btn(ui, &mut x, "ластик", "eraser", Tone::Plain, ed.tool == Tool::Eraser, true, Act::MaskOp("eraser"));
     add_btn(ui, &mut x, "часы", "clock", Tone::Plain, ed.tool == Tool::Clock, true, Act::MaskOp("clock"));
     ui.cv.sep(x + 2, tb.cy(), t.border);
     x += 10;
-    add_btn(ui, &mut x, if ed.snap_edge { "край: авто" } else { "край: как есть" }, "spark", Tone::Ghost, ed.snap_edge, true, Act::MaskOp("snap"));
-    add_btn(ui, &mut x, if ed.view == 0 { "вид: часы" } else { "вид: маска" }, "eye", Tone::Ghost, ed.view == 1, true, Act::MaskOp("view"));
+    add_btn(ui, &mut x, if compact_opts { "" } else { snap_lbl }, "spark", Tone::Ghost, ed.snap_edge, true, Act::MaskOp("snap"));
+    add_btn(ui, &mut x, if compact_opts { "" } else { view_lbl }, "eye", Tone::Ghost, ed.view == 1, true, Act::MaskOp("view"));
     add_btn(ui, &mut x, "", "undo", Tone::Ghost, false, !ed.undo.is_empty(), Act::MaskOp("undo"));
     add_btn(ui, &mut x, "", "trash", Tone::Ghost, false, true, Act::MaskOp("clear"));
 
     // справа: Отмена и Готово
-    let done_w = ui.w(PX, "готово") + 38;
-    let esc_w = ui.w(PX, "отмена") + 22;
     ui.button(R::new(tb.right() - done_w - 8, by, done_w, bh), "готово", "check", Tone::Primary, false, true, Act::MaskOp("save"));
     ui.button(R::new(tb.right() - done_w - esc_w - 14, by, esc_w, bh), "отмена", "", Tone::Plain, false, true, Act::MaskOp("cancel"));
 
@@ -579,6 +592,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let hw = (ui.w(PX, hint) + 28).min(w - 40);
     let hr = R::new((w - hw) / 2, h - 38, hw, 26);
     ui.cv.pxbox(hr, &BoxStyle::new(t.glass_panel(), t.border));
+    ui.zone(hr, Act::Block, Cur::Default);
     ui.text_center(PX, hr, hint, t.text_dim);
 }
 

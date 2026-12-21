@@ -238,7 +238,7 @@ pub struct Grid {
 impl Grid {
     pub fn new(area: R, s: &Settings) -> Grid {
         let cell_w = s.desk_grid.clamp(76, 148);
-        let cell_h = (s.desk_icon_size.clamp(28, 72) + 46).max(cell_w - 6);
+        let cell_h = (s.desk_icon_size.clamp(28, 72) + 52).max(cell_w - 4);
         let pad = 12;
         let inner = R::new(area.x + pad, area.y + pad, (area.w - pad * 2).max(cell_w), (area.h - pad * 2).max(cell_h));
         let cols = (inner.w / cell_w).max(1);
@@ -434,8 +434,12 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
             let bg_r = R::new(lr.x + (lr.w - max_w - 8) / 2, lr.y, max_w + 8, total_h);
             ui.cv.fill(bg_r, t.bg.alpha(0.62));
         }
+        ui.cv.push_clip(lr);
         for (idx, line) in lines.iter().enumerate() {
             let ty = lr.y + 2 + idx as i32 * lh;
+            if ty + lh > lr.bottom() + 2 {
+                break;
+            }
             let tw = ui.w(PX, line).min(lr.w - 4);
             let tx = lr.x + (lr.w - tw) / 2;
             if !s.desk_label_bg {
@@ -443,6 +447,7 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
             }
             ui.text_in(PX, R::new(tx, ty, tw, lh), line, if sel { t.text_hi } else { t.text });
         }
+        ui.cv.pop_clip();
         ui.zone(cell, Act::DeskItem(it.key.clone()), Cur::Pointer);
     }
 
@@ -492,16 +497,17 @@ fn desktop_area(st: &State, out: &str, w: i32, h: i32) -> R {
     let s = &st.set;
     let (mut top, mut right, mut bottom, mut left) = (0, 0, 0, 0);
     if !st.bar_hidden && (s.bar_outputs.is_empty() || s.bar_outputs.iter().any(|o| o == out)) {
-        let bar_h = crate::app::BAR_H + if s.bar_float || s.bar_islands || s.bar_split { s.bar_margin } else { 0 };
+        let (m, _, th) = crate::bar::geo(s, if crate::bar::vert(s) { h } else { w });
+        let bar_r = m + th;
         match s.bar_pos.as_str() {
-            "bottom" => bottom = bar_h,
-            "left" => left = 44 + if s.bar_float { s.bar_margin } else { 0 },
-            "right" => right = 44 + if s.bar_float { s.bar_margin } else { 0 },
-            _ => top = bar_h,
+            "bottom" => bottom = bar_r,
+            "left" => left = bar_r,
+            "right" => right = bar_r,
+            _ => top = bar_r,
         }
     }
     if s.dock && s.dock_hide != "always" {
-        let ds = s.dock_size + 26;
+        let ds = crate::dock::reserve(st);
         match s.dock_side.as_str() {
             "top" => top = top.max(ds),
             "left" => left = left.max(ds),

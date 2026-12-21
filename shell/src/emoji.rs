@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 pub const SIZE: (i32, i32) = (640, 440);
 const COLS: usize = 8;
 const CELL: i32 = 64;
-const ROWS_VIS: usize = 4;
+const ROW_H: i32 = 46;
 
 pub const CATS: &[(&str, &str)] = &[
     ("all", "все"),
@@ -243,12 +243,23 @@ impl Emoji {
         self.keep_visible();
     }
 
+    /// сколько рядов сетки реально помещается на экране (синхронно с draw())
+    fn rows_vis(&self) -> usize {
+        let fr_h = SIZE.1 - 8;
+        let has_recent = !self.recent.is_empty() && self.field.text.trim().is_empty();
+        // шапка (31) + отступ (10) + поиск (38) + категории (28) + [ряд недавних (5+36+6)]
+        let y = 31 + 10 + 38 + 28 + if has_recent { 47 } else { 0 };
+        let grid_h = fr_h - y - 34;
+        (grid_h / ROW_H).max(1) as usize
+    }
+
     pub fn keep_visible(&mut self) {
+        let rows_vis = self.rows_vis();
         let row = self.cur / COLS;
         if row < self.scroll {
             self.scroll = row;
-        } else if row >= self.scroll + ROWS_VIS {
-            self.scroll = row + 1 - ROWS_VIS;
+        } else if row >= self.scroll + rows_vis {
+            self.scroll = row + 1 - rows_vis;
         }
     }
 }
@@ -306,7 +317,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let grid_h = fr.bottom() - y - 34;
     let grid = R::new(x0, y, iw, grid_h);
     let cell_w = iw / COLS as i32;
-    let cell_h = 46;
+    let cell_h = ROW_H;
     let rows_fit = (grid_h / cell_h).max(1) as usize;
     let mut hover_entry: Option<&Entry> = None;
     ui.cv.push_clip(grid);

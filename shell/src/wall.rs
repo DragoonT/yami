@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 
 pub const FITS: &[(&str, &str)] = &[("fill", "заполнить"), ("fit", "вписать")];
 pub const TONES: &[(&str, &str)] = &[("", "как есть"), ("tint", "оттенок акцента"), ("palette", "тона палитры")];
-const BAYER4: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 /// размер клетки в пикселях экрана для wallPixel 1..8
 pub fn cell(p: i32) -> u32 {
@@ -203,7 +202,7 @@ fn tone(i: &mut RgbaImage, j: &Job) {
         let c = if j.tone == "palette" {
             // клетка = пиксель картинки: байеровский дизеринг между соседними тонами
             let (x, y) = (k as u32 % w, k as u32 / w);
-            let d = BAYER4[((y & 3) * 4 + (x & 3)) as usize] as f32 / 16.0 - 0.47;
+            let d = yami_px::gfx::BAYER[(y & 3) as usize][(x & 3) as usize] as f32 / 16.0 - 0.47;
             r[(l * 5.0 + d).round().clamp(0.0, 5.0) as usize]
         } else if l < 0.6 {
             r[0].lerp(r[3], l / 0.6)
@@ -478,7 +477,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     ui.button(R::new(dx, dy, dw, 28), tog_lbl, "clock", if depth_on { Tone::Plain } else { Tone::Primary }, false, true, Act::SWall("depth_toggle"));
     dy += 34;
     let bw3 = (dw - 12) / 3;
-    ui.button(R::new(dx, dy, bw3, 26), "обвести", "pen", Tone::Primary, false, true, Act::SWall("depth_draw"));
+    ui.button(R::new(dx, dy, bw3, 26), "обвести", "lasso", Tone::Primary, false, true, Act::SWall("depth_draw"));
     ui.button(R::new(dx + bw3 + 6, dy, bw3, 26), "расставить", "drag", Tone::Plain, false, true, Act::SEdit);
     ui.button(R::new(dx + (bw3 + 6) * 2, dy, dw - (bw3 + 6) * 2, 26), "автоместо", "grid", Tone::Plain, false, depth_on && st.cut.data.is_some(), Act::SWall("depth_auto"));
     y = dpv.bottom() + 14;

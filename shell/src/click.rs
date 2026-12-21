@@ -45,6 +45,14 @@ impl App {
         if self.settings_click(&a) {
             return;
         }
+        // ПКМ по любой точке виджета вне режима расстановки открывает его быстрое меню, даже над внутренними зонами
+        if button == RMB && !self.st.editing {
+            if let Some(SKind::Widget(wid)) = kind {
+                self.open_widget_menu(wid);
+                self.dirty_all();
+                return;
+            }
+        }
         let (out, ax, ay) = self.anchor(sid, zone);
         match a {
             Act::Block => {

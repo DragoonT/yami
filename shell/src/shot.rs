@@ -226,8 +226,8 @@ pub fn run(args: &[String]) -> i32 {
     }
     crate::i18n::set(&set.lang);
     let mut res = Res { icons: Icons::new(&set.icon_theme), fonts: Fonts::with(&set.font_family()), font: set.font_family(), iset: crate::app::icon_set(&set.icon_theme) };
-    res.icons.set_style(crate::theme::Theme::new(set.accent_rgb(), set.tint, set.glass, set.lift, set.inner, set.light).icon_ramp(), set.icon_pixel, set.icon_tint);
     let mut st = State::new(set, mock_niri());
+    res.icons.set_style(st.t.icon_ramp(), st.set.icon_pixel, st.set.icon_tint);
     st.apps = mock_apps();
     mock_tray(&mut st);
     st.sys.sample();
@@ -239,10 +239,12 @@ pub fn run(args: &[String]) -> i32 {
     }
     crate::i18n::audit(crate::i18n::translated());
     yami_px::gfx::watch_text(fit);
-    let (mut bad, mut loose) = (0, 0);
+    let (mut bad, mut loose, mut io_err) = (0, 0, 0);
     for t in &targets {
         let path = out.join(format!("{}.png", t.replace(':', "-")));
-        shoot(&mut st, &mut res, t, &path);
+        if !shoot(&mut st, &mut res, t, &path) {
+            io_err += 1;
+        }
         if fit {
             // эти снимки и проверяют тесноту: там многоточие — задуманное
             let p: Vec<String> = yami_px::gfx::fit_report().into_iter().filter(|p| !(CROWD.contains(&t.as_str()) && p.starts_with("cut "))).collect();
@@ -259,6 +261,10 @@ pub fn run(args: &[String]) -> i32 {
             println!("{}  untranslated: {}", path.display(), missed.iter().map(|s| format!("«{s}»")).collect::<Vec<_>>().join(" "));
         }
     }
+    if io_err > 0 {
+        eprintln!("shot: failed to write {io_err} PNG file(s)");
+        return 1;
+    }
     if bad > 0 {
         eprintln!("shot: {bad} untranslated string(s): add them to PAIRS in i18n.rs or use tf!/tr()");
         return 1;
@@ -272,7 +278,7 @@ pub fn run(args: &[String]) -> i32 {
 
 /// --fit: надписи, которым не хватило места (длинные языки): обрезаны многоточием или по
 /// строкам, вылезли за свою обрезку, легли на другую надпись того же холста
-fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
+fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
     let (kind, arg) = target.split_once(':').unwrap_or((target, ""));
     // образцы формы бара: свои настройки — только на этот снимок
     if kind == "bar" && !arg.is_empty() {
@@ -352,12 +358,12 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
         } else {
             st.set.bar_width_pc = 100;
         }
-        shoot(st, res, "bar", path);
+        let ok = shoot(st, res, "bar", path);
         st.set = set;
         st.media.title = media;
         st.niri.wins = wins;
         (st.mic, st.camera, st.niri.casts) = (vec![], vec![], vec![]);
-        return;
+        return ok;
     }
     st.modal = None;
     st.welcome = None;
@@ -746,7 +752,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
             if arg == "curtain" {
                 st.curtain = Some(Default::default());
             }
-            (308, 64)
+            (308, 60)
         }
         "curtain" if arg == "badge" => (crate::curtain::badge_w(&mut res.fonts), 34),
         "curtain" => {
@@ -767,7 +773,11 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
         }
         // значки программ во всех видах и размерах: как есть, пиксельные, в тонах палитры
         "icons" => (16 + 96 + ICON_APPS.len() as i32 * 56, 16 + 9 * 56),
-        "pxicons" => (760, 460),
+        "pxicons" => {
+            let n = yami_px::gfx::ICONS7.len() as i32;
+            let rows = (n + 9) / 10;
+            (760, 28 + rows * 78)
+        }
         "desktop" => {
             st.set.desk_icons = true;
             if st.wall.is_none() {
@@ -887,7 +897,9 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
         }
     }
     if !DRY.load(std::sync::atomic::Ordering::Relaxed) {
-        save_png(&buf, w, h, path);
+        save_png(&buf, w, h, path)
+    } else {
+        true
     }
 }
 
@@ -913,21 +925,14 @@ fn icons_grid(ui: &mut Ui, st: &State) {
 }
 
 
-/// сетка всех пиксельных значков 7×7 (cell=2 и cell=4) для визуальной проверки чёткости
+/// сетка всех канонических пиксельных значков 7×7 (cell=2 и cell=4) для визуальной проверки чёткости
 fn pxicons_grid(ui: &mut Ui) {
     let t = ui.t;
     ui.cv.clear(t.bg);
-    const LIST: &[&str] = &[
-        "up", "down", "left", "right", "eye", "eye_off", "min", "max", "restore", "close",
-        "search", "gear", "play", "pause", "next", "prev", "speaker", "mute", "wifi", "bt",
-        "lock", "power", "sun", "moon", "cloud", "rain", "snow", "storm", "fog", "bell",
-        "trash", "folder", "file", "home", "desk", "pin", "spark", "check", "plus", "copy",
-        "reload", "undo", "brush", "eraser", "locate", "sliders", "layers", "camera", "image", "clock",
-    ];
     let cols = 10;
     let cw = 72;
     let ch = 78;
-    for (i, &name) in LIST.iter().enumerate() {
+    for (i, name) in yami_px::gfx::icon7_names().enumerate() {
         let c = i as i32 % cols;
         let r = i as i32 / cols;
         let x = 20 + c * cw;
@@ -1001,7 +1006,7 @@ fn mock_maskedit(st: &mut State, w: i32, h: i32) {
     st.modal = Some(Modal::MaskEdit);
 }
 
-fn save_png(buf: &[u32], w: i32, h: i32, path: &Path) {
+fn save_png(buf: &[u32], w: i32, h: i32, path: &Path) -> bool {
     let mut rgba = Vec::with_capacity(buf.len() * 4);
     for &p in buf {
         // холст — premultiplied ARGB; в PNG альфа прямая
@@ -1015,7 +1020,9 @@ fn save_png(buf: &[u32], w: i32, h: i32, path: &Path) {
     }
     if let Err(e) = image::save_buffer(path, &rgba, w as u32, h as u32, image::ColorType::Rgba8) {
         eprintln!("shot: {}: {e}", path.display());
+        return false;
     }
+    true
 }
 
 fn mock_niri() -> Niri {
@@ -1173,6 +1180,7 @@ fn mock_weather(st: &mut State, city: bool) {
         hum: 81.0,
         wind: 14.0,
         pressure: 1012.0,
+        precip: 65,
         code: 61,
         day: true,
         hours: vec![

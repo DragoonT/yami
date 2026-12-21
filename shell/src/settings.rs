@@ -55,7 +55,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
             tab("bar", "бар", "menu", "бар модули часы разделитель плавающий плашка островки раздельный автоскрытие ширина центр трей стрелка температура bar modules clock separator floating pill islands split autohide width center tray arrow temperature barra módulos relógio separador flutuante largura centro bandeja temperatura", crate::bartab::tab_bar), // i18n-ok
             tab("widgets", "виджеты", "grid", "виджеты график часы заметка widgets graph clock note widgets gráfico relógio nota", tab_widgets), // i18n-ok
             tab("dock", "док", "dock", "док закреплённые замок dock pinned lock dock fixados", tab_dock), // i18n-ok
-            tab("windows", "окна", "layers", "окна отступы плавающие стол рабочий стол значки ярлыки файлы корзина заголовки углы скругление рамка gaps floating stacking windows desktop icons shortcuts files trash titlebars corners rounded radius border janelas espaço flutuantes títulos desktop ícones atalhos cantos arredondados borda mosaico", tab_windows), // i18n-ok
+            tab("windows", "окна", "float", "окна отступы плавающие стол рабочий стол значки ярлыки файлы корзина заголовки углы скругление рамка gaps floating stacking windows desktop icons shortcuts files trash titlebars corners rounded radius border janelas espaço flutuantes títulos desktop ícones atalhos cantos arredondados borda mosaico", tab_windows), // i18n-ok
             tab("screens", "экраны", "screen", "экраны монитор разрешение частота масштаб vrr hz герц поворот автоповорот гироскоп display monitor resolution refresh scale rotation autorotate gyro telas tela monitor resolução frequência escala rotação", crate::displays::tab), // i18n-ok
         ],
     ),
@@ -522,8 +522,10 @@ impl App {
                     return;
                 }
                 let n = ids.len();
-                let i = ids.iter().position(|x| *x == self.st.stab).unwrap_or(0);
-                self.st.stab = ids[if back { (i + n - 1) % n } else { (i + 1) % n }];
+                self.st.stab = match ids.iter().position(|x| *x == self.st.stab) {
+                    Some(i) => ids[if back { (i + n - 1) % n } else { (i + 1) % n }],
+                    None => ids[if back { n - 1 } else { 0 }],
+                };
                 self.st.wifi_target.clear();
                 self.st.wifi_pass.wipe();
                 self.tab_probe();

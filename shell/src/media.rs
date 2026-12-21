@@ -51,16 +51,24 @@ pub fn viz_wanted(on: bool) {
     crate::audio::viz_wanted(on);
 }
 
-/// команда плееру inst (play-pause, next, position 12.5…) в своей нити; пустой — тому, кого выберет playerctl
+/// команда плееру inst (play-pause, next, position 12.5…) через один ограниченный воркер (без плодящихся потоков)
 fn playerctl(inst: &str, args: Vec<String>) {
-    let mut c = Command::new("playerctl");
-    if !inst.is_empty() {
-        c.args(["-p", inst]);
-    }
-    c.args(args).stdout(Stdio::null()).stderr(Stdio::null());
-    std::thread::spawn(move || {
-        let _ = c.status();
+    static TX: std::sync::OnceLock<std::sync::mpsc::SyncSender<(String, Vec<String>)>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(String, Vec<String>)>(16);
+        let _ = std::thread::Builder::new().name("playerctl".into()).spawn(move || {
+            while let Ok((inst, args)) = rx.recv() {
+                let mut c = Command::new("playerctl");
+                if !inst.is_empty() {
+                    c.args(["-p", &inst]);
+                }
+                c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+                let _ = crate::proc::owned(&mut c).status();
+            }
+        });
+        tx
     });
+    let _ = tx.try_send((inst.to_string(), args));
 }
 
 pub fn ctl(inst: &str, cmd: &str) {

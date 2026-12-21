@@ -74,7 +74,9 @@ impl App {
             Msg::Media(m) => self.media_got(m),
             Msg::Players(l) => self.media_players(l),
             Msg::Themes(l, note, applied) => self.themes_listed(l, note, applied),
-            Msg::Weather(w) => self.weather_got(w),
+            Msg::Weather(gen, w) => self.weather_got(gen, w),
+            Msg::WeatherHits(gen, r) => self.weather_hits_got(gen, r),
+            Msg::WeatherGeo(r) => self.weather_geo_got(r),
             Msg::Phone(s) => self.phone_msg(s),
             Msg::PhoneErr(e) => self.phone_err(e),
             Msg::PhoneDir(p) => self.phone_dir_set(p),
@@ -255,6 +257,7 @@ impl App {
                 }
             }
             Msg::SetAdded(r) => self.sets_added(r),
+            Msg::DesktopChanged => self.desktop_reload(),
         }
     }
 

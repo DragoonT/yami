@@ -249,6 +249,7 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
                     ("за объектом".into(), MAct::Widget(id, "depth_behind", "1".into()), w.depth_behind),
                 ],
             ));
+            items.push(MItem::new("обвести объект…", "pen", MAct::MaskEdit));
             items.push(MItem::chips(
                 "край",
                 vec![

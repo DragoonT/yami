@@ -101,9 +101,12 @@ impl App {
             PointerEventKind::Motion { .. } => {
                 let before = self.ptr.and_then(|p| if p.0 == sid { self.zone_at(sid, p.1, p.2) } else { None });
                 self.ptr = Some((sid, x, y));
-                if self.press.as_ref().is_some_and(|p| p.button == 0x110) {
+                if self.press.as_ref().is_some_and(|p| p.button == 0x110 || (p.act == Act::MaskCanvas && p.button == 0x111)) {
                     self.on_drag(x, y);
                     return;
+                }
+                if self.st.modal == Some(Modal::MaskEdit) {
+                    self.mark(sid);
                 }
                 let after = self.zone_at(sid, x, y);
                 let c = after.as_ref().map(|z| z.cur).unwrap_or(Cur::Default);
@@ -127,7 +130,9 @@ impl App {
                         (sx, sy)
                     };
                     self.press = Some(Press { sid, act: z.act.clone(), button, x, y, zone: z.r, ax: x + sx as f64, ay: y + sy as f64, moved: false, start, origin: (sx, sy) });
-                    if z.act.is_drag() && button == 0x110 {
+                    if z.act == Act::MaskCanvas && matches!(button, 0x110 | 0x111) {
+                        self.maskedit_press(x, y, button);
+                    } else if z.act.is_drag() && button == 0x110 {
                         // в режиме «стол» сразу фокусируем и поднимаем окно при нажатии на заголовок/ручку (#69)
                         if let Act::TDrag(id) | Act::TSize(id) = z.act {
                             self.st.niri.focus_window(id);
@@ -356,6 +361,16 @@ impl App {
                 }
                 return;
             }
+            Act::MaskCanvas => {
+                self.maskedit_drag(x, y);
+                return;
+            }
+            Act::DeskItem(key) => {
+                if p.moved {
+                    self.desktop_drag(&key, x, y);
+                }
+                return;
+            }
             Act::DispDrag(i) => {
                 if p.moved {
                     self.disp_drag(i, dx, dy);
@@ -443,6 +458,14 @@ impl App {
     }
 
     pub(crate) fn on_drag_end(&mut self, p: &Press) {
+        if p.act == Act::MaskCanvas {
+            self.maskedit_release();
+            return;
+        }
+        if matches!(p.act, Act::DeskItem(_)) && p.moved {
+            self.desktop_drag_end();
+            return;
+        }
         if let Act::TDrag(win) | Act::TSize(win) = p.act {
             self.title_drag_end(win);
         }
@@ -525,11 +548,13 @@ impl App {
                 Some(Modal::Settings) => self.settings_key(e),
                 Some(Modal::Reply) => self.reply_key(e),
                 Some(Modal::Walls) => self.walls_key(e),
+                Some(Modal::MaskEdit) => self.maskedit_key(e),
                 None => {}
             },
             Some(SKind::Popup) => self.popup_key(e),
             Some(SKind::Menu) => self.menu_key(e),
             Some(SKind::Widget(_)) => self.widget_key(e),
+            Some(SKind::Desktop) => self.desktop_key(e),
             Some(SKind::EditBar) => {
                 if matches!(e.keysym, Keysym::Escape | Keysym::Return) {
                     self.set_editing(false);

@@ -182,6 +182,7 @@ impl Icons {
             if self.imgs.len() > 256 {
                 self.imgs.clear();
             }
+            crate::trim_heap();
         }
         self.imgs.insert(key, img);
     }
@@ -221,13 +222,17 @@ impl Icons {
                 self.imgs.retain(|k, _| !k.0.starts_with('\0'));
             }
             self.pixeled.clear();
+            crate::trim_heap();
         }
     }
 
     /// готовая картинка (значок трея) пиксельной, как значки программ; копии помнятся по
     /// отпечатку пикселей и вида, чтобы бар не пересчитывал их каждую секунду
     pub fn pixeled(&mut self, img: &Img, size: i32) -> std::rc::Rc<Img> {
-        let mut h = crate::fnv(crate::FNV0, &[size as u32, self.tint as u32].map(u32::to_le_bytes).concat());
+        let mut head = [0u8; 8];
+        head[..4].copy_from_slice(&(size as u32).to_le_bytes());
+        head[4..].copy_from_slice(&(self.tint as u32).to_le_bytes());
+        let mut h = crate::fnv(crate::FNV0, &head);
         for p in self.ramp.iter().chain(img.px.iter()) {
             h = crate::fnv(h, &p.to_le_bytes());
         }
@@ -237,6 +242,7 @@ impl Icons {
         // значки трея меняются (мигают, показывают счёт): старые копии не копить
         if self.pixeled.len() > 64 {
             self.pixeled.clear();
+            crate::trim_heap();
         }
         let out = std::rc::Rc::new(pixelate(img, size, &self.ramp, self.tint));
         self.pixeled.insert(h, out.clone());

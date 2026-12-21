@@ -296,6 +296,12 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `touchpadAccel`, `pointerAccel` | `0.0`, `0.0` | touchpad and mouse acceleration speed (`-1.0` to `1.0`, niri) |
 | `pointerNatural`, `pointerLeft` | `false`, `false` | natural wheel scrolling and left-handed buttons on the mouse (niri) |
 | `titlebars` | `true` | title bars and the resize corner in desk mode. Desk mode focuses a window on click (and raises it); focus follows the mouse only in tiling |
+| `titleStyle`, `titleLeft` | `"classic"`, `false` | desk-mode titlebar look (`classic`, `compact`, `accent`) and left-side window buttons |
+| `deskIcons`, `deskDir` | `false`, `""` | show real desktop icons (`~/Desktop` or custom folder) on `Layer::Bottom` with `inotify` watching, drag-and-drop grid layout, inline `F2` rename and RMB menus |
+| `deskIconSize`, `deskGrid` | `44`, `96` | desktop icon size (28–72 px) and grid cell size (76–148 px) |
+| `deskAlign`, `deskSort` | `"left"`, `"kind"` | desktop icon flow (`left`, `right`, `top`) and sort order (`kind`, `name`, `mtime`, `size`) |
+| `deskLabelBg`, `deskHidden`, `deskSingleClick` | `true`, `false`, `false` | pill background under icon labels, show hidden dotfiles, open items with a single click |
+| `deskHome`, `deskTrash` | `true`, `true` | show Home and Trash system icons on the desktop |
 | `floatMedia`, `floatPip` | `true` | photo/video viewers and picture-in-picture open floating |
 | `floatApps` | `""` | more app-ids to open floating, comma separated |
 | `castHide` | `""` | app-ids that viewers of a screen share never see: niri paints them black in the stream (`block-out-from "screencast"`), on your screen they stay as they are; screenshots still show them. Settings → windows, or `yami msg cast-hide` and a click on the window |
@@ -379,7 +385,7 @@ the screen-share picker and automount belong to [yami-agents](#yami-agents).
 | `lyricsNet` | `true` | lyrics from lrclib.net (artist, title and length are sent) when the player has none and there is no `.lrc` or `.txt` file next to the track; asked only while the music popup shows lyrics, answers cached in `~/.cache/yami/lyrics` |
 | `btReconnect` | `true` | when Bluetooth turns on (and once per login), connect the paired and trusted headphones, speakers, keyboards and mice that are not connected yet; phones and computers connect by themselves. Settings → bluetooth |
 | `backupDaily`, `backupKeep` | `true`, `7` | a backup of every setting once a day while the shell runs, and how many daily ones to keep (manual ones stay until you remove them). Settings → backups |
-| `weatherCity`, `weatherUnits` | `""`, `"c"` | the `weather` bar module and widget: a city (`Berlin`) or `latitude, longitude`, asked from open-meteo.com every 20 minutes while one of them is shown; `f` gives °F and mph. Settings → services → network |
+| `weatherCity`, `weatherUnits` | `""`, `"c"` | the `weather` bar module, popup and widget: a city (`Berlin`), coordinate-pinned `City @ lat, lon` (from live search or 1-click IP locate) or `latitude, longitude`, asked from open-meteo.com every 20 minutes with hourly + 5-day forecast, precipitation % and pressure; `f` gives °F and mph |
 | `portalFiles` | `true` | file dialogs from yami-files (else GTK) |
 
 ### Updates

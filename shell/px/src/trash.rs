@@ -214,6 +214,31 @@ fn put_in(p: &Path, ht: &Path, data: &Path) -> Result<PathBuf, PutErr> {
     Ok(target)
 }
 
+/// безопасно очистить домашнюю корзину (только если это настоящая папка, не ссылка)
+pub fn empty() -> std::io::Result<()> {
+    let ht = home_trash();
+    if !real_trash(&ht) {
+        return Ok(());
+    }
+    for sub in ["files", "info"] {
+        let dir = ht.join(sub);
+        if !own_dir(&dir) {
+            continue;
+        }
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                    let _ = std::fs::remove_dir_all(&p);
+                } else {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{put_in, real_trash};

@@ -58,6 +58,8 @@ pub enum Modal {
     Reply,
     /// выбор обоев (walls.rs)
     Walls,
+    /// интерактивная обводка объекта для часов за объектом (maskedit.rs)
+    MaskEdit,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +67,8 @@ pub enum SKind {
     Wall,
     /// вырезанный передний план обоев поверх часов «за объектом» (wallobj.rs)
     WallObj,
+    /// рабочий стол DE: файлы, папки и ярлыки ~/Desktop (desktop.rs)
+    Desktop,
     Bar,
     Dim,
     Catcher,
@@ -93,6 +97,8 @@ pub struct Surf {
     pub output: String,
     pub w: i32,
     pub h: i32,
+    /// запрошенный set_size, ожидающий configure (пока Some — старый размер не рендерим)
+    pub pending_size: Option<(i32, i32)>,
     pub configured: bool,
     pub pool: Option<SlotPool>,
     pub dirty: bool,
@@ -191,7 +197,11 @@ pub enum Msg {
     /// текст песни нашёлся (или нет) для трека Lyrics.key
     Lyrics(crate::lyrics::Lyrics),
     /// ответ Open-Meteo (weather.rs)
-    Weather(crate::weather::Weather),
+    Weather(u64, crate::weather::Weather),
+    /// результаты поиска городов (weather.rs)
+    WeatherHits(u64, Result<Vec<crate::weather::CityHit>, String>),
+    /// автоопределение города по IP (weather.rs)
+    WeatherGeo(Result<crate::weather::CityHit, String>),
     /// состояние yami-connect (phone.rs); None — служба пропала
     Phone(Option<Box<crate::phone::PState>>),
     /// команда службе телефона не вышла: почему
@@ -233,6 +243,8 @@ pub enum Msg {
     SkwdLayers(Vec<String>),
     /// проверка обновлений (update.rs)
     Update(crate::update::Info),
+    /// содержимое папки рабочего стола изменилось (inotify, desktop.rs)
+    DesktopChanged,
 }
 
 pub struct Res {
@@ -306,11 +318,12 @@ pub struct State {
     pub art: HashMap<String, Option<std::rc::Rc<crate::gfx::Img>>>,
     /// текст песни текущего трека (#13): ищется, только когда всплывашка его показывает
     pub lyrics: crate::lyrics::Lyrics,
-    /// погода (weather.rs): последний ответ, идёт ли запрос, когда спрашивали, поле города
+    /// погода (weather.rs): последний ответ, идёт ли запрос, когда спрашивали, поле города, поиск
     pub weather: crate::weather::Weather,
     pub weather_busy: bool,
     pub weather_try: Option<Instant>,
     pub weather_field: Field,
+    pub weather_ui: crate::weather::WeatherUi,
     /// вкладка «шрифты»: поле «свой шрифт» (#42)
     pub font_field: Field,
     /// живой поиск вкладок настроек (settings.rs)
@@ -366,14 +379,20 @@ pub struct State {
     pub wall: Option<std::rc::Rc<crate::gfx::Img>>,
     /// вырезанный передний план обоев для часов «за объектом» (None, когда выключено — 0 RAM)
     pub wall_obj: Option<std::rc::Rc<crate::gfx::Img>>,
-    /// нейросетевая вырезка объектов и глубины обоев (cutout.rs, из Hikari)
+    /// вырезка объектов и глубины обоев (cutout.rs + ручной редактор maskedit.rs)
     pub cut: crate::cutout::CutState,
+    /// интерактивный редактор обводки объекта (None, когда закрыт — 0 RAM)
+    pub mask_ed: Option<crate::maskedit::MaskEdit>,
     /// в wall лежит уменьшенная копия (wall_park): полная уже у niri
     pub wall_parked: bool,
     pub wall_stamp: u64,
     pub started: Instant,
     pub rss: f32,
     pub titles: HashMap<u64, crate::titles::TitleGeo>,
+    /// исходная геометрия (x, y, w, h) плавающих окон, развёрнутых в DE-режиме (titles.rs)
+    pub saved_max: HashMap<u64, (i32, i32, i32, i32)>,
+    /// рабочий стол DE: файлы и ярлыки (desktop.rs)
+    pub desk: crate::desktop::DeskState,
     pub wall_field: Field,
     pub keys: crate::keys::KeysUi,
     pub game: crate::games::GameMode,
@@ -595,6 +614,7 @@ impl State {
             weather_busy: false,
             weather_try: None,
             weather_field: Field::default(),
+            weather_ui: Default::default(),
             font_field: Field::default(),
             set_search: Field::default(),
             phone: Default::default(),
@@ -634,11 +654,14 @@ impl State {
             wall: None,
             wall_obj: None,
             cut: Default::default(),
+            mask_ed: None,
             wall_parked: false,
             wall_stamp: 0,
             started: Instant::now(),
             rss: 0.0,
             titles: HashMap::new(),
+            saved_max: HashMap::new(),
+            desk: Default::default(),
             wall_field: Field::default(),
             keys: Default::default(),
             game: Default::default(),
@@ -978,6 +1001,7 @@ impl App {
                 output: output.to_string(),
                 w: size.0,
                 h: size.1,
+                pending_size: None,
                 configured: false,
                 pool: None,
                 dirty: true,
@@ -1128,6 +1152,7 @@ impl App {
         self.sync_bar_outputs();
         // монитор сменил размер: ширина бара в процентах — от новой
         self.sync_bar();
+        self.sync_desktop();
         self.sync_widgets();
         self.sync_dock();
         self.sync_lock_surfs();

@@ -17,7 +17,11 @@ pub enum MAct {
     WidgetDel(u32),
     WidgetDup(u32),
     WidgetEdit,
+    MaskEdit,
     Dock(String, &'static str),
+    DeskOp(String),
+    DeskApp(String),
+    DeskItemOp(String, &'static str),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -317,6 +321,22 @@ impl App {
                 self.close_menu();
                 self.set_editing(!self.st.editing);
             }
+            MAct::MaskEdit => {
+                self.close_menu();
+                self.maskedit_open(false);
+            }
+            MAct::DeskOp(op) => {
+                self.close_menu();
+                self.desktop_op(&op);
+            }
+            MAct::DeskApp(id) => {
+                self.close_menu();
+                self.desktop_add_app(&id);
+            }
+            MAct::DeskItemOp(key, op) => {
+                self.close_menu();
+                self.desktop_item_op(&key, op);
+            }
         }
     }
 
@@ -386,7 +406,9 @@ impl App {
         match op {
             "minimize" => n.toggle_minimize(id),
             "maximize" => {
-                if n.win(id).map(|w| w.floating).unwrap_or(false) {
+                if n.stacking && crate::comp::niri() && n.win(id).is_some_and(|w| w.floating) {
+                    self.de_maximize_toggle(id);
+                } else if n.win(id).map(|w| w.floating).unwrap_or(false) {
                     n.act(json!({"MaximizeWindowToEdges": {"id": id}}));
                 } else {
                     n.act(json!({"FocusWindow": {"id": id}}));

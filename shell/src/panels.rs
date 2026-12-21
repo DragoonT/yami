@@ -58,6 +58,7 @@ impl App {
             Modal::Settings => crate::settings::SIZE,
             Modal::Reply => crate::reply::SIZE,
             Modal::Walls => crate::walls::SIZE,
+            Modal::MaskEdit => (0, 0),
         };
         self.st.modal = Some(m);
         match m {
@@ -70,7 +71,7 @@ impl App {
             }
             Modal::Power => self.st.power_cur = 0,
             Modal::Emoji => self.st.emoji.open(),
-            Modal::Reply | Modal::Walls => {}
+            Modal::Reply | Modal::Walls | Modal::MaskEdit => {}
             Modal::Settings => {
                 self.st.mods_here = crate::welcome::Here::probe();
                 if self.st.finger.probed {
@@ -94,6 +95,7 @@ impl App {
             Modal::Settings => "yami-settings",
             Modal::Reply => "yami-reply",
             Modal::Walls => "yami-walls",
+            Modal::MaskEdit => "yami-maskedit",
         }, Anchor::empty(), (w, h + 12), (0, 0, 0, 0), -1, KeyboardInteractivity::Exclusive);
         // мастер, который закрыли не пройдя: настройки возвращают в него
         if m == Modal::Settings {
@@ -157,6 +159,10 @@ impl App {
         }
         if self.st.modal == Some(Modal::Reply) {
             self.st.reply.field.wipe();
+        }
+        if self.st.modal == Some(Modal::MaskEdit) {
+            self.st.mask_ed = None;
+            yami_px::trim_heap();
         }
         // код настроек и выбора обоев велик, а нужен изредка: через полминуты — из памяти. После
         // лаунчера и прочих частых окон — нет: выгрузка задевает и горячий код (бар, тик), а он

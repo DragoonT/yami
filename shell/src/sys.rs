@@ -357,10 +357,7 @@ impl Sys {
 
     fn read_cpu() -> Option<(u64, u64)> {
         let t = fs::read_to_string("/proc/stat").ok()?;
-        let line = t.lines().next()?;
-        let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
-        let idle = f.get(3)? + f.get(4).unwrap_or(&0);
-        Some((idle, f.iter().sum()))
+        parse_cpu_stat(&t)
     }
 
     fn read_net(&mut self) -> Option<(u64, u64)> {
@@ -390,9 +387,9 @@ impl Sys {
             if !use_it {
                 continue;
             }
-            let f: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            rx += f.first().copied().unwrap_or(0);
-            tx += f.get(8).copied().unwrap_or(0);
+            let mut nums = rest.split_whitespace().filter_map(|x| x.parse::<u64>().ok());
+            rx += nums.next().unwrap_or(0);
+            tx += nums.nth(7).unwrap_or(0);
         }
         self.iface = iface.unwrap_or_default();
         Some((rx, tx))
@@ -623,9 +620,48 @@ pub fn rate(b: f64) -> String {
     }
 }
 
+/// разбор первой строки /proc/stat без выделений Vec: (idle + iowait, total)
+fn parse_cpu_stat(text: &str) -> Option<(u64, u64)> {
+    let line = text.lines().next()?;
+    if !line.starts_with("cpu") {
+        return None;
+    }
+    let (mut idle, mut total) = (0u64, 0u64);
+    for (i, tok) in line.split_whitespace().skip(1).enumerate() {
+        let Ok(v) = tok.parse::<u64>() else { continue };
+        total += v;
+        if i == 3 || i == 4 {
+            idle += v;
+        }
+    }
+    (total > 0).then_some((idle, total))
+}
+
 /// своя память, МБ (настройки: «о шелле» и подпись слева): PSS — честная доля общих страниц,
 /// как её меряют в README; без smaps_rollup (старое ядро) — RSS
 pub fn self_mem_mb() -> f32 {
     let get = |f: &str, k: &str| fs::read_to_string(f).ok().and_then(|t| kv_num(&t, k));
     get("/proc/self/smaps_rollup", "Pss:").or_else(|| get("/proc/self/status", "VmRSS:")).map(|kb| kb as f32 / 1024.0).unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_cpu_stat_handles_real_proc_stat_and_bad_input() {
+        let s = "cpu  100 20 30 800 50 0 0 0 0 0\ncpu0 50 10 15 400 25 0 0 0 0 0\n";
+        assert_eq!(parse_cpu_stat(s), Some((850, 1000)));
+        assert_eq!(parse_cpu_stat(""), None);
+        assert_eq!(parse_cpu_stat("intr 1 2 3\n"), None);
+    }
+
+    #[test]
+    fn kv_num_and_rate_format_values_cleanly() {
+        assert_eq!(kv_num("Rss: 1234 kB\nPss: 14336 kB\n", "Pss:"), Some(14336.0));
+        assert_eq!(kv_num("Pss: bad\n", "Pss:"), None);
+        assert_eq!(rate(512.0), "512B");
+        assert_eq!(rate(2048.0), "2K");
+        assert_eq!(rate(1.5 * 1048576.0), "1.5M");
+    }
 }

@@ -399,7 +399,7 @@ fn ensure_shell_ok() -> bool {
     }
     let bin = bin_dir().join("yami-shell").to_string_lossy().replace('\'', "'\\''");
     println!("  {}", crate::tf!("шелл не ответил — запускаю его снова", "the shell did not answer: starting it again", "o shell não respondeu: iniciando novamente"));
-    crate::comp::spawn_sh(&format!("until '{bin}'; do sleep 1; done"));
+    crate::comp::spawn_sh(&format!("i=0; until '{bin}'; do i=$((i+1)); [ \"$i\" -ge 20 ] && break; sleep 1; done"));
     up()
 }
 
@@ -447,7 +447,7 @@ pub(crate) fn ensure_shell() {
     }
     let bin = bin_dir().join("yami-shell").to_string_lossy().replace('\'', "'\\''");
     println!("  {}", crate::tf!("шелл не ответил — запускаю его снова", "the shell did not answer: starting it again", "o shell não respondeu: iniciando novamente"));
-    crate::comp::spawn_sh(&format!("until '{bin}'; do sleep 1; done"));
+    crate::comp::spawn_sh(&format!("i=0; until '{bin}'; do i=$((i+1)); [ \"$i\" -ge 20 ] && break; sleep 1; done"));
     if !up() {
         println!("  {}", crate::tf!("шелл так и не запустился: yami run в терминале покажет почему", "the shell did not start: yami run in a terminal shows why", "o shell não iniciou: yami run no terminal mostra o motivo"));
     }

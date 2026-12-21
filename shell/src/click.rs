@@ -65,6 +65,8 @@ impl App {
             Act::WallsBack => self.walls_back(),
             Act::WallsDir => self.walls_ask(true),
             Act::WallsFile => self.walls_ask(false),
+            Act::MaskOp(op) => self.maskedit_op(op),
+            Act::MaskCanvas => {}
             // ── бар ─────────────────────────────────────────────────────────
             Act::Launcher => self.toggle_modal(Modal::Launcher, button == RMB),
             Act::Plug(cmd) => App::sh(&cmd),
@@ -171,6 +173,30 @@ impl App {
             Act::CalMonth(d) => {
                 self.st.cal_month = if d == 0 { 0 } else { self.st.cal_month + d };
             }
+            Act::WeatherOp(op) => match op {
+                "picker" => {
+                    self.st.weather_ui.picker = !self.st.weather_ui.picker;
+                    if self.st.weather_ui.picker {
+                        let cur = crate::weather::display_city(&self.st.set.weather_city);
+                        self.st.weather_field.set(&cur);
+                        self.st.field_focus = Some("weather_city");
+                    } else {
+                        self.st.field_focus = None;
+                        self.st.weather_ui.hits.clear();
+                    }
+                    self.resize_popup();
+                }
+                "search" => self.weather_search(),
+                "locate" => self.weather_auto_locate(),
+                "refresh" => self.weather_fetch(true),
+                "units" => {
+                    self.st.set.weather_units = if self.st.set.weather_units == "f" { "c" } else { "f" }.into();
+                    self.settings_changed();
+                    self.weather_reset();
+                }
+                _ => {}
+            },
+            Act::WeatherHit(i) => self.weather_pick_hit(i),
             Act::VolSlider | Act::MicSlider | Act::AppVol(_) | Act::CtlVol | Act::CtlBright | Act::Bright(_) => {}
             Act::CtlPage(k) => self.control_page(k),
             Act::CtlTab(k) => self.control_tab(k),
@@ -329,6 +355,15 @@ impl App {
                 self.window_op(id, "maximize");
             }
             Act::TClose(id) => self.st.niri.close_window(id),
+            // ── рабочий стол DE (desktop.rs) ────────────────────────────────
+            Act::DeskBg => {
+                let (px, py) = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1 as i32, p.2 as i32)).unwrap_or((ax, ay));
+                self.desktop_click(None, button, double, &out, px, py);
+            }
+            Act::DeskItem(key) => {
+                let (px, py) = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1 as i32, p.2 as i32)).unwrap_or((ax, ay));
+                self.desktop_click(Some(key), button, double, &out, px, py);
+            }
             // ── виджеты ─────────────────────────────────────────────────────
             Act::WDrag(id) | Act::WMenu(id) => {
                 if button == RMB || matches!(a, Act::WMenu(_)) {
@@ -365,6 +400,7 @@ impl App {
         match a {
             Act::Popup("sound" | "media") | Act::VolSlider | Act::VolMute => audio::step_volume(if up { 1 } else { -1 }),
             Act::WallPick(_) | Act::WallsScroll => self.walls_scroll(if up { -1 } else { 1 }),
+            Act::MaskCanvas => self.maskedit_wheel(d),
             // ползунки панели управления: шаг 5 %
             Act::CtlVol => audio::step_volume(if up { 1 } else { -1 }),
             // яркость: колёсико над модулем бара, ползунками панели и всплывашки — шаг 5 %

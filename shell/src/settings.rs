@@ -42,7 +42,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
         "внешний вид",
         &[
             tab("color", "цвет", "drop", "палитра акцент цвет тема темы шаблон светлая тёмная стекло прозрачность плотность palette accent colour color theme themes template light dark glass opacity paleta destaque cor cores tema temas modelo claro escuro vidro transparência", tab_color), // i18n-ok
-            tab("wall", "обои", "image", "обои картинка фон папка миниатюры skwd skwd-wall видео wallpaper background image folder thumbnails picker video papel parede imagem fundo pasta miniaturas seletor vídeo", crate::wall::tab), // i18n-ok
+            tab("wall", "обои", "image", "обои картинка фон папка миниатюры skwd skwd-wall видео обвести маска циферблат глубина объект wallpaper background image folder thumbnails picker video trace mask depth clock subject papel parede imagem fundo pasta miniaturas seletor vídeo", crate::wall::tab), // i18n-ok
             tab("look", "вид", "eye", "пиксельность пиксели лёгкий режим слабый тормозит виртуалка эффекты развёртка размытие значки иконки курсор pixel pixelation lite slow lag vm animation effects reveal scanlines blur icons cursor visual aparência pixels pixelização leve lento animação efeitos desfoque ícones cursor", tab_look), // i18n-ok
             tab("anim", "анимации", "spark", "анимации появление закрытие скорость длительность узор дизеринг развёртка шум диагональ блоки плавно сразу движение animations reveal open close speed duration pattern dither fade motion animações abrir fechar velocidade duração padrão movimento", crate::animtab::tab), // i18n-ok
             tab("fonts", "шрифты", "text", "шрифт размер браузер fonts size browser fonte fontes tamanho navegador", crate::fonttab::tab), // i18n-ok
@@ -55,7 +55,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
             tab("bar", "бар", "menu", "бар модули часы разделитель плавающий плашка островки раздельный автоскрытие ширина центр трей стрелка температура bar modules clock separator floating pill islands split autohide width center tray arrow temperature barra módulos relógio separador flutuante largura centro bandeja temperatura", crate::bartab::tab_bar), // i18n-ok
             tab("widgets", "виджеты", "grid", "виджеты график часы заметка widgets graph clock note widgets gráfico relógio nota", tab_widgets), // i18n-ok
             tab("dock", "док", "dock", "док закреплённые замок dock pinned lock dock fixados", tab_dock), // i18n-ok
-            tab("windows", "окна", "layers", "окна отступы плавающие стол заголовки углы скругление рамка gaps floating stacking windows titlebars corners rounded radius border janelas espaço flutuantes títulos cantos arredondados borda mosaico", tab_windows), // i18n-ok
+            tab("windows", "окна", "layers", "окна отступы плавающие стол рабочий стол значки ярлыки файлы корзина заголовки углы скругление рамка gaps floating stacking windows desktop icons shortcuts files trash titlebars corners rounded radius border janelas espaço flutuantes títulos desktop ícones atalhos cantos arredondados borda mosaico", tab_windows), // i18n-ok
             tab("screens", "экраны", "screen", "экраны монитор разрешение частота масштаб vrr hz герц поворот автоповорот гироскоп display monitor resolution refresh scale rotation autorotate gyro telas tela monitor resolução frequência escala rotação", crate::displays::tab), // i18n-ok
         ],
     ),
@@ -398,7 +398,12 @@ impl App {
                     } else if f == "night_geo" {
                         self.settings_click(&Act::SCycle("geo_apply"));
                     } else if f == "weather_city" {
-                        self.settings_click(&Act::SCycle("weather_apply"));
+                        let q = self.st.weather_field.text.trim();
+                        if q.is_empty() || crate::weather::parse_city_spec(q).is_some() || crate::night::geo(q).is_some() {
+                            self.settings_click(&Act::SCycle("weather_apply"));
+                        } else {
+                            self.weather_search();
+                        }
                     } else if f == "font_own" {
                         self.font_cycle("font_own_shell");
                     } else if f == "kb_layout" {

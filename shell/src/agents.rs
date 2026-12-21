@@ -266,12 +266,27 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(b.x, y, half, 40), "обложки музыки из сети", "ссылки плеера; выкл — с диска", s.media_art_net, Act::SBool("media_art_net"));
     ui.toggle(R::new(x2, y, half, 40), "тексты песен из сети", "lrclib.net; выкл — плеер и .lrc", s.lyrics_net, Act::SBool("lyrics_net"));
     y += 46;
-    // погода (#6): город или координаты для open-meteo.com, единицы
+    // погода (#6): живой поиск города, автоопределение по IP и единицы
     let gf = st.field_focus == Some("weather_city");
-    ui.field(R::new(b.x, y, half, 26), &st.weather_field, if s.weather_city.is_empty() { "погода: город или широта, долгота" } else { &s.weather_city }, gf, false, Act::SField("weather_city"));
+    let ph = if s.weather_city.is_empty() { "город или координаты".to_string() } else { crate::weather::display_city(&s.weather_city) };
+    ui.field(R::new(b.x, y, half - 60, 26), &st.weather_field, &ph, gf, false, Act::SField("weather_city"));
+    ui.button(R::new(b.x + half - 56, y, 26, 26), "", "search", Tone::Primary, st.weather_ui.searching, !st.weather_ui.searching, Act::WeatherOp("search"));
+    ui.button(R::new(b.x + half - 26, y, 26, 26), "", "locate", Tone::Plain, st.weather_ui.locating, !st.weather_ui.locating, Act::WeatherOp("locate"));
     let units = if s.weather_units == "f" { "°F, mph" } else { "°C, км/ч" };
     crate::settings::opt_btn(ui, R::new(x2, y, half, 26), "погода", units, Act::SCycle("weather_units"));
-    y += 44;
+    y += 32;
+    if !st.weather_ui.search_err.is_empty() {
+        ui.text_in(crate::font::PX, R::new(b.x, y, b.w, 18), &st.weather_ui.search_err, t.ember);
+        y += 22;
+    }
+    for (i, hit) in st.weather_ui.hits.iter().take(5).enumerate() {
+        let hr = R::new(b.x, y, half, 26);
+        ui.button(hr, "", "", Tone::Ghost, false, true, Act::WeatherHit(i));
+        let nw = ui.text_in(crate::font::PX, R::new(hr.x + 8, hr.y, (hr.w / 2).max(80), hr.h), &hit.name, t.text_hi);
+        ui.text_in(crate::font::PX, R::new(hr.x + 14 + nw, hr.y, (hr.w - 20 - nw).max(0), hr.h), &hit.sub(), t.text_faint);
+        y += 28;
+    }
+    y += 12;
     ui.text_in(crate::font::PX, R::new(b.x, y, b.w, 20), "трей и пароли — после перезапуска; порталы — после входа", t.text_faint);
     y += 26;
     ui.button(R::new(b.x, y, 220, 28), "перезапустить шелл", "reboot", Tone::Plain, false, true, Act::SCycle("restart_shell"));

@@ -103,7 +103,7 @@ impl App {
                         l.dirty = true;
                     }
                 }
-            } else {
+            } else if self.bar_has_live_sensors() {
                 self.dirty(&SKind::Bar);
             }
             self.check_settings_file();
@@ -157,6 +157,12 @@ impl App {
     pub(crate) fn uses(&self, src: &str) -> bool {
         let s = &self.st.set;
         s.widgets.iter().any(|w| w.on && w.kind == "graph" && w.source == src) || (src == "gpu" && (self.st.popup_is("sys") || s.on_bar("gpu")))
+    }
+
+    /// есть ли в баре живые ежесекундные датчики: без них при выключенных секундах бар перерисовывается раз в минуту
+    fn bar_has_live_sensors(&self) -> bool {
+        let s = &self.st.set;
+        ["cpu", "ram", "swap", "temp", "gpu", "disk", "netspeed", "bat"].iter().any(|m| s.on_bar(m))
     }
 
     // ── простой: замок и гашение экрана ─────────────────────────────────────

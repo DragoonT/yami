@@ -180,11 +180,15 @@ impl App {
             return;
         }
         let (ow, oh) = self.output_size(&out);
-        let key = format!("{out}|{ow}x{oh}|{}|{}|{}", self.st.wall_stamp, self.st.cut.job, self.st.set.wall_fit);
+        let key = format!("{out}|{ow}x{oh}|{}|{}|{}|{:.0}|{:.0}", self.st.wall_stamp, self.st.cut.job, self.st.set.wall_fit, self.st.set.cut_edge, self.st.set.cut_soft);
         let changed = key != self.wall_obj_key || self.st.wall_obj.is_none();
         if changed {
-            self.wall_obj_key = key;
             self.st.wall_obj = bake(&self.st, ow, oh).map(Rc::new);
+            if self.st.wall_obj.is_some() {
+                self.wall_obj_key = key;
+            } else {
+                self.wall_obj_key.clear();
+            }
             yami_px::trim_heap();
         }
         if self.st.wall_obj.is_none() {
@@ -227,7 +231,7 @@ impl App {
         }
         let (ow, oh) = self.output_size(&out);
         let top = self.bar_bottom(&out);
-        let target = self.st.set.widgets.iter().find(|w| w.kind == "clock" && w.depth_behind).cloned();
+        let target = self.st.set.widgets.iter().find(|w| w.on && w.kind == "clock" && w.depth_behind).cloned();
         let Some(w) = target else { return };
         let (ww, wh) = crate::widgets::size_of(&w);
         let (x, y) = place(&self.st, ow, oh, ww, wh, top);
@@ -236,5 +240,34 @@ impl App {
             wm.y = y;
         }
         self.sync_widgets();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cutout::Cut;
+    use crate::niri::Niri;
+
+    #[test]
+    fn manual_mask_maps_linearly_and_place_picks_readable_clock_spot() {
+        let mut st = State::new(crate::config::Settings::default(), Niri::default());
+        // ручная маска 160×90 с объектом в нижней центральной половине экрана
+        let (mw, mh) = (160, 90);
+        let mut mask = vec![0u8; (mw * mh) as usize];
+        for y in 42..mh {
+            for x in 50..110 {
+                mask[(y * mw + x) as usize] = 255;
+            }
+        }
+        let depth = mask.clone();
+        st.cut.data = Some(Rc::new(Cut { w: mw, h: mh, mask, depth, bad: None, manual: true }));
+        let m = crate::cutout::ScreenMap::new(&st, 1600, 900).unwrap();
+        let (u, v) = m.uv(800.0, 450.0).unwrap();
+        assert!((u - 80.0).abs() < 0.6 && (v - 45.0).abs() < 0.6);
+        // авторазмещение должно поставить часы так, чтобы низ касался объекта, но не вылезал за экран
+        let (cx, cy) = place(&st, 1600, 900, 320, 140, 32);
+        assert!(cx >= 32 && cx + 320 <= 1600 - 32);
+        assert!(cy >= 56 && cy + 140 <= 900);
     }
 }

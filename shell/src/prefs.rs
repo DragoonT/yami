@@ -82,6 +82,7 @@ impl App {
         }
         self.res.icons.set_style(self.st.t.icon_ramp(), s.icon_pixel, s.icon_tint);
         self.sync_bar_outputs();
+        self.sync_desktop();
         self.sync_widgets();
         self.sync_dock();
         self.sync_bar();
@@ -344,6 +345,7 @@ impl App {
         let mut on_bar: Vec<String> = s.bar_left.iter().chain(&s.bar_center).chain(&s.bar_right).cloned().collect();
         // виджет-скрипт на столе — тот же модуль, запущенный один раз
         on_bar.extend(s.widgets.iter().filter(|w| w.on && w.kind == "script" && !w.source.is_empty()).map(|w| format!("x:{}", w.source)));
+        on_bar.sort_unstable();
         on_bar.dedup();
         self.st.plugins.sync(&on_bar, &self.tx);
     }
@@ -386,6 +388,8 @@ pub fn settings_set_f32(s: &mut Settings, key: &str, v: f32) {
         "greet_dim" => s.greet_dim = ((v * 20.0).round() / 20.0).clamp(0.2, 0.9),
         "greet_off" => s.greet_off = v.round() as u32,
         "curtain_cell" => s.curtain_cell = ((v / 4.0).round() * 4.0) as i32,
+        "desk_icon_size" => s.desk_icon_size = ((v / 4.0).round() * 4.0).clamp(28.0, 72.0) as i32,
+        "desk_grid" => s.desk_grid = ((v / 4.0).round() * 4.0).clamp(76.0, 148.0) as i32,
         _ => {}
     }
 }
@@ -415,6 +419,8 @@ pub fn settings_get_f32(s: &Settings, key: &str) -> f32 {
         "greet_dim" => s.greet_dim,
         "greet_off" => s.greet_off as f32,
         "curtain_cell" => s.curtain_cell as f32,
+        "desk_icon_size" => s.desk_icon_size as f32,
+        "desk_grid" => s.desk_grid as f32,
         _ => 0.0,
     }
 }

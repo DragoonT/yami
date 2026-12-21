@@ -644,16 +644,54 @@ fn icon_file(name: &str, dir: &str) -> Option<String> {
     best.and_then(|b| b.1.to_str().map(String::from))
 }
 
+/// воркер для действий трея: один поток с ограниченной очередью и таймаутом 2 с (залипший сервис не плодит потоки)
+enum TrayJob {
+    Call(String, String, &'static str, i32, i32),
+    Menu(String, String, String, Sender<Msg>),
+    MenuClick(String, String, i32),
+}
+
+fn tray_worker() -> &'static std::sync::mpsc::SyncSender<TrayJob> {
+    static TX: std::sync::OnceLock<std::sync::mpsc::SyncSender<TrayJob>> = std::sync::OnceLock::new();
+    TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<TrayJob>(16);
+        let _ = std::thread::Builder::new().name("tray-act".into()).spawn(move || {
+            let conn = zbus::blocking::connection::Builder::session()
+                .ok()
+                .and_then(|b| b.method_timeout(std::time::Duration::from_secs(2)).build().ok());
+            while let Ok(job) = rx.recv() {
+                let Some(c) = conn.as_ref().or_else(|| CONN.get()) else { continue };
+                match job {
+                    TrayJob::Call(bus, path, method, x, y) => {
+                        let _ = match method {
+                            "Scroll" => c.call_method(Some(bus.as_str()), path.as_str(), Some("org.kde.StatusNotifierItem"), "Scroll", &(x, "vertical")),
+                            m => c.call_method(Some(bus.as_str()), path.as_str(), Some("org.kde.StatusNotifierItem"), m, &(x, y)),
+                        };
+                    }
+                    TrayJob::Menu(svc, bus, menu, tx) => {
+                        let _ = c.call_method(Some(bus.as_str()), menu.as_str(), Some("com.canonical.dbusmenu"), "AboutToShow", &(0i32,));
+                        let Ok(m) = c.call_method(Some(bus.as_str()), menu.as_str(), Some("com.canonical.dbusmenu"), "GetLayout", &(0i32, -1i32, Vec::<String>::new())) else { continue };
+                        type LayoutReply = (u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>));
+                        let Ok((_rev, (_, _, kids))): Result<LayoutReply, _> = m.body().deserialize() else { continue };
+                        let key = format!("{bus}|{menu}");
+                        let mut budget = 256usize;
+                        let items: Vec<MItem> = kids.iter().filter_map(|k| menu_item(k, &key, &menu, 0, &mut budget)).collect();
+                        let _ = tx.send(Msg::TrayMenu(svc, items));
+                    }
+                    TrayJob::MenuClick(bus, path, id) => {
+                        let ts = 0u32;
+                        let _ = c.call_method(Some(bus.as_str()), path.as_str(), Some("com.canonical.dbusmenu"), "Event", &(id, "clicked", Value::from(0i32), ts));
+                    }
+                }
+            }
+        });
+        tx
+    })
+}
+
 /// ЛКМ / СКМ / колесо по значку трея
 pub fn tray_call(bus: &str, path: &str, method: &'static str, x: i32, y: i32) {
-    let (bus, path) = (bus.to_string(), path.to_string());
-    std::thread::spawn(move || {
-        let Some(c) = CONN.get() else { return };
-        let _ = match method {
-            "Scroll" => c.call_method(Some(bus.as_str()), path.as_str(), Some("org.kde.StatusNotifierItem"), "Scroll", &(x, "vertical")),
-            m => c.call_method(Some(bus.as_str()), path.as_str(), Some("org.kde.StatusNotifierItem"), m, &(x, y)),
-        };
-    });
+    let _ = tray_worker().try_send(TrayJob::Call(bus.to_string(), path.to_string(), method, x, y));
 }
 
 fn menu_item(v: &Value, svc: &str, mpath: &str, depth: usize, budget: &mut usize) -> Option<MItem> {
@@ -725,28 +763,12 @@ fn menu_item(v: &Value, svc: &str, mpath: &str, depth: usize, budget: &mut usize
 
 /// ПКМ по значку: dbusmenu → пиксельное меню
 pub fn tray_menu(service: &str, bus: &str, menu: &str, tx: Sender<Msg>) {
-    let (svc, bus, menu) = (service.to_string(), bus.to_string(), menu.to_string());
-    std::thread::spawn(move || {
-        let Some(c) = CONN.get() else { return };
-        let _ = c.call_method(Some(bus.as_str()), menu.as_str(), Some("com.canonical.dbusmenu"), "AboutToShow", &(0i32,));
-        let Ok(m) = c.call_method(Some(bus.as_str()), menu.as_str(), Some("com.canonical.dbusmenu"), "GetLayout", &(0i32, -1i32, Vec::<String>::new())) else { return };
-        type LayoutReply = (u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>));
-        let Ok((_rev, (_, _, kids))): Result<LayoutReply, _> = m.body().deserialize() else { return };
-        let key = format!("{bus}|{menu}");
-        let mut budget = 256usize;
-        let items: Vec<MItem> = kids.iter().filter_map(|k| menu_item(k, &key, &menu, 0, &mut budget)).collect();
-        let _ = tx.send(Msg::TrayMenu(svc, items));
-    });
+    let _ = tray_worker().try_send(TrayJob::Menu(service.to_string(), bus.to_string(), menu.to_string(), tx));
 }
 
 pub fn tray_menu_click(svc: &str, path: &str, id: i32) {
     let bus = svc.split('|').next().unwrap_or("").to_string();
-    let path = path.to_string();
-    std::thread::spawn(move || {
-        let Some(c) = CONN.get() else { return };
-        let ts = 0u32;
-        let _ = c.call_method(Some(bus.as_str()), path.as_str(), Some("com.canonical.dbusmenu"), "Event", &(id, "clicked", Value::from(0i32), ts));
-    });
+    let _ = tray_worker().try_send(TrayJob::MenuClick(bus, path.to_string(), id));
 }
 
 /// notif, tray: шелл — сервер уведомлений и хозяин трея (настройки → службы); выключенное

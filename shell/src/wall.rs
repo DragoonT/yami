@@ -136,7 +136,10 @@ pub fn prepare(j: &Job) -> (Option<Img>, Option<u32>) {
         let mut i = src.to_rgba8();
         drop(src);
         dim(&mut i, bg, j.dim);
-        return (Some(crate::icons::from_rgba(&i)), None);
+        let res = crate::icons::from_rgba(&i);
+        drop(i);
+        yami_px::trim_heap();
+        return (Some(res), None);
     }
     let src = src.to_rgba8();
     let accent = if j.accent { dominant(&image::imageops::thumbnail(&src, 64, 64), &j.scheme) } else { None };
@@ -474,9 +477,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let tog_lbl = if depth_on { "перенести вперёд" } else { "поставить за объектом" };
     ui.button(R::new(dx, dy, dw, 28), tog_lbl, "clock", if depth_on { Tone::Plain } else { Tone::Primary }, false, true, Act::SWall("depth_toggle"));
     dy += 34;
-    let bw2 = (dw - 8) / 2;
-    ui.button(R::new(dx, dy, bw2, 26), "расставить", "drag", Tone::Plain, false, true, Act::SEdit);
-    ui.button(R::new(dx + bw2 + 8, dy, dw - bw2 - 8, 26), "автоместо", "grid", Tone::Plain, false, depth_on && st.cut.data.is_some(), Act::SWall("depth_auto"));
+    let bw3 = (dw - 12) / 3;
+    ui.button(R::new(dx, dy, bw3, 26), "обвести", "pen", Tone::Primary, false, true, Act::SWall("depth_draw"));
+    ui.button(R::new(dx + bw3 + 6, dy, bw3, 26), "расставить", "drag", Tone::Plain, false, true, Act::SEdit);
+    ui.button(R::new(dx + (bw3 + 6) * 2, dy, dw - (bw3 + 6) * 2, 26), "автоместо", "grid", Tone::Plain, false, depth_on && st.cut.data.is_some(), Act::SWall("depth_auto"));
     y = dpv.bottom() + 14;
     crate::cutout::tab(ui, st, R::new(b.x, y, b.w, b.h));
 }
@@ -753,6 +757,10 @@ impl App {
             "depth_auto" => {
                 self.place_depth_clock();
                 self.settings_changed();
+                return true;
+            }
+            "depth_draw" => {
+                self.maskedit_open(true);
                 return true;
             }
             _ => return false,

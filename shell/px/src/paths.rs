@@ -48,7 +48,7 @@ pub fn runtime_dir() -> Option<PathBuf> {
 }
 
 pub fn home() -> PathBuf {
-    if let Some(h) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+    if let Some(h) = std::env::var_os("HOME").filter(|v| !v.is_empty() && Path::new(v).is_absolute()) {
         return PathBuf::from(h);
     }
     let uid = unsafe { libc::getuid() };

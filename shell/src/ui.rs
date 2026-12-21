@@ -79,6 +79,9 @@ pub enum Act {
     Curtain,
     /// вкладка «обои» (wall.rs)
     SWall(&'static str),
+    /// редактор вырезки объекта для часов за объектом (maskedit.rs)
+    MaskCanvas,
+    MaskOp(&'static str),
     /// выбор обоев (walls.rs): клетка, колесо над сеткой, другая папка, другой файл, назад
     WallPick(usize),
     WallsScroll,
@@ -114,6 +117,10 @@ pub enum Act {
     MenuBack,
     // всплывашки
     CalMonth(i32),
+    /// действия погоды (weather.rs): search | locate | refresh | picker | units
+    WeatherOp(&'static str),
+    /// выбрать город из найденных (weather.rs)
+    WeatherHit(usize),
     /// ползунок яркости во всплывашке: -1 — подсветка ноутбука, N — монитор N по DDC/CI (ddc.rs)
     Bright(i32),
     /// панель управления: открыть её страницу (net bt sound bright) или вкладку с рейки (#39)
@@ -227,6 +234,9 @@ pub enum Act {
     TSize(u64),
     /// заголовок окна настроек: тянуть — окно едет
     MDrag,
+    // рабочий стол DE (desktop.rs)
+    DeskBg,
+    DeskItem(String),
     // виджеты
     WDrag(u32),
     WResize(u32),
@@ -257,7 +267,7 @@ pub enum Act {
 
 impl Act {
     pub fn is_drag(&self) -> bool {
-        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_))
+        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_))
     }
 }
 

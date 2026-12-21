@@ -107,6 +107,7 @@ impl LayerShellHandler for App {
             if h > 0 {
                 s.h = h as i32;
             }
+            s.pending_size = None;
             s.configured = true;
             s.dirty = true;
             s.frame_pending = false;
@@ -135,6 +136,7 @@ impl SessionLockHandler for App {
         self.st.lock_field.wipe();
         self.st.lock_status.clear();
         crate::lock::flag(false);
+        self.sync_desktop();
         self.sync_widgets();
         self.sync_titles();
         self.sync_dock();

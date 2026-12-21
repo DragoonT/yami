@@ -12,7 +12,7 @@ use crate::font::Fonts;
 use crate::gfx::Canvas;
 use crate::icons::Icons;
 use crate::niri::{Niri, Win, Ws};
-use crate::gfx::C;
+use crate::gfx::{C, R};
 use crate::ui::Ui;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -164,7 +164,11 @@ const TARGETS: &[&str] = &[
     "welcome:modules-failed",
     "welcome:done",
     "dock",
+    "desktop",
+    "titlebar",
+    "maskedit",
     "icons",
+    "pxicons",
 ];
 
 /// снимки тесноты: обрезка многоточием там задумана (--fit её не считает)
@@ -175,6 +179,8 @@ const NATIVE: &[&str] = &["Русский"]; // i18n-ok
 
 /// --transparent: без подложки, с честной альфой (картинки для README кладутся на обои)
 static CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// --dry: только проверка вёрстки и перевода в памяти, без записи PNG на диск (быстрее в разы)
+static DRY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn run(args: &[String]) -> i32 {
     let mut lang = String::new();
@@ -192,8 +198,9 @@ pub fn run(args: &[String]) -> i32 {
             "--fit" => fit = true,
             "--theme" => mode = it.next().map(|m| m == "light"),
             "--transparent" => CLEAR.store(true, std::sync::atomic::Ordering::Relaxed),
+            "--dry" => DRY.store(true, std::sync::atomic::Ordering::Relaxed),
             "-h" | "--help" | "list" => {
-                println!("yami-shell shot [TARGET…] [--lang CODE] [--defaults] [--fit] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
+                println!("yami-shell shot [TARGET…] [--lang CODE] [--defaults] [--fit] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
                 return 0;
             }
             t if TARGETS.contains(&t) => targets.push(t.to_string()),
@@ -225,7 +232,8 @@ pub fn run(args: &[String]) -> i32 {
     mock_tray(&mut st);
     st.sys.sample();
     mock_sys(&mut st.sys);
-    if std::fs::create_dir_all(&out).is_err() {
+    let dry = DRY.load(std::sync::atomic::Ordering::Relaxed);
+    if !dry && std::fs::create_dir_all(&out).is_err() {
         eprintln!("shot: cannot create {}", out.display());
         return 2;
     }
@@ -759,6 +767,23 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
         }
         // значки программ во всех видах и размерах: как есть, пиксельные, в тонах палитры
         "icons" => (16 + 96 + ICON_APPS.len() as i32 * 56, 16 + 9 * 56),
+        "pxicons" => (760, 460),
+        "desktop" => {
+            st.set.desk_icons = true;
+            if st.wall.is_none() {
+                st.wall = crate::wall::prepare(&crate::wall::Job::new(&st.set, &st.t, 1280, 720, crate::wall::source(st))).0.map(std::rc::Rc::new);
+            }
+            mock_desktop(st, 1280, 720);
+            (1280, 720)
+        }
+        "titlebar" => (640, 120),
+        "maskedit" => {
+            if st.wall.is_none() {
+                st.wall = crate::wall::prepare(&crate::wall::Job::new(&st.set, &st.t, 1280, 720, crate::wall::source(st))).0.map(std::rc::Rc::new);
+            }
+            mock_maskedit(st, 1280, 720);
+            (1280, 720)
+        }
         "dock" => {
             st.set.dock_pins = vec!["org.kde.dolphin".into(), "kitty".into(), "firefox".into(), "steam".into()];
             crate::dock::size(st)
@@ -839,11 +864,31 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
             "curtain" if arg == "badge" => crate::curtain::draw_badge(&mut ui, w, h),
             "curtain" => crate::curtain::draw(&mut ui, st, "shot", w, h),
             "dock" => crate::dock::draw(&mut ui, st, w, h),
+            "desktop" => {
+                crate::wall::draw(&mut ui, st, w, h);
+                yami_px::gfx::text_layer();
+                crate::desktop::draw(&mut ui, st, "", w, h);
+            }
+            "titlebar" => {
+                // три состояния шапки: в фокусе, развёрнутое, не в фокусе
+                ui.cv.ox = 12;
+                ui.cv.oy = 12;
+                crate::titles::draw(&mut ui, st, 1, 616, crate::titles::title_h(st));
+                ui.cv.ox = 12;
+                ui.cv.oy = 52;
+                crate::titles::draw(&mut ui, st, 2, 616, crate::titles::title_h(st));
+                ui.cv.ox = 0;
+                ui.cv.oy = 0;
+            }
+            "maskedit" => crate::maskedit::draw(&mut ui, st, w, h),
             "icons" => icons_grid(&mut ui, st),
+            "pxicons" => pxicons_grid(&mut ui),
             _ => {}
         }
     }
-    save_png(&buf, w, h, path);
+    if !DRY.load(std::sync::atomic::Ordering::Relaxed) {
+        save_png(&buf, w, h, path);
+    }
 }
 
 const ICON_APPS: &[&str] = &["librewolf", "firefox", "kitty", "org.telegram.desktop", "steam", "discord", "chromium", "spotify", "obs", "code", "gimp", "vlc", "yami-files", "yami-view", "yami-play", "no-such-app"];
@@ -867,6 +912,94 @@ fn icons_grid(ui: &mut Ui, st: &State) {
     }
 }
 
+
+/// сетка всех пиксельных значков 14×14 и 7×7 для визуальной проверки чёткости
+fn pxicons_grid(ui: &mut Ui) {
+    let t = ui.t;
+    ui.cv.clear(t.bg);
+    const LIST: &[&str] = &[
+        "up", "down", "left", "right", "eye", "eye_off", "min", "max", "restore", "close",
+        "search", "gear", "play", "pause", "next", "prev", "speaker", "mute", "wifi", "bt",
+        "lock", "power", "sun", "moon", "cloud", "rain", "snow", "storm", "fog", "bell",
+        "trash", "folder", "file", "home", "desk", "pin", "spark", "check", "plus", "copy",
+        "reload", "undo", "brush", "eraser", "locate", "sliders", "layers", "camera", "image", "clock",
+    ];
+    let cols = 10;
+    let cw = 72;
+    let ch = 78;
+    for (i, &name) in LIST.iter().enumerate() {
+        let c = i as i32 % cols;
+        let r = i as i32 / cols;
+        let x = 20 + c * cw;
+        let y = 18 + r * ch;
+        let box_r = R::new(x, y, cw - 8, ch - 8);
+        ui.cv.pxbox(box_r, &crate::gfx::BoxStyle::new(t.panel, t.border));
+        // сверху 14×14 (cell=2 → 14px) и 28px (cell=4 → 28px)
+        ui.cv.icon(name, x + 8, y + 10, 2, t.text);
+        ui.cv.icon(name, x + 28, y + 6, 4, t.red);
+        ui.cv.text_center(ui.f, crate::font::PX, R::new(x + 2, y + 46, cw - 12, 18), name, t.text_dim);
+    }
+}
+
+fn mock_desktop(st: &mut State, w: i32, h: i32) {
+    use crate::desktop::{DeskItem, ItemKind};
+    st.desk.items = vec![
+        DeskItem { key: "\0home".into(), label: "дом".into(), path: "/home/you".into(), kind: ItemKind::Home, mtime: 0, size: 0 },
+        DeskItem { key: "\0trash".into(), label: "корзина".into(), path: PathBuf::new(), kind: ItemKind::Trash, mtime: 0, size: 0 },
+        DeskItem { key: "Projects".into(), label: "Projects".into(), path: "/home/you/Desktop/Projects".into(), kind: ItemKind::Dir, mtime: 0, size: 0 },
+        DeskItem { key: "firefox.desktop".into(), label: "Firefox".into(), path: "/home/you/Desktop/firefox.desktop".into(), kind: ItemKind::DesktopApp { exec: "firefox".into(), icon: "firefox".into(), terminal: false, url: String::new() }, mtime: 0, size: 0 },
+        DeskItem { key: "notes.md".into(), label: "notes.md".into(), path: "/home/you/Desktop/notes.md".into(), kind: ItemKind::File { icon: "file" }, mtime: 0, size: 1200 },
+    ];
+    st.desk.selected = Some("Projects".into());
+    let g = crate::desktop::Grid::new(R::new(0, BAR_H, w, h - BAR_H), &st.set);
+    st.desk.placed = crate::desktop::compute_layout(&st.desk.items, &st.desk.pos, g, &st.set.desk_align);
+}
+
+fn mock_maskedit(st: &mut State, w: i32, h: i32) {
+    let mw = 512;
+    let mh = 288;
+    let mut mask = vec![0u8; (mw * mh) as usize];
+    for y in 0..mh {
+        for x in 0..mw {
+            let dx = (x - mw / 2) as f32 / 90.0;
+            let dy = (y - mh * 6 / 10) as f32 / 110.0;
+            let d = dx * dx + dy * dy;
+            if d < 1.0 {
+                mask[(y * mw + x) as usize] = 255;
+            }
+        }
+    }
+    let guide = vec![[40u8, 36, 38]; (mw * mh) as usize];
+    let mut ed = crate::maskedit::MaskEdit {
+        ow: w,
+        oh: h,
+        mw,
+        mh,
+        mask,
+        guide,
+        fg: crate::gfx::Img { w: mw, h: mh, px: vec![0; (mw * mh) as usize] },
+        fg_dirty: true,
+        tool: crate::maskedit::Tool::Lasso,
+        brush: 26,
+        snap_edge: true,
+        feather: 2,
+        view: 0,
+        stroke: vec![],
+        drawing: false,
+        erasing: false,
+        last_pt: None,
+        clock_x: (w - 360) / 2,
+        clock_y: 120,
+        clock_w: 360,
+        clock_h: 170,
+        clock_drag: None,
+        undo: vec![],
+        back_settings: false,
+    };
+    ed.rebuild_fg();
+    st.mask_ed = Some(ed);
+    st.modal = Some(Modal::MaskEdit);
+}
 
 fn save_png(buf: &[u32], w: i32, h: i32, path: &Path) {
     let mut rgba = Vec::with_capacity(buf.len() * 4);
@@ -1026,11 +1159,12 @@ const MOCK_LYRICS: &str = "[01:02.00]grey morning on the glass
 [01:45.00]rain, rain, pixel rain
 [01:51.00]fall in squares again";
 
-/// погода для снимков: Берлин, дождь, пять дней; city = false — город не задан
+/// погода для снимков: Берлин, дождь, почасовой + пять дней; city = false — город не задан
 fn mock_weather(st: &mut State, city: bool) {
     st.set.weather_city = if city { "Berlin".into() } else { String::new() };
     let at = crate::clock::unix_now() - 300;
-    let day = |date: &str, code: i32, hi: f32, lo: f32| crate::weather::Day { date: date.into(), code, hi, lo };
+    let day = |date: &str, code: i32, hi: f32, lo: f32, precip: u8| crate::weather::Day { date: date.into(), code, hi, lo, precip };
+    let hour = |label: &str, temp: f32, code: i32, precip: u8, day: bool| crate::weather::Hour { label: label.into(), temp, code, precip, day };
     st.weather = crate::weather::Weather {
         key: crate::weather::key(&st.set),
         place: "Berlin".into(),
@@ -1038,9 +1172,24 @@ fn mock_weather(st: &mut State, city: bool) {
         feels: 4.1,
         hum: 81.0,
         wind: 14.0,
+        pressure: 1012.0,
         code: 61,
         day: true,
-        days: vec![day("2026-11-06", 61, 9.0, 4.0), day("2026-11-07", 3, 8.0, 3.0), day("2026-11-08", 2, 11.0, 2.0), day("2026-11-09", 0, 12.0, -1.0), day("2026-11-10", 73, 2.0, -3.0)],
+        hours: vec![
+            hour("12:00", 7.4, 61, 65, true),
+            hour("15:00", 8.5, 61, 50, true),
+            hour("18:00", 6.9, 3, 25, true),
+            hour("21:00", 5.2, 2, 10, false),
+            hour("00:00", 4.4, 2, 5, false),
+            hour("03:00", 3.8, 3, 15, false),
+        ],
+        days: vec![
+            day("2026-11-06", 61, 9.0, 4.0, 65),
+            day("2026-11-07", 3, 8.0, 3.0, 20),
+            day("2026-11-08", 2, 11.0, 2.0, 10),
+            day("2026-11-09", 0, 12.0, -1.0, 0),
+            day("2026-11-10", 73, 2.0, -3.0, 80),
+        ],
         at,
         ..Default::default()
     };

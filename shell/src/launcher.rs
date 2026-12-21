@@ -175,6 +175,9 @@ const SYS: &[(&str, &str, &str)] = &[
     ("stacking", "режим стол / лента", "float"),
     ("edit", "расставить виджеты", "grid"),
     ("caffeine", "не засыпать", "coffee"),
+    ("maskedit", "обвести объект на обоях", "brush"),
+    ("desk-icons", "значки рабочего стола", "desk"),
+    ("weather", "погода", "cloudsun"),
 ];
 
 fn clip_dir() -> std::path::PathBuf {
@@ -747,6 +750,9 @@ impl App {
             "stacking" => self.ipc("stacking"),
             "edit" => self.set_editing(true),
             "caffeine" => self.caffeine_toggle(),
+            "maskedit" => self.maskedit_open(false),
+            "desk-icons" => self.ipc("desk-icons"),
+            "weather" => self.ipc("popup weather"),
             _ => {}
         }
     }

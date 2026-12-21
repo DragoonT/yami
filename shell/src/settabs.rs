@@ -658,10 +658,48 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
     y += 40;
     ui.text_in(PX, R::new(b.x, y, b.w, 20), "зрители видят на их месте чёрное, у тебя на экране всё как обычно", t.text_faint);
     y += 28;
-    y = title(ui, b.x, y, b.w, "режим «стол»");
+    y = title(ui, b.x, y, b.w, "режим DE и рабочий стол");
     ui.toggle(R::new(b.x, y, half, 40), "окна плавают, как в DE", "Mod+Shift+Space — назад к ленте", s.stacking, Act::SBool("stacking"));
     if crate::comp::niri() {
         ui.toggle(R::new(b.x + half + 20, y, half, 40), "заголовки окон", "полоса с кнопками над окном", s.titlebars, Act::SBool("titlebars"));
+    }
+    y += 46;
+    if crate::comp::niri() && s.titlebars {
+        let tstyle = match s.title_style.as_str() {
+            "compact" => "компактный",
+            "accent" => "акцентный",
+            _ => "обычный",
+        };
+        opt_btn(ui, R::new(b.x, y, half, 26), "стиль шапочки", tstyle, Act::SCycle("title_style"));
+        ui.toggle(R::new(b.x + half + 20, y - 6, half, 38), "кнопки слева", "как в macOS (выкл — справа)", s.title_left, Act::SBool("title_left"));
+        y += 40;
+    }
+    ui.toggle(R::new(b.x, y, half, 40), "файлы и ярлыки на столе", "рабочий стол ~/Desktop по сетке", s.desk_icons, Act::SBool("desk_icons"));
+    ui.toggle(R::new(b.x + half + 20, y, half, 40), "открывать одним кликом", "выкл — двойным кликом", s.desk_single_click, Act::SBool("desk_single_click"));
+    y += 46;
+    if s.desk_icons {
+        ui.slider(R::new(b.x, y, half, 40), "размер значков стола", (s.desk_icon_size as f32 - 28.0) / 44.0, &format!("{} px", s.desk_icon_size), 11, Act::SSlider("desk_icon_size", 28.0, 72.0, 11));
+        ui.slider(R::new(b.x + half + 20, y, half, 40), "шаг сетки стола", (s.desk_grid as f32 - 76.0) / 72.0, &format!("{} px", s.desk_grid), 18, Act::SSlider("desk_grid", 76.0, 148.0, 18));
+        y += 48;
+        let align = match s.desk_align.as_str() {
+            "right" => "справа",
+            "top" => "по верху",
+            _ => "слева",
+        };
+        let sort = match s.desk_sort.as_str() {
+            "kind" => "по типу",
+            "mtime" => "по дате",
+            "size" => "по размеру",
+            _ => "по имени",
+        };
+        opt_btn(ui, R::new(b.x, y, half, 26), "раскладка", align, Act::SCycle("desk_align"));
+        opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "сортировка", sort, Act::SCycle("desk_sort"));
+        y += 34;
+        ui.toggle(R::new(b.x, y, half, 40), "значок «Дом»", "домашняя папка на столе", s.desk_home, Act::SBool("desk_home"));
+        ui.toggle(R::new(b.x + half + 20, y, half, 40), "значок «Корзина»", "на рабочем столе", s.desk_trash, Act::SBool("desk_trash"));
+        y += 46;
+        ui.toggle(R::new(b.x, y, half, 40), "подложка подписей", "выкл — тень прямо на обоях", s.desk_label_bg, Act::SBool("desk_label_bg"));
+        ui.toggle(R::new(b.x + half + 20, y, half, 40), "скрытые файлы", "показывать файлы с точкой", s.desk_hidden, Act::SBool("desk_hidden"));
     }
 }
 

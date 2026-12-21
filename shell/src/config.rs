@@ -355,6 +355,32 @@ pub struct Settings {
     pub pointer_left: bool,
     pub pointer_accel: f32,
     pub titlebars: bool,
+    /// стиль полосы заголовка в DE: classic | compact | accent
+    pub title_style: String,
+    /// кнопки управления окном слева (как в macOS), иначе справа
+    pub title_left: bool,
+    /// значки рабочего стола DE (файлы, папки и ярлыки из ~/Desktop)
+    pub desk_icons: bool,
+    /// папка рабочего стола (пусто — ~/Desktop / XDG DESKTOP)
+    pub desk_dir: String,
+    /// размер значков на рабочем столе (28..72 px)
+    pub desk_icon_size: i32,
+    /// шаг сетки рабочего стола (76..148 px)
+    pub desk_grid: i32,
+    /// сторона раскладки значков: left | right | top
+    pub desk_align: String,
+    /// сортировка: name | kind | mtime | size
+    pub desk_sort: String,
+    /// плашка-подложка под подписями значков (выкл — тень на обоях)
+    pub desk_label_bg: bool,
+    /// показывать скрытые файлы (.dotfiles) на рабочем столе
+    pub desk_hidden: bool,
+    /// открывать значки стола одним кликом
+    pub desk_single_click: bool,
+    /// системный значок «Корзина» на рабочем столе
+    pub desk_trash: bool,
+    /// системный значок «Дом» на рабочем столе
+    pub desk_home: bool,
     pub icon_theme: String,
     /// значки программ пиксельными: чистая сетка 16–30 клеток (yami-px pixelate)
     pub icon_pixel: bool,
@@ -839,6 +865,19 @@ impl Default for Settings {
             pointer_left: false,
             pointer_accel: 0.0,
             titlebars: true,
+            title_style: "classic".into(),
+            title_left: false,
+            desk_icons: false,
+            desk_dir: String::new(),
+            desk_icon_size: 44,
+            desk_grid: 96,
+            desk_align: "left".into(),
+            desk_sort: "name".into(),
+            desk_label_bg: true,
+            desk_hidden: false,
+            desk_single_click: false,
+            desk_trash: true,
+            desk_home: true,
             icon_theme: String::new(),
             icon_pixel: true,
             icon_tint: false,
@@ -1202,6 +1241,19 @@ impl Settings {
         self.bar_outputs.truncate(16);
         self.cursor_size = self.cursor_size.clamp(16, 96);
         self.dock_size = self.dock_size.clamp(24, 96);
+        if !matches!(self.title_style.as_str(), "classic" | "compact" | "accent") {
+            self.title_style = "classic".into();
+        }
+        self.desk_icon_size = self.desk_icon_size.clamp(28, 72);
+        self.desk_grid = self.desk_grid.clamp(76, 148);
+        if !matches!(self.desk_align.as_str(), "left" | "right" | "top") {
+            self.desk_align = "left".into();
+        }
+        if !matches!(self.desk_sort.as_str(), "name" | "kind" | "mtime" | "size") {
+            self.desk_sort = "name".into();
+        }
+        self.desk_dir.retain(|c| !c.is_control());
+        self.desk_dir = self.desk_dir.chars().take(256).collect();
         self.lock_after = self.lock_after.min(1440);
         self.screen_off_after = self.screen_off_after.min(1440);
         self.notif_timeout = self.notif_timeout.clamp(2, 600);

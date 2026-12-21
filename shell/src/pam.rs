@@ -102,7 +102,9 @@ pub fn check(password: &str) -> bool {
             sys = system_service();
         }
     }
-    let (Ok(svc), Ok(pass), Ok(cdir)) = (CString::new(sys.unwrap_or("yami-lock")), CString::new(password), CString::new(dir.to_string_lossy().as_bytes())) else { return false };
+    let (Ok(svc), Ok(cdir)) = (CString::new(sys.unwrap_or("yami-lock")), CString::new(dir.to_string_lossy().as_bytes())) else { return false };
+    // копию пароля создаём последней — при раннем выходе выше она вообще не аллоцируется
+    let Ok(pass) = CString::new(password) else { return false };
     let c = PamConv { conv, appdata_ptr: pass.as_ptr() as *mut c_void };
     let mut h: *mut c_void = std::ptr::null_mut();
     unsafe {

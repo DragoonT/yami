@@ -139,6 +139,27 @@ impl App {
                         s.titlebars = !s.titlebars;
                         self.sync_titles();
                     }
+                    "title_left" => {
+                        s.title_left = !s.title_left;
+                        self.dirty_where(|k| matches!(k, SKind::Title(_)));
+                    }
+                    "desk_icons" => {
+                        s.desk_icons = !s.desk_icons;
+                        self.sync_desktop();
+                    }
+                    "desk_single_click" => s.desk_single_click = !s.desk_single_click,
+                    "desk_label_bg" => {
+                        s.desk_label_bg = !s.desk_label_bg;
+                        self.dirty(&SKind::Desktop);
+                    }
+                    "desk_hidden" | "desk_home" | "desk_trash" => {
+                        match *k {
+                            "desk_hidden" => s.desk_hidden = !s.desk_hidden,
+                            "desk_home" => s.desk_home = !s.desk_home,
+                            _ => s.desk_trash = !s.desk_trash,
+                        }
+                        self.desktop_reload();
+                    }
                     "wall_kanji" => s.wall_kanji = !s.wall_kanji,
                     "cut_on" => {
                         s.cut_on = !s.cut_on;
@@ -582,6 +603,36 @@ impl App {
                     self.st.set.weather_units = if self.st.set.weather_units == "f" { "c" } else { "f" }.into();
                     self.weather_reset();
                 }
+                "title_style" => {
+                    self.st.set.title_style = match self.st.set.title_style.as_str() {
+                        "classic" => "compact",
+                        "compact" => "accent",
+                        _ => "classic",
+                    }
+                    .into();
+                    self.sync_titles();
+                    self.dirty_where(|k| matches!(k, SKind::Title(_)));
+                }
+                "desk_align" => {
+                    self.st.set.desk_align = match self.st.set.desk_align.as_str() {
+                        "left" => "right",
+                        "right" => "top",
+                        _ => "left",
+                    }
+                    .into();
+                    self.desktop_relayout();
+                    self.dirty(&SKind::Desktop);
+                }
+                "desk_sort" => {
+                    self.st.set.desk_sort = match self.st.set.desk_sort.as_str() {
+                        "name" => "kind",
+                        "kind" => "mtime",
+                        "mtime" => "size",
+                        _ => "name",
+                    }
+                    .into();
+                    self.desktop_reload();
+                }
                 "geo_apply" => {
                     let g = self.st.geo_field.text.trim().to_string();
                     // пусто — по часам; иначе только верные координаты
@@ -779,7 +830,7 @@ impl App {
                     self.st.bar_ed.labels.set(&cur);
                 }
                 if *k == "weather_city" && self.st.weather_field.text.is_empty() {
-                    let p = self.st.set.weather_city.clone();
+                    let p = crate::weather::display_city(&self.st.set.weather_city);
                     self.st.weather_field.set(&p);
                 }
                 if *k == "night_geo" && self.st.geo_field.text.is_empty() {

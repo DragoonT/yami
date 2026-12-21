@@ -59,7 +59,10 @@ pub(crate) async fn from_portal(hdr: &zbus::message::Header<'_>, conn: &zbus::Co
     let Ok(sender_bus) = zbus::names::BusName::try_from(sender.as_str()) else { return false };
     let Ok(pid) = dbus.get_connection_unix_process_id(sender_bus).await else { return false };
     let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else { return false };
-    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains("xdg-desktop-portal"))
+    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        let base = n.strip_suffix(" (deleted)").unwrap_or(n);
+        base == "xdg-desktop-portal" || base.starts_with("xdg-desktop-portal-")
+    })
 }
 
 /// занять имя бэкенда на шине сеанса; не вышло — показ экрана и клавиши достанутся другому порталу.

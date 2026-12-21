@@ -173,6 +173,7 @@ impl App {
             self.st.lock_fails = 0;
             self.st.lock_until = None;
             self.unlock();
+            self.sync_desktop();
             self.sync_widgets();
             self.sync_titles();
             self.sync_dock();

@@ -85,11 +85,27 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
         "bt" => (380, 44 + 40 + if st.bt.msg.is_empty() { 0 } else { 24 } + if st.bt.powered { st.bt.devices.len().clamp(1, 8) as i32 * 34 } else { 30 } + 50),
         "sys" => (440, 44 + (4 + if st.sys.swap_total > 0.0 || st.sys.zram_total > 0.0 { 1 } else { 0 }) * 74 + 40 + 50),
         "tray" => (300, 66 + tray_items(st).count().clamp(1, 12) as i32 * 32),
-        // погода: шапка, сейчас, пять дней, строка о свежести; без города — подсказка
-        "weather" => match crate::weather::ready(st) {
-            Some(w) => (360, 44 + 36 + 70 + if w.days.is_empty() { 0 } else { 76 } + 4),
-            None => (340, 44 + 36 + 40),
-        },
+        // погода: шапка с кнопками, поиск города (если открыт или города нет), сейчас, почасовой, 5 дней
+        "weather" => {
+            let picker = st.weather_ui.picker || crate::weather::key(&st.set).is_empty();
+            let search_h = if picker {
+                44 + if !st.weather_ui.search_err.is_empty() { 22 } else { 0 } + st.weather_ui.hits.len().min(5) as i32 * 30
+            } else {
+                0
+            };
+            match crate::weather::ready(st) {
+                Some(w) => (
+                    400,
+                    44 + 36
+                        + search_h
+                        + 84
+                        + if w.hours.is_empty() { 0 } else { 70 }
+                        + if w.days.is_empty() { 0 } else { 82 }
+                        + 22,
+                ),
+                None => (380, 44 + 36 + search_h + 44),
+            }
+        }
         "profile" => {
             let has_bat = st.sys.bat.is_some();
             let lim = st.sys.bat.and_then(|b| b.charge_limit).is_some();
@@ -155,45 +171,107 @@ pub(crate) fn head(ui: &mut Ui, r: R, icon: &str, title: &str, sub: &str) -> i32
 // ── погода (#6) ─────────────────────────────────────────────────────────────
 fn weather(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
-    let mut y = head(ui, b, "cloud", "погода", "");
-    let Some(w) = crate::weather::ready(st) else {
-        // города нет, ответа ещё нет или ошибка
-        let msg = crate::weather::status(st, "город — в настройках → службы → сеть");
+    let w_opt = crate::weather::ready(st);
+    let place = w_opt.map(|w| w.place.as_str()).unwrap_or("");
+    let mut y = head(ui, b, "cloud", "погода", place);
+    // кнопки управления прямо в шапке всплывашки: авто-гео, поиск города, °C/°F, обновить
+    let unit_lbl = if st.set.weather_units == "f" { "°F" } else { "°C" };
+    let mut rx = b.right();
+    rx -= 24;
+    ui.button(R::new(rx, b.y - 2, 24, 22), "", "reload", Tone::Ghost, st.weather_busy, !st.weather_busy && !crate::weather::key(&st.set).is_empty(), Act::WeatherOp("refresh"));
+    rx -= 34;
+    ui.button(R::new(rx, b.y - 2, 30, 22), unit_lbl, "", Tone::Ghost, false, true, Act::WeatherOp("units"));
+    rx -= 28;
+    ui.button(R::new(rx, b.y - 2, 24, 22), "", "search", Tone::Ghost, st.weather_ui.picker, true, Act::WeatherOp("picker"));
+    rx -= 28;
+    ui.button(R::new(rx, b.y - 2, 24, 22), "", "locate", Tone::Ghost, st.weather_ui.locating, !st.weather_ui.locating, Act::WeatherOp("locate"));
+
+    // встроенный поиск города прямо во всплывашке
+    let picker = st.weather_ui.picker || crate::weather::key(&st.set).is_empty();
+    if picker {
+        let focused = st.field_focus == Some("weather_city");
+        let bw = 72;
+        ui.field(R::new(b.x, y, b.w - bw - 34, 28), &st.weather_field, "введите город…", focused, false, Act::SField("weather_city"));
+        ui.button(R::new(b.right() - bw - 30, y + 1, bw, 26), if st.weather_ui.searching { "…" } else { "найти" }, "", Tone::Primary, false, !st.weather_ui.searching, Act::WeatherOp("search"));
+        ui.button(R::new(b.right() - 26, y + 1, 26, 26), "", "locate", Tone::Plain, st.weather_ui.locating, !st.weather_ui.locating, Act::WeatherOp("locate"));
+        y += 34;
+        if !st.weather_ui.search_err.is_empty() {
+            ui.text_in(PX, R::new(b.x, y, b.w, 18), &st.weather_ui.search_err, t.ember);
+            y += 22;
+        }
+        for (i, hit) in st.weather_ui.hits.iter().take(5).enumerate() {
+            let hr = R::new(b.x, y, b.w, 26);
+            ui.button(hr, "", "", Tone::Ghost, false, true, Act::WeatherHit(i));
+            let nw = ui.text_in(PX, R::new(hr.x + 8, hr.y, (hr.w / 2).max(90), hr.h), &hit.name, t.text_hi);
+            ui.text_in(PX, R::new(hr.x + 14 + nw, hr.y, (hr.w - 20 - nw).max(0), hr.h), &hit.sub(), t.text_faint);
+            y += 30;
+        }
+        y += 6;
+    }
+
+    let Some(w) = w_opt else {
+        let msg = crate::weather::status(st, "введите город выше или нажмите значок гео");
         ui.wrap(PX, R::new(b.x, y, b.w, 40), &msg, if st.weather.err.is_empty() { t.text_dim } else { t.ember }, 2);
         return;
     };
-    // место — как его назвал Open-Meteo, справа в шапке
-    ui.cv.text_right(ui.f, PX, R::new(b.x, b.y, b.w, 20), &w.place, t.text_faint);
-    ui.cv.icon(crate::weather::icon(w.code, w.day), b.x, y + 4, 6, t.red);
+    ui.cv.icon(crate::weather::icon(w.code, w.day), b.x, y + 6, 6, t.red);
     let face = crate::font::px(48);
     let tw = ui.cv.text(ui.f, face, b.x + 56, y, &crate::weather::deg(w.temp), t.text_hi);
-    let tx = b.x + 56 + tw + 16;
-    ui.text_in(PX, R::new(tx, y, b.right() - tx, 16), crate::weather::text(w.code), t.text);
+    let tx = b.x + 56 + tw + 14;
+    let rw = (b.right() - tx).max(60);
+    ui.text_in(PX, R::new(tx, y, rw, 16), crate::weather::text(w.code), t.text);
     let unit = if st.set.weather_units == "f" { "mph" } else { crate::i18n::tr("км/ч") };
-    let lines = [
+    let mut lines = vec![
         crate::tf!("ощущается {}", "feels like {}", "sensação térmica {}", crate::weather::deg(w.feels)),
-        crate::tf!("влажность {}%", "humidity {}%", "umidade {}%", w.hum.round() as i32),
+        crate::tf!("влажность {}% · осадки {}%", "humidity {}% · rain {}%", "umidade {}% · chuva {}%", w.hum.round() as i32, w.precip),
         crate::tf!("ветер {} {}", "wind {} {}", "vento {} {}", w.wind.round() as i32, unit),
     ];
-    for (i, l) in lines.iter().enumerate() {
-        ui.cv.text_in(ui.f, PX, R::new(tx, y + 17 + i as i32 * 17, b.right() - tx, 16), l, if i == 0 { t.text_dim } else { t.text_faint });
+    if w.pressure > 500.0 {
+        let mmhg = (w.pressure * 0.75006).round() as i32;
+        lines.push(crate::tf!("давление {} мм", "pressure {} hPa", "pressão {} hPa", if crate::i18n::en() || crate::i18n::pt_br() { w.pressure.round() as i32 } else { mmhg }));
     }
-    y += 70;
+    for (i, l) in lines.iter().enumerate() {
+        ui.cv.text_in(ui.f, PX, R::new(tx, y + 17 + i as i32 * 16, rw, 16), l, if i == 0 { t.text_dim } else { t.text_faint });
+    }
+    y += 82;
+    // почасовой прогноз (6 слотов с шагом 3 ч)
+    if !w.hours.is_empty() {
+        ui.cv.fill(R::new(b.x, y, b.w, 1), t.border);
+        y += 6;
+        let cw = b.w / w.hours.len() as i32;
+        for (i, hr) in w.hours.iter().enumerate() {
+            let c = R::new(b.x + i as i32 * cw, y, cw, 58);
+            ui.cv.text_center(ui.f, PX, R::new(c.x, c.y, c.w, 16), &hr.label, t.text_faint);
+            ui.cv.icon(crate::weather::icon(hr.code, hr.day), c.x + c.w / 2 - 7, c.y + 20, 2, t.red);
+            ui.cv.text_center(ui.f, PX, R::new(c.x, c.y + 38, c.w, 16), &crate::weather::deg(hr.temp), t.text);
+        }
+        y += 64;
+    }
+    // 5-дневный прогноз
     if !w.days.is_empty() {
         ui.cv.fill(R::new(b.x, y, b.w, 1), t.border);
         y += 8;
         let cw = b.w / w.days.len() as i32;
         for (i, d) in w.days.iter().enumerate() {
-            let c = R::new(b.x + i as i32 * cw, y, cw, 60);
+            let c = R::new(b.x + i as i32 * cw, y, cw, 70);
             ui.text_center(PX, R::new(c.x, c.y, c.w, 16), crate::weather::day_name(i, d), if i == 0 { t.text } else { t.text_dim });
-            ui.cv.icon(crate::weather::icon(d.code, true), c.x + c.w / 2 - 7, c.y + 22, 2, t.red);
+            ui.cv.icon(crate::weather::icon(d.code, true), c.x + c.w / 2 - 7, c.y + 20, 2, t.red);
             let hl = format!("{} {}", crate::weather::deg(d.hi), crate::weather::deg(d.lo));
-            ui.cv.text_center(ui.f, PX, R::new(c.x, c.y + 42, c.w, 16), &hl, t.text_dim);
+            ui.cv.text_center(ui.f, PX, R::new(c.x, c.y + 38, c.w, 16), &hl, t.text_dim);
+            if d.precip > 0 {
+                ui.cv.text_center(ui.f, PX, R::new(c.x, c.y + 54, c.w, 14), &format!("{}%", d.precip), t.text_faint);
+            }
         }
-        y += 68;
+        y += 74;
     }
     let age = (crate::clock::unix_now().saturating_sub(w.at) / 60) as i32;
-    let foot = if !st.weather.err.is_empty() { st.weather.err.clone() } else { crate::tf!("open-meteo.com · {} мин назад", "open-meteo.com · {} min ago", "open-meteo.com · há {} min", age) };
+    let foot = if !st.weather.err.is_empty() {
+        st.weather.err.clone()
+    } else if st.weather_busy {
+        crate::i18n::tr("обновляю…").to_string()
+    } else {
+        crate::tf!("open-meteo.com · {} мин назад", "open-meteo.com · {} min ago", "open-meteo.com · há {} min", age)
+    };
     ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 18), &foot, if st.weather.err.is_empty() { t.text_faint } else { t.ember });
 }
 
@@ -780,6 +858,25 @@ fn sys(ui: &mut Ui, st: &State, b: R) {
 
 impl App {
     pub fn popup_key(&mut self, e: &KeyEvent) {
+        if self.st.field_focus == Some("weather_city") {
+            match e.keysym {
+                Keysym::Escape => {
+                    self.st.field_focus = None;
+                    self.st.weather_ui.picker = false;
+                    self.st.weather_ui.hits.clear();
+                    self.resize_popup();
+                }
+                Keysym::Return | Keysym::KP_Enter => {
+                    self.weather_search();
+                }
+                _ => {
+                    let mods = self.mods;
+                    App::edit_text(&mut self.st.weather_field, e, &mods);
+                }
+            }
+            self.dirty(&SKind::Popup);
+            return;
+        }
         if self.st.field_focus == Some("wifi") {
             match e.keysym {
                 Keysym::Escape => {

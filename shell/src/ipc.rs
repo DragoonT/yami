@@ -13,8 +13,9 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 pub fn path() -> PathBuf {
-    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", unsafe { libc::getuid() }));
-    PathBuf::from(dir).join("yami-shell.sock")
+    yami_px::paths::runtime_dir()
+        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })))
+        .join("yami-shell.sock")
 }
 
 /// команда шеллу; true — шелл её принял (ответил). Ответа ждём не дольше 5 с: зависший шелл
@@ -40,7 +41,8 @@ pub fn serve(tx: Sender<Msg>) {
     let p = path();
     // замок экземпляра до удаления/создания сокета: два одновременных запуска не перетрут сокет друг друга
     let lock_path = p.with_extension("lock");
-    if let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&lock_path) {
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&lock_path) {
         if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             eprintln!("{}", crate::tf!("yami-shell уже запущен", "yami-shell is already running", "yami-shell já está em execução"));
             std::process::exit(0);
@@ -63,7 +65,8 @@ pub fn serve(tx: Sender<Msg>) {
                 if !same_user(&s) {
                     continue;
                 }
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                // жёсткий бюджет 400 мс на команду (команды — короткие однострочные): медленный клиент не заткнёт сокет
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
                 let mut raw = Vec::with_capacity(128);
                 let mut buf = [0u8; 256];
                 let mut ok = true;
@@ -93,7 +96,7 @@ pub fn serve(tx: Sender<Msg>) {
                 }
                 let line = String::from_utf8_lossy(&raw);
                 let _ = s.set_read_timeout(None);
-                let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(2)));
+                let _ = s.set_write_timeout(Some(std::time::Duration::from_millis(400)));
                 let line = line.trim();
                 if !line.is_empty() {
                     let _ = tx.send(Msg::Ipc(line.to_string()));
@@ -153,6 +156,17 @@ impl crate::app::App {
             "emoji" => self.toggle_modal(Modal::Emoji, false),
             "settings" => self.toggle_modal(Modal::Settings, false),
             "walls" => self.walls_open(false),
+            "maskedit" => self.maskedit_open(false),
+            "desk-icons" => {
+                self.st.set.desk_icons = !self.st.set.desk_icons;
+                self.settings_changed();
+            }
+            "maximize" => {
+                if let Some(id) = self.st.niri.focused_win().map(|w| w.id) {
+                    self.de_maximize_toggle(id);
+                }
+            }
+            "weather" => self.ipc("popup weather"),
             "welcome" => self.welcome_open("hello"),
             c if c.starts_with("welcome ") => self.welcome_open(c["welcome ".len()..].trim()),
             "lock" => self.lock_now(),

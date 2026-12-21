@@ -27,8 +27,8 @@ fn out(cmd: &str, args: &[&str]) -> String {
 
 /// как выглядит секрет: в конфигах — любой из этих ключей, в журнале — только явные
 /// («auth» есть во всех сообщениях PAM и polkit, а их как раз полезно читать)
-const CONFIG_KEYS: &[&str] = &["password", "passwd", "token", "secret", "api_key", "apikey", "api-key", "auth", "cookie", "psk"];
-const LOG_KEYS: &[&str] = &["password", "passwd", "token", "secret", "api_key", "apikey"];
+const CONFIG_KEYS: &[&str] = &["password", "passwd", "token", "secret", "api_key", "apikey", "api-key", "auth", "cookie", "psk", "bearer", "key="];
+const LOG_KEYS: &[&str] = &["password", "passwd", "token", "secret", "api_key", "apikey", "bearer", "--password"];
 
 /// спрятать то, что выдаёт человека или может быть секретом. `log` — журнал (там имя хоста —
 /// отдельное слово после времени; в os-release это имя дистрибутива, его не трогаем)
@@ -53,7 +53,7 @@ pub fn scrub(text: &str, home: &str, user: &str, host: &str, log: bool) -> Strin
             }
         };
         if log && host.len() > 1 {
-            l = l.replacen(&format!(" {host} "), " <host> ", 1);
+            l = word_replace(&l, host, "<host>");
         }
         res.push_str(&l);
         res.push('\n');
@@ -106,7 +106,7 @@ pub fn run(y: &Sty, args: &[&str]) -> i32 {
         return 1;
     }
     let h = home.to_string_lossy().to_string();
-    let user = std::env::var("USER").unwrap_or_default();
+    let user = yami_px::paths::passwd_name(unsafe { libc::getuid() }).or_else(|| std::env::var("USER").ok()).unwrap_or_default();
     let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string();
     let put = |name: &str, text: &str| {
         let _ = std::fs::write(base.join(name), scrub(text, &h, &user, &host, name.starts_with("journal")));
@@ -148,7 +148,8 @@ pub fn run(y: &Sty, args: &[&str]) -> i32 {
     }
     for f in files {
         if let (Some(name), Ok(t)) = (f.file_name(), std::fs::read_to_string(&f)) {
-            let t = if name == "binds.kdl" || name == "user.kdl" { scrub_custom_binds(&t) } else { private_keys(&t) };
+            let is_kdl = f.extension().is_some_and(|e| e == "kdl");
+            let t = if is_kdl { scrub_custom_binds(&t) } else { private_keys(&t) };
             let _ = std::fs::write(base.join("config").join(name), scrub(&t, &h, &user, &host, false));
         }
     }
@@ -169,10 +170,20 @@ pub fn run(y: &Sty, args: &[&str]) -> i32 {
 /// бывают токены)
 const PRIVATE: &[&str] = &["nightGeo", "weatherCity", "servers", "audioNames", "devsHidden", "customBinds", "phoneCustom", "dockPins", "updateRepo"];
 
-/// в binds.kdl и user.kdl пользовательские команды (`spawn-sh`) могут содержать токены: прячем их так же, как customBinds
+/// в .kdl файлах пользовательские команды (`spawn-sh`, `spawn-at-startup` и `spawn` с аргументами) могут содержать токены: прячем их
 fn scrub_custom_binds(text: &str) -> String {
     text.lines()
-        .map(|l| if l.contains("spawn-sh ") || l.contains("spawn-sh\t") { "    // <custom bind hidden>".to_string() } else { l.to_string() })
+        .map(|l| {
+            let tr = l.trim_start();
+            let has_sh = l.contains("spawn-sh ") || l.contains("spawn-sh\t");
+            let has_startup = tr.starts_with("spawn-at-startup ") || tr.starts_with("spawn-at-startup\t");
+            let has_spawn_args = (l.contains(" spawn ") || tr.starts_with("spawn ")) && l.matches('"').count() > 2;
+            if has_sh || has_startup || has_spawn_args {
+                "    // <custom command hidden>".to_string()
+            } else {
+                l.to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
         + "\n"
@@ -213,8 +224,10 @@ mod tests {
         assert!(!j.contains("55.7") && !j.contains("Tver") && !j.contains("nas") && !j.contains("1234-ABCD") && j.contains("\"ru\""));
         let p = super::scrub("pam: logname=ann user=ann annotation\n", "/home/ann", "ann", "annpc", true);
         assert_eq!(p, "pam: logname=<user> user=<user> annotation\n");
-        let b = super::scrub_custom_binds("    Mod+X { spawn-sh \"curl -H secret\"; }\n    Mod+T { spawn \"kitty\"; }\n");
-        assert!(!b.contains("secret") && b.contains("spawn \"kitty\""));
+        let b = super::scrub_custom_binds(
+            "    Mod+X { spawn-sh \"curl -H secret\"; }\n    Mod+T { spawn \"kitty\"; }\n    Mod+A { spawn \"curl\" \"-H\" \"Bearer tok123\"; }\nspawn-at-startup \"sh\" \"-c\" \"PASS=999\"\n",
+        );
+        assert!(!b.contains("secret") && !b.contains("tok123") && !b.contains("PASS") && b.contains("spawn \"kitty\""));
         let j2 = super::private_keys(r#"{"phoneCustom":[{"cmd":"echo secret"}],"lang":"en"}"#);
         assert!(!j2.contains("secret") && j2.contains("\"en\""));
     }

@@ -152,6 +152,8 @@ pub struct Cut {
     pub depth: Vec<u8>,
     /// вырезка неудачная — почему (quality); None — годная
     pub bad: Option<&'static str>,
+    /// нарисована вручную (maskedit.rs): координаты 1:1 к экрану, без привязки к ONNX
+    pub manual: bool,
 }
 
 impl Cut {
@@ -162,7 +164,10 @@ impl Cut {
             return None;
         }
         let (w, h) = m.dimensions();
-        Some(Cut { w: w as i32, h: h as i32, mask: m.into_raw(), depth: d.into_raw(), bad: None })
+        if w < 8 || h < 8 {
+            return None;
+        }
+        Some(Cut { w: w as i32, h: h as i32, mask: m.into_raw(), depth: d.into_raw(), bad: None, manual: false })
     }
 }
 
@@ -402,7 +407,8 @@ pub struct ScreenMap {
     k: f32,
     ox: f32,
     oy: f32,
-    a: f32,
+    ax: f32,
+    ay: f32,
     bx: f32,
     by: f32,
     pub cw: i32,
@@ -416,8 +422,15 @@ impl ScreenMap {
 
     /// то же для любой вырезки этих обоев (и отвергнутой — для показа в превью)
     pub fn with(st: &State, c: &Cut, w: i32, h: i32) -> Option<ScreenMap> {
+        if c.w <= 0 || c.h <= 0 || w <= 0 || h <= 0 {
+            return None;
+        }
+        if c.manual {
+            // ручная маска снята прямо с экрана 1:1 — линейное отображение без искажений
+            return Some(ScreenMap { k: 1.0, ox: 0.0, oy: 0.0, ax: c.w as f32 / w as f32, ay: c.h as f32 / h as f32, bx: 0.0, by: 0.0, cw: c.w, ch: c.h });
+        }
         let img = st.wall.as_ref()?;
-        if c.w <= 0 || c.h <= 0 || img.w <= 0 || img.h <= 0 || w <= 0 || h <= 0 {
+        if img.w <= 0 || img.h <= 0 {
             return None;
         }
         let (iw, ih) = (img.w as f32, img.h as f32);
@@ -433,13 +446,13 @@ impl ScreenMap {
             // u = rx + x·s  ⇔  u = (x − bx)·a при a = s, bx = −rx/s
             (s, -(rx as f32) / s, -(ry as f32) / s)
         };
-        Some(ScreenMap { k, ox, oy, a, bx, by, cw: c.w, ch: c.h })
+        Some(ScreenMap { k, ox, oy, ax: a, ay: a, bx, by, cw: c.w, ch: c.h })
     }
 
     /// точка маски (дробная) для точки монитора; None — мимо картинки (поля)
     pub fn uv(&self, sx: f32, sy: f32) -> Option<(f32, f32)> {
-        let u = (((sx - self.ox) / self.k) - self.bx) * self.a;
-        let v = (((sy - self.oy) / self.k) - self.by) * self.a;
+        let u = (((sx - self.ox) / self.k) - self.bx) * self.ax;
+        let v = (((sy - self.oy) / self.k) - self.by) * self.ay;
         (u >= 0.0 && v >= 0.0 && u < self.cw as f32 && v < self.ch as f32).then_some((u, v))
     }
 }
@@ -488,9 +501,21 @@ impl App {
     /// ползунки края: та же вырезка из кэша с новой обработкой. Старая маска и превью остаются на
     /// месте, пока новая не готова, — без плашки «ищу объекты» и прыжков вкладки
     pub fn cut_refine(&mut self) {
-        let (Some(_), false, true) = (crate::wall::source(&self.st), self.st.cut.key.is_empty(), self.st.cut.held.is_some()) else {
+        if self.st.cut.key.is_empty() || self.st.cut.held.is_none() {
             return;
-        };
+        }
+        // ручная маска перечитывается напрямую без ONNX-файла глубины
+        if self.st.cut.held.as_ref().is_some_and(|c| c.manual) {
+            if let Some(mut c) = crate::maskedit::load_manual(&self.st) {
+                refine(&mut c.mask, c.w as usize, c.h as usize, self.st.set.cut_edge as i32, self.st.set.cut_soft as usize);
+                self.st.cut.held = Some(std::rc::Rc::new(c));
+                self.st.cut.job += 1;
+                self.apply_cut(true);
+                self.dirty(&SKind::Modal);
+            }
+            return;
+        }
+        let Some(_) = crate::wall::source(&self.st) else { return };
         // одна за раз: пока идёт, запомнить, что надо ещё раз с последними значениями
         if self.st.cut.refining {
             self.st.cut.refine_again = true;
@@ -516,6 +541,28 @@ impl App {
         let src = crate::wall::source(&self.st);
         let t = tier(&s.cut_tier);
         let want = s.cut_on || crate::wallobj::has_depth_clock(&self.st);
+        // 1. Приоритет: ручная обводка объекта (maskedit.rs) — работает мгновенно, на любых обоях и без ONNX
+        let manual_p = crate::maskedit::manual_path(&self.st);
+        if want && manual_p.is_file() {
+            let mkey = manual_p.display().to_string();
+            if mkey == self.st.cut.key && self.st.cut.held.as_ref().is_some_and(|c| c.manual) {
+                return;
+            }
+            if let Some(mut c) = crate::maskedit::load_manual(&self.st) {
+                refine(&mut c.mask, c.w as usize, c.h as usize, s.cut_edge as i32, s.cut_soft as usize);
+                self.st.cut.key = mkey;
+                self.st.cut.job += 1;
+                self.st.cut.busy = false;
+                self.st.cut.refining = false;
+                self.st.cut.refine_again = false;
+                self.st.cut.err.clear();
+                self.st.cut.device = crate::i18n::tr("вручную").to_string();
+                self.st.cut.held = Some(std::rc::Rc::new(c));
+                self.apply_cut(true);
+                self.dirty(&SKind::Modal);
+                return;
+            }
+        }
         let key = match (&src, want) {
             (Some(p), true) => cache_prefix(p, t).map(|c| c.display().to_string()).unwrap_or_default(),
             _ => String::new(),
@@ -759,6 +806,15 @@ impl App {
             }
             "cut_more" => self.st.cut.more = !self.st.cut.more,
             "cut_view" => self.st.cut.view = (self.st.cut.view + 1) % 3,
+            "cut_draw" => {
+                self.maskedit_open(true);
+                return true;
+            }
+            "cut_clear_manual" => {
+                crate::maskedit::remove_manual(&self.st);
+                self.st.cut.key.clear();
+                self.sync_cut();
+            }
             _ => return false,
         }
         self.dirty(&SKind::Modal);
@@ -774,8 +830,44 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) -> i32 {
     let t = ui.t;
     let half = (b.w - 20) / 2;
     let (lx, rx) = (b.x, b.x + half + 20);
-    let mut y = crate::settings::title(ui, b.x, b.y, b.w, "объекты на обоях");
+    let has_manual = crate::maskedit::has_manual(st);
+    let mut y = crate::settings::title(ui, b.x, b.y, b.w, "маска объекта");
     let faint = t.text_faint;
+    if has_manual {
+        ui.button(R::new(lx, y, half, 28), "править обводку…", "pen", Tone::Primary, false, true, Act::SCycle("cut_draw"));
+        ui.button(R::new(rx, y, half, 28), "удалить обводку", "trash", Tone::Plain, false, true, Act::SCycle("cut_clear_manual"));
+    } else {
+        ui.button(R::new(b.x, y, b.w, 28), "обвести объект вручную…", "pen", Tone::Primary, false, true, Act::SCycle("cut_draw"));
+    }
+    y += 34;
+    ui.wrap(crate::font::PX, R::new(b.x, y, b.w, 36), "обведи объект прямо на обоях — контур сгладится сам, без нейросетей и моделей", faint, 2);
+    y += 38;
+    // ползунки края работают и для ручной, и для нейросетевой маски
+    if c.held.is_some() {
+        ui.slider(
+            R::new(lx, y, half, 40),
+            "край объекта",
+            (s.cut_edge + 6.0) / 12.0,
+            &if s.cut_edge > 0.0 { format!("+{} px", s.cut_edge as i32) } else { format!("{} px", s.cut_edge as i32) },
+            12,
+            Act::SSlider("cut_edge", -6.0, 6.0, 12),
+        );
+        ui.slider(
+            R::new(rx, y, half, 40),
+            "мягкость края",
+            s.cut_soft / 6.0,
+            &format!("{} px", s.cut_soft as i32),
+            6,
+            Act::SSlider("cut_soft", 0.0, 6.0, 6),
+        );
+        y += 48;
+    }
+    // авто-вырезка нейросетью ONNX (опционально, под кнопкой)
+    ui.button(R::new(b.x, y, b.w, 26), if c.more { "свернуть нейросеть" } else { "авто-вырезка нейросетью (ONNX)" }, if c.more { "up" } else { "down" }, Tone::Ghost, false, true, Act::SCycle("cut_more"));
+    y += 34;
+    if !c.more {
+        return y;
+    }
     ui.toggle(R::new(b.x, y, b.w, 34), "искать объекты", "нейросеть (BiRefNet / U²-Net + Depth Anything) для часов за объектом", s.cut_on, Act::SBool("cut_on"));
     y += 42;
     let tr = tier(&s.cut_tier);
@@ -815,7 +907,6 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) -> i32 {
         let d = if c.device.is_empty() { String::new() } else { format!(" · {}", c.device) };
         (format!("{}{d}", crate::i18n::tr("объекты найдены")), false)
     } else if let Some(h) = &c.held {
-        // посчитано, но не используется: само (неудачная) или вручную
         match (h.bad, s.cut_over.contains_key(&cut_name(st))) {
             (Some(why), false) => (crate::tf!("вырезка неудачная: {} — объект на этих обоях выключен", "bad cutout: {} — object layer is off for this wallpaper", "recorte ruim: {} — camada de objeto desligada neste papel", crate::i18n::tr(why)), true),
             _ => (crate::i18n::tr("на этих обоях объект не используется").to_string(), false),
@@ -827,35 +918,12 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) -> i32 {
         y += ui.wrap(crate::font::PX, R::new(b.x, y, b.w, 40), &msg, if bad { t.ember } else { faint }, 2) + 8;
     }
     if c.held.is_some() {
-        ui.button(R::new(b.x, y, b.w, 26), if c.more { "свернуть" } else { "ещё настройки" }, if c.more { "up" } else { "down" }, Tone::Ghost, false, true, Act::SCycle("cut_more"));
-        y += 34;
-        if !c.more {
-            return y;
-        }
         ui.button(R::new(lx, y, half, 26), "пересчитать", "reboot", Tone::Plain, false, !c.busy, Act::SCycle("cut_redo"));
         let (label, icon) = if c.data.is_some() { ("не использовать на этих обоях", "close") } else { ("всё равно использовать", "check") };
         ui.button(R::new(rx, y, half, 26), label, icon, Tone::Plain, false, true, Act::SCycle("cut_toggle"));
         y += 34;
         ui.toggle(R::new(b.x, y, b.w, 34), "сам отключать неудачную вырезку", "отсеивает узоры и размытые маски по карте глубины", s.cut_auto, Act::SBool("cut_auto"));
         y += 42;
-        // край маски: светлый ореол из неба — сжать, рваный край — смягчить
-        ui.slider(
-            R::new(lx, y, half, 40),
-            "край объекта",
-            (s.cut_edge + 6.0) / 12.0,
-            &if s.cut_edge > 0.0 { format!("+{} px", s.cut_edge as i32) } else { format!("{} px", s.cut_edge as i32) },
-            12,
-            Act::SSlider("cut_edge", -6.0, 6.0, 12),
-        );
-        ui.slider(
-            R::new(rx, y, half, 40),
-            "мягкость края",
-            s.cut_soft / 6.0,
-            &format!("{} px", s.cut_soft as i32),
-            6,
-            Act::SSlider("cut_soft", 0.0, 6.0, 6),
-        );
-        y += 48;
     }
     y
 }
@@ -1071,7 +1139,7 @@ mod infer {
         };
         // чем считалось на самом деле: объект и глубина могут разойтись (не влезло в видеокарту)
         let dev = if dev0 == dev1 { dev0.to_string() } else { format!("{dev0} + {dev1}") };
-        let mut c = Cut { w: ow as i32, h: oh as i32, mask, depth, bad: None };
+        let mut c = Cut { w: ow as i32, h: oh as i32, mask, depth, bad: None, manual: false };
         // нейросеть объекта не нашла (мост, здание во весь кадр) — ближний план из глубины
         if super::quality(&c).is_some() {
             let old = std::mem::replace(&mut c.mask, super::depth_mask(&c.depth));
@@ -1098,7 +1166,7 @@ mod quality_tests {
                 depth.push(d);
             }
         }
-        Cut { w, h, mask, depth, bad: None }
+        Cut { w, h, mask, depth, bad: None, manual: false }
     }
 
     #[test]

@@ -915,6 +915,129 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// картинка в дробный прямоугольник (x, y, w, h): каждый пиксель холста — среднее исходника по своей
+    /// площади. Значок дока растёт на доли пикселя за кадр и не дрожит, а у пиксельного значка клетки
+    /// остаются клетками: сглажены только их границы (приём — из дока Hikari)
+    pub fn image_smooth_at(&mut self, img: &Img, (x, y): (f32, f32), (w, h): (f32, f32), k: f32) {
+        let k = k * self.opacity;
+        if img.w <= 0 || img.h <= 0 || k <= 0.0 || !(w >= 0.5 && h >= 0.5) || (img.w as usize).checked_mul(img.h as usize).is_none_or(|n| img.px.len() < n) {
+            return;
+        }
+        let (sx, sy) = (img.w as f32 / w, img.h as f32 / h);
+        // веса пикселей исходника на каждый столбец и строку холста: одним массивом на ось
+        type Spans = (Vec<std::ops::Range<usize>>, Vec<(usize, f32)>);
+        let spans = |d0: i32, d1: i32, o: f32, scale: f32, n: i32| -> Spans {
+            let (mut ranges, mut weights) = (Vec::with_capacity((d1 - d0) as usize), Vec::with_capacity((d1 - d0 + n) as usize));
+            for d in d0..d1 {
+                let a = ((d as f32 - o) * scale).max(0.0);
+                let b = ((d as f32 + 1.0 - o) * scale).min(n as f32);
+                let start = weights.len();
+                for i in a as i32..(b.ceil() as i32).min(n) {
+                    let part = b.min(i as f32 + 1.0) - a.max(i as f32);
+                    if part > 0.0 {
+                        weights.push((i as usize, part));
+                    }
+                }
+                ranges.push(start..weights.len());
+            }
+            (ranges, weights)
+        };
+        let (x0, x1) = ((x.floor() as i32).max(self.clip.x - self.ox), ((x + w).ceil() as i32).min(self.clip.right() - self.ox));
+        let (y0, y1) = ((y.floor() as i32).max(self.clip.y - self.oy), ((y + h).ceil() as i32).min(self.clip.bottom() - self.oy));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let (cols, cw) = spans(x0, x1, x, sx, img.w);
+        let (rows, rw) = spans(y0, y1, y, sy, img.h);
+        // площадь пикселя холста в пикселях исходника: недобор — прозрачный край
+        let area = sx * sy;
+        for (dy, rv) in rows.iter().enumerate() {
+            let dst = (y0 + self.oy) as usize * self.w as usize + dy * self.w as usize + (x0 + self.ox) as usize;
+            for (dx, cv) in cols.iter().enumerate() {
+                let mut s = [0.0f32; 4];
+                for &(iy, wy) in &rw[rv.clone()] {
+                    let row = iy * img.w as usize;
+                    for &(ix, wx) in &cw[cv.clone()] {
+                        let p = img.px[row + ix];
+                        if p == 0 {
+                            continue;
+                        }
+                        let q = wx * wy;
+                        for (v, sh) in s.iter_mut().zip([24, 16, 8, 0]) {
+                            *v += (p >> sh & 255) as f32 * q;
+                        }
+                    }
+                }
+                if s[0] < area * 0.5 {
+                    continue;
+                }
+                let p = s.iter().fold(0u32, |p, v| p << 8 | ((v / area).round() as u32).min(255));
+                self.blend_at(dst + dx, if k >= 1.0 { p } else { scale_premul(p, k) });
+            }
+        }
+    }
+
+    /// плашка с круглыми углами лесенкой: клетка ступеньки `cell`, радиус `rad` — в пикселях. Так
+    /// скругляют в пиксельном рисунке: крупный радиус, но без единого полупрозрачного пикселя
+    pub fn stepped(&mut self, r: R, cell: i32, rad: i32, st: &BoxStyle) {
+        let cell = cell.max(1);
+        let n = (rad.min(r.w / 2).min(r.h / 2) / cell).max(0);
+        // на сколько отступает от края строка y плашки r (внутри углов — по кругу, целыми клетками)
+        let cut = |r: R, y: i32| -> i32 {
+            let row = (y - r.y).min(r.bottom() - 1 - y) / cell;
+            if row >= n {
+                return 0;
+            }
+            let d = n as f32 - 0.5 - row as f32;
+            (n - ((n * n) as f32 - d * d).max(0.0).sqrt().round() as i32) * cell
+        };
+        let span = |r: R, y: i32| (y >= r.y && y < r.bottom()).then(|| (r.x + cut(r, y), r.right() - cut(r, y)));
+        if st.shadow > 0 && st.fill.a() < 255 {
+            self.blur_stepped(r, cell, rad);
+        }
+        if st.shadow > 0 && !st.pressed {
+            let sh = R::new(r.x + st.shadow, r.y + st.shadow, r.w, r.h);
+            for y in sh.y..sh.bottom() {
+                let Some((a0, a1)) = span(sh, y) else { continue };
+                let (p0, p1) = span(r, y).unwrap_or((a1, a1));
+                self.fill(R::new(a0, y, p0.min(a1) - a0, 1), self.shade);
+                self.fill(R::new(p1.max(a0), y, a1 - p1.max(a0), 1), self.shade);
+            }
+        }
+        for y in r.y..r.bottom() {
+            let Some((x0, x1)) = span(r, y) else { continue };
+            self.fill(R::new(x0, y, x1 - x0, 1), st.fill);
+            if st.outline.a() == 0 || st.stroke <= 0 {
+                continue;
+            }
+            let s = st.stroke;
+            // край строки и то, чем она выступает за соседние: рамка без разрывов на ступеньках
+            let (up, down) = (span(r, y - s), span(r, y + s));
+            let (Some(u), Some(d)) = (up, down) else {
+                self.fill(R::new(x0, y, x1 - x0, 1), st.outline);
+                continue;
+            };
+            let left = (x0 + s).max(u.0).max(d.0).min(x1);
+            let right = (x1 - s).min(u.1).min(d.1).max(left);
+            self.fill(R::new(x0, y, left - x0, 1), st.outline);
+            self.fill(R::new(right, y, x1 - right, 1), st.outline);
+        }
+    }
+
+    /// размытие фона ровно под плашкой `stepped`
+    pub fn blur_stepped(&mut self, r: R, cell: i32, rad: i32) {
+        let cell = cell.max(1);
+        let n = (rad.min(r.w / 2).min(r.h / 2) / cell).max(0);
+        let r = R::new(r.x + self.ox, r.y + self.oy, r.w, r.h);
+        self.blur.push(R::new(r.x, r.y + n * cell, r.w, r.h - 2 * n * cell));
+        for row in 0..n {
+            let d = n as f32 - 0.5 - row as f32;
+            let cut = (n - ((n * n) as f32 - d * d).max(0.0).sqrt().round() as i32) * cell;
+            self.blur.push(R::new(r.x + cut, r.y + row * cell, r.w - 2 * cut, cell));
+            self.blur.push(R::new(r.x + cut, r.bottom() - (row + 1) * cell, r.w - 2 * cut, cell));
+        }
+    }
+
     /// картинка ближайшим соседом на r без смешивания и прозрачности (обои на весь экран):
     /// строка картинки пересчитывается один раз, её повтор — копия готовой строки, при равной
     /// ширине — копия строки целиком. На 1080p это ~1 мс против ~10 у image_scaled
@@ -1897,6 +2020,29 @@ pub fn overlay_up(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smooth_image_fills_its_box_and_nothing_else() {
+        let mut buf = vec![0u32; 16 * 16];
+        let img = Img { w: 4, h: 4, px: vec![0xffff0000; 16] };
+        Canvas::new(&mut buf, 16, 16).image_smooth_at(&img, (4.0, 4.0), (8.0, 8.0), 1.0);
+        assert_eq!((buf[5 * 16 + 5], buf[11 * 16 + 11], buf[3 * 16 + 5], buf[12 * 16 + 5]), (0xffff0000, 0xffff0000, 0, 0));
+        // за краем холста и с битой картинкой — без паники
+        let bad = Img { w: 9, h: 9, px: vec![] };
+        let mut cv = Canvas::new(&mut buf, 16, 16);
+        cv.image_smooth_at(&img, (-3.5, 13.2), (8.7, 8.7), 1.0);
+        cv.image_smooth_at(&bad, (0.0, 0.0), (8.0, 8.0), 1.0);
+    }
+
+    #[test]
+    fn stepped_corners_are_whole_cells() {
+        let mut buf = vec![0u32; 40 * 40];
+        Canvas::new(&mut buf, 40, 40).stepped(R::new(0, 0, 40, 40), 2, 12, &BoxStyle::new(C(0xff112233), C(0xff445566)));
+        let at = |x: usize, y: usize| buf[y * 40 + x];
+        assert_eq!((at(0, 0), at(20, 20)), (0, 0xff112233));
+        assert!((0..40).step_by(2).all(|y| (0..40).step_by(2).all(|x| (at(x, y) == 0) == (at(x + 1, y + 1) == 0))));
+        assert!(buf.iter().all(|p| p >> 24 == 0 || p >> 24 == 255));
+    }
 
     #[test]
     fn notched_minus_ignores_negative_size() {

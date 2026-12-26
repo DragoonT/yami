@@ -503,7 +503,25 @@ impl Fonts {
         if let Some(a) = self.adv_cache.get(&(face, ch)) {
             return *a;
         }
-        let a = if (ch as u32) >= 0x1F000 && self.color_ft().is_some_and(|ft| ft.has_char(ch)) {
+        // у сглаженного шрифта «1» бывает уже «8»: шаг у всех цифр общий, иначе часы дёргаются (из Hikari)
+        let a = if ch.is_ascii_digit() && self.smooth(face, ch) { ('0'..='9').map(|d| self.own_advance(face, d)).max().unwrap_or(0) } else { self.own_advance(face, ch) };
+        if self.adv_cache.len() >= 4096 {
+            self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);
+            if self.adv_cache.len() >= 4096 {
+                self.adv_cache.clear();
+            }
+        }
+        self.adv_cache.insert((face, ch), a);
+        a
+    }
+
+    fn smooth(&mut self, face: Face, ch: char) -> bool {
+        self.pick(face, ch).is_some_and(|(i, _)| !self.srcs[i].pixel)
+    }
+
+    /// шаг знака, как он записан в шрифте
+    fn own_advance(&mut self, face: Face, ch: char) -> i32 {
+        if (ch as u32) >= 0x1F000 && self.color_ft().is_some_and(|ft| ft.has_char(ch)) {
             self.em(face).round().clamp(8.0, 128.0) as i32 + 2
         } else {
             match self.pick(face, ch) {
@@ -522,15 +540,7 @@ impl Fonts {
                 }
                 None => (face.px / 2) as i32,
             }
-        };
-        if self.adv_cache.len() >= 4096 {
-            self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);
-            if self.adv_cache.len() >= 4096 {
-                self.adv_cache.clear();
-            }
         }
-        self.adv_cache.insert((face, ch), a);
-        a
     }
 
     pub fn glyph(&mut self, face: Face, ch: char) -> Option<&Glyph> {
@@ -572,9 +582,11 @@ impl Fonts {
                 return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
             }
         };
+        // узкая цифра — по середине общего шага
+        let dx = if ch.is_ascii_digit() && self.smooth(face, ch) { (adv - self.own_advance(face, ch)) / 2 } else { 0 };
         let src = &self.srcs[i];
         if let Some(g) = src.ft.and_then(|f| f.glyph_mode(self.em(face) * src.k, ch, src.pixel)) {
-            return Some(Glyph { adv, ..g });
+            return Some(Glyph { adv, left: g.left + dx, ..g });
         }
         let Some(font) = src.font.as_ref() else {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
@@ -602,7 +614,7 @@ impl Fonts {
                 }
             }
         });
-        Some(Glyph { w, h, left: b.min.x.round() as i32, top: b.min.y.round() as i32, adv, cov, rgba: vec![] })
+        Some(Glyph { w, h, left: b.min.x.round() as i32 + dx, top: b.min.y.round() as i32, adv, cov, rgba: vec![] })
     }
 
     pub fn width(&mut self, face: Face, s: &str) -> i32 {
@@ -734,6 +746,15 @@ impl Fonts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn digits_share_one_width() {
+        for family in ["", "sans-serif", "serif"] {
+            let mut f = Fonts::with(family);
+            let w = f.width(PX, "00:00");
+            assert!(('1'..='9').all(|d| f.width(PX, &"00:00".replace('0', &d.to_string())) == w), "{family}");
+        }
+    }
 
     #[test]
     fn cjk_guard_skips_emoji_and_latin() {

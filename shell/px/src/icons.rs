@@ -848,6 +848,27 @@ pub fn load_apps() -> Vec<App> {
     out
 }
 
+/// действия программы из её .desktop (`Actions=`): подпись и команда — «новое приватное окно» и подобные.
+/// Читаются по требованию: в списке программ их не держим
+pub fn app_actions(id: &str) -> Vec<(String, String)> {
+    if id.is_empty() || id.contains('/') {
+        return vec![];
+    }
+    let Some(txt) = app_dirs().into_iter().find_map(|d| std::fs::read_to_string(d.join(format!("{id}.desktop"))).ok()) else { return vec![] };
+    actions_in(&txt)
+}
+
+fn actions_in(txt: &str) -> Vec<(String, String)> {
+    let ini = parse_ini(txt);
+    let group = |n: &str| ini.iter().find(|(g, _)| g == n).map(|(_, m)| m);
+    let list = group("Desktop Entry").and_then(|m| m.get("Actions")).cloned().unwrap_or_default();
+    list.split(';')
+        .filter_map(|a| group(&format!("Desktop Action {}", a.trim())))
+        .map(|m| (localized(m, "Name"), m.get("Exec").cloned().unwrap_or_default()))
+        .filter(|(n, e)| !n.is_empty() && !e.is_empty())
+        .collect()
+}
+
 /// иконка окна по app_id: .desktop с тем же именем, StartupWMClass, последний кусок id
 pub fn icon_for(apps: &[App], app_id: &str) -> String {
     if app_id.is_empty() {
@@ -1080,6 +1101,12 @@ pub fn uri_path(u: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{desktop_allowed, uri_path};
+
+    #[test]
+    fn desktop_actions_need_a_name_and_a_command() {
+        let txt = "[Desktop Entry]\nActions=new;bad;gone;\n[Desktop Action new]\nName=New\nExec=app --new\n[Desktop Action bad]\nName=Bad\n";
+        assert_eq!(super::actions_in(txt), [("New".to_string(), "app --new".to_string())]);
+    }
 
     #[test]
     fn desktop_entry_only_and_not_show_in() {

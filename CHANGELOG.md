@@ -9,6 +9,12 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ## Unreleased
 
+- **New dock** (settings → dock; based on the dock of Hikari by wioletowa): neighbours grow in a wave under the pointer, icons move between pinned and open ones by dragging, unread counts, progress and «wants attention» from apps, app actions in the menu, pixel-stair corners, background, marks, spacing, full-edge mode and four ready looks with a live preview. «Smart» hiding now looks at whether a floating window really covers the dock.
+- **New desktop** (`deskIcons`; the behaviour comes from Hikari): image thumbnails and theme icons, a selection band, Ctrl/Shift and arrow keys, moving a group, files dragged to and from other windows, onto folders, dock apps and the trash, `Ctrl+C/X/V`, `Ctrl+Z` for moves, renames and the trash, «open with», templates, properties, «terminal here». Icons step around widgets, copying never overwrites, and a downloaded launcher shows its command and asks before it runs.
+- **Desk mode windows snap to screen edges** (`titleSnap`): halves, quarters or the whole area, with a preview. Maximize no longer leaves a gap as tall as the bar.
+- labwc, Wayfire, river and other compositors without their own backend: real workspaces in the bar and dock (`ext-workspace`), monitors going to sleep, logout, and updates that wait for a game; nothing is written to their configs.
+- Clocks and timers no longer jitter when digits change in any smooth font (from Hikari), and the keyboard layout module hides where the compositor does not report a layout.
+- Fixed a crash of the whole shell, the lock screen included, when the last keyboard disappeared within a moment of a key press.
 - **New Year update** (settings → effects): lights along the bar, snow on the dock and widgets, fireworks at midnight on 1 January and `yami msg fireworks` (`festive`, by itself from 15 December to 14 January), the `newyear` bar module, and snow with drifts, rain, leaves, sakura or fireflies over the wallpaper, by season or by the weather (`wallFx`, off by default). Two palettes: `pine` and `frost`.
 - **Automation** (settings → automation, `flows`; the idea comes from Hikari by wioletowa): rules «when → what» by time, open app, game, screen sharing, battery or login; the previous state comes back when the condition ends.
 - **Wallpaper per monitor** (`wallOutputs`, `yami wallpaper --output`; the idea comes from Hikari), and every monitor gets the picture at its own physical resolution: no more blocky wallpaper on the second or a HiDPI screen (#83).

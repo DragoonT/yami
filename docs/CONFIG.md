@@ -303,9 +303,10 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `pointerNatural`, `pointerLeft` | `false`, `false` | natural wheel scrolling and left-handed buttons on the mouse (niri) |
 | `titlebars` | `true` | title bars and the resize corner in desk mode. Desk mode focuses a window on click (and raises it); focus follows the mouse only in tiling |
 | `titleStyle`, `titleLeft` | `"classic"`, `false` | desk-mode titlebar look (`classic`, `compact`, `accent`) and left-side window buttons |
-| `deskIcons`, `deskDir` | `false`, `""` | show real desktop icons (`~/Desktop` or custom folder) on `Layer::Bottom` with `inotify` watching, drag-and-drop grid layout, inline `F2` rename and RMB menus |
+| `titleSnap` | `true` | desk mode: a window dragged to a screen edge takes a half (sides), a quarter (corners) or the whole work area (top) |
+| `deskIcons`, `deskDir` | `false`, `""` | show real desktop icons (`~/Desktop` or custom folder) on `Layer::Bottom` with `inotify` watching, multi-selection, keyboard, drag-and-drop between the desktop, dock and windows, file clipboard, undo and RMB menus |
 | `deskIconSize`, `deskGrid` | `44`, `96` | desktop icon size (28–72 px) and grid cell size (76–148 px) |
-| `deskAlign`, `deskSort` | `"left"`, `"kind"` | desktop icon flow (`left`, `right`, `top`) and sort order (`kind`, `name`, `mtime`, `size`) |
+| `deskAlign`, `deskSort` | `"left"`, `"name"` | desktop icon flow (`left`, `right`, `top`) and sort order (`kind`, `name`, `mtime`, `size`) |
 | `deskLabelBg`, `deskHidden`, `deskSingleClick` | `true`, `false`, `false` | pill background under icon labels, show hidden dotfiles, open items with a single click |
 | `deskHome`, `deskTrash` | `true`, `true` | show Home and Trash system icons on the desktop |
 | `floatMedia`, `floatPip` | `true` | photo/video viewers and picture-in-picture open floating |
@@ -319,8 +320,15 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → look → cursor, `yami cursor`) |
 | `dock` | `true` | show the dock |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |
-| `dockHide` | `"smart"` | `never` `smart` (visible on an empty desk) `always` |
-| `dockSize`, `dockAnim` | `40`, `"grow"` | icon size; hover: `grow` `wave` `lift` `none` |
+| `dockHide` | `"smart"` | `never` `smart` (hides only under a window: any tiled one, or a floating one that really covers it) `always` |
+| `dockSize`, `dockAnim`, `dockZoom` | `40`, `"wave"`, `64` | icon size; hover: `wave` (neighbours grow too) `grow` `lift` `none`; size of the icon under the pointer, px |
+| `dockShape`, `dockRadius` | `"auto"`, `12` | corners: `auto` (from the theme) `notch` `steps` (pixel stairs) `round` `square`; their radius, px |
+| `dockBg`, `dockOpacity` | `"glass"`, `1.0` | background: `glass` `solid` `none`; its opacity |
+| `dockBlur`, `dockBorder`, `dockShadow` | `true` | blur behind the dock, its outline and shadow |
+| `dockGap`, `dockPad`, `dockMargin` | `12`, `12`, `6` | between icons, around them, from the screen edge, px |
+| `dockFill` | `false` | stretch along the whole edge, like a taskbar |
+| `dockMarks`, `dockLabelStyle` | `"squares"`, `"box"` | window marks: `squares` `dot` `line` `none`; name under the pointer: `box` `round` `plain` |
+| `dockSep`, `dockBadges`, `dockUrgent` | `true` | divider after the pins; unread counts and progress from apps (Unity LauncherEntry); a bounce when an app wants attention |
 | `dockBounce`, `dockLabels`, `dockRunning`, `dockLauncher`, `dockTrash` | `true` | |
 | `dockPins` | | app ids (desktop file names) pinned to the dock |
 | `curtainStyle` | `"blur"` | what stream viewers see while the screen is hidden (Mod+Shift+H), no labels: `blur` the frozen screen blurred, `pixels` in big pixels, `wall` the wallpaper |

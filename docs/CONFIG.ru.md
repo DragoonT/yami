@@ -303,9 +303,10 @@ text-color={{text}}
 | `pointerNatural`, `pointerLeft` | `false`, `false` | естественная прокрутка колесом и кнопки для левши на мыши (niri) |
 | `titlebars` | `true` | заголовки и уголок размера в режиме «стол». На «столе» окно получает фокус по щелчку (и поднимается); фокус за мышью — только в ленте |
 | `titleStyle`, `titleLeft` | `"classic"`, `false` | стиль заголовков в режиме «стол» (`classic`, `compact`, `accent`) и кнопки управления окном слева |
-| `deskIcons`, `deskDir` | `false`, `""` | значки рабочего стола (`~/Desktop` или своя папка) на `Layer::Bottom` со слежением через `inotify`, перетаскиванием по сетке, переименованием по `F2` и ПКМ-меню |
+| `titleSnap` | `true` | «стол»: окно, поднесённое к краю экрана, встаёт в половину (бока), четверть (углы) или на всю рабочую область (верх) |
+| `deskIcons`, `deskDir` | `false`, `""` | значки рабочего стола (`~/Desktop` или своя папка) на `Layer::Bottom` со слежением через `inotify`, выделением группы, клавишами, перетаскиванием между столом, доком и окнами, буфером файлов, отменой и ПКМ-меню |
 | `deskIconSize`, `deskGrid` | `44`, `96` | размер значков рабочего стола (28–72 px) и шаг сетки (76–148 px) |
-| `deskAlign`, `deskSort` | `"left"`, `"kind"` | сторона раскладки значков (`left`, `right`, `top`) и сортировка (`kind`, `name`, `mtime`, `size`) |
+| `deskAlign`, `deskSort` | `"left"`, `"name"` | сторона раскладки значков (`left`, `right`, `top`) и сортировка (`kind`, `name`, `mtime`, `size`) |
 | `deskLabelBg`, `deskHidden`, `deskSingleClick` | `true`, `false`, `false` | плашка-подложка под подписями значков, показ скрытых файлов и открытие одним кликом |
 | `deskHome`, `deskTrash` | `true`, `true` | системные значки «Дом» и «Корзина» на рабочем столе |
 | `floatMedia`, `floatPip` | `true` | просмотрщики фото и видео и «картинка в картинке» открываются плавающими |
@@ -319,8 +320,15 @@ text-color={{text}}
 | `cursor`, `cursorSize` | `"system"`, `24` | `system` (по умолчанию: yami курсор не трогает), `yami` (пиксельный, в палитре) или имя любого установленного набора курсоров (настройки → вид → курсор, `yami cursor`) |
 | `dock` | `true` | показывать док |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |
-| `dockHide` | `"smart"` | `never` `smart` (виден на пустом столе) `always` |
-| `dockSize`, `dockAnim` | `40`, `"grow"` | размер значков; при наведении: `grow` `wave` `lift` `none` |
+| `dockHide` | `"smart"` | `never` `smart` (уходит только под окно: любое из раскладки или плавающее, которое его правда закрывает) `always` |
+| `dockSize`, `dockAnim`, `dockZoom` | `40`, `"wave"`, `64` | размер значков; при наведении: `wave` (растут и соседи) `grow` `lift` `none`; размер значка под курсором, px |
+| `dockShape`, `dockRadius` | `"auto"`, `12` | углы: `auto` (как в теме) `notch` `steps` (пиксельная лесенка) `round` `square`; их радиус, px |
+| `dockBg`, `dockOpacity` | `"glass"`, `1.0` | фон: `glass` `solid` `none`; его непрозрачность |
+| `dockBlur`, `dockBorder`, `dockShadow` | `true` | размытие за доком, его рамка и тень |
+| `dockGap`, `dockPad`, `dockMargin` | `12`, `12`, `6` | между значками, вокруг них, от края экрана, px |
+| `dockFill` | `false` | во всю длину края, как панель задач |
+| `dockMarks`, `dockLabelStyle` | `"squares"`, `"box"` | метки окон: `squares` `dot` `line` `none`; имя под курсором: `box` `round` `plain` |
+| `dockSep`, `dockBadges`, `dockUrgent` | `true` | черта после закреплённых; непрочитанное и ход загрузок от программ (Unity LauncherEntry); прыжок, когда программа зовёт |
 | `dockBounce`, `dockLabels`, `dockRunning`, `dockLauncher`, `dockTrash` | `true` | |
 | `dockPins` | | id программ (имена desktop-файлов), закреплённые в доке |
 | `curtainStyle` | `"blur"` | что видят зрители трансляции, пока экран скрыт (Mod+Shift+H), без подписей: `blur` — застывший экран с размытием, `pixels` — крупными пикселями, `wall` — обои |

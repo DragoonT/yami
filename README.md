@@ -36,7 +36,7 @@ binaries on x86_64 and aarch64).
 |---|---|
 | niri | everything: workspaces and windows in the bar and dock, keys, window rules, look and screens written for it, the screen-share picker, the curtain for streams, desk mode and our own build, yami-niri |
 | Hyprland | workspaces and windows in the bar and dock, minimizing, the same keys, window rules, look, animations and screens through one line in `hyprland.lua` (`yami hypr connect`), the curtain (every window leaves the stream) |
-| sway, labwc, Wayfire, river… | the bar, dock, launcher, notifications, tray, widgets, lock screen and settings with the compositor's own windows; keys and rules stay in your config |
+| sway, labwc, Wayfire, river… | the bar, dock, launcher, notifications, tray, widgets, lock screen and settings with the compositor's own windows and workspaces; keys and rules stay in your config |
 
 <img src=".github/assets/features-en.png" width="100%" alt="What is inside: a ~15 MB shell, one accent for everything, our own login screen, made for games, files, viewer and player, screenshots, a curtain for streams, signed updates, any distribution, eight languages">
 
@@ -69,7 +69,8 @@ Everything it does and its flags: [Installation](#installation).
   dots) and four animations. Drag and resize them freely in edit mode (they stick to a grid, the screen centre and each other; Shift drags freely), style their plates/opacity or tweak them live from an RMB menu. Widgets
   without a frame follow the wallpaper under them: dark text on a light spot, light on a dark one.
 - **Pixel dock.** Pinned apps and open windows on any edge, window markers, a hover animation to
-  choose (grow, wave, lift or none) that steps in whole pixels, a stepped bounce on launch; never, smart (empty workspace) or always hidden.
+  choose (wave, grow, lift or none), a bounce on launch, unread counts and progress; corners, background,
+  marks and spacing are yours, with four ready looks. Drop a file on an icon to open it there; never, smart or always hidden.
 - **Screenshots.** `Print` freezes the screen under a pixel overlay: area, window or monitor, a
   loupe, pen, frame, arrow, marker, mosaic and numbered badges, a colour picker that copies hex,
   text recognition (tesseract) and QR codes (zbarimg) from the selection; copies
@@ -98,7 +99,8 @@ Everything it does and its flags: [Installation](#installation).
   its wallpaper, veil, clock, user list, power buttons, a preview and how its last start went.
 - **Desk mode & desktop icons.** Toggle niri between tiling and a classic floating desktop with DE-style title
   bars (`classic`, `compact`, `accent`), maximize/restore, a resize corner on every window, click to focus and raise, minimize/restore, a task
-  list in the bar, and an optional real `~/Desktop` icon grid with drag-and-drop, inline `F2` rename and trash menus.
+  list in the bar, windows that snap to screen edges, and an optional real `~/Desktop`: thumbnails, rubber-band selection, keyboard,
+  drag-and-drop with other windows, copy and paste, «open with», undo and trash.
 - **yami-niri.** Our niri: upstream 26.04 plus a short patch series, built for your CPU (fat
   LTO, `target-cpu=native`): tearing for fullscreen games (async page flips, less input lag), a
   realtime compositor thread so a game loading every core doesn't make the desktop stutter. The

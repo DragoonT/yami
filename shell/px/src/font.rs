@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use std::process::Command;
 use std::sync::Arc;
 
-/// байты файла шрифта: живут, пока на них смотрит хоть одно лицо
-pub(crate) type Bytes = Arc<[u8]>;
+/// байты файла шрифта: живут, пока на них смотрит хоть одно лицо. Именно Vec внутри: у Arc<[u8]> байты
+/// лежат в одном куске со счётчиками, и слабая ссылка из LOADED держала бы весь файл
+pub(crate) type Bytes = Arc<Vec<u8>>;
 type Shared = Arc<crate::ft::Face>;
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq, Debug)]
@@ -277,7 +278,7 @@ pub fn forget() {
 }
 
 /// Прочитанные файлы: пока шрифтом кто-то рисует, второй раз он не читается; сменили — память свободна
-static LOADED: std::sync::Mutex<Vec<(String, std::sync::Weak<[u8]>)>> = std::sync::Mutex::new(Vec::new());
+static LOADED: std::sync::Mutex<Vec<(String, std::sync::Weak<Vec<u8>>)>> = std::sync::Mutex::new(Vec::new());
 
 /// шрифт ab_glyph вместе со своими байтами
 struct Outline {
@@ -312,9 +313,14 @@ fn font_bytes(file: &str) -> Option<Bytes> {
     if bytes.is_empty() || bytes.len() as u64 > MAX_FONT {
         return None;
     }
-    let data: Bytes = bytes.into();
+    let data: Bytes = Arc::new(bytes);
     loaded.push((file.to_string(), Arc::downgrade(&data)));
     Some(data)
+}
+
+/// лицо FreeType прямо из файла, а не вышло — из прочитанных байтов
+fn open_ft(file: &str, index: u32) -> Option<Shared> {
+    crate::ft::face_file(file, index).or_else(|| font_bytes(file).and_then(|d| crate::ft::face(file, d, index)))
 }
 
 impl Default for Fonts {
@@ -353,7 +359,7 @@ impl Fonts {
             let c = add(family, want, pixel, &mut srcs);
             // свой обычный шрифт рисует FreeType с хинтингом: без него на 13–14 px текст мылится
             if let (Some(c), false, Some((f, i))) = (c, pixel, fc_find(family, want)) {
-                srcs[c].ft = font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i));
+                srcs[c].ft = open_ft(&f, i);
             }
             c
         };
@@ -367,7 +373,7 @@ impl Fonts {
                 if srcs[c].pixel && (b > a * 1.12 || bw > aw * WIDE) {
                     srcs[c].pixel = false;
                     if let Some((f, i)) = fc_find(family, (!generic).then_some(family)) {
-                        srcs[c].ft = font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i));
+                        srcs[c].ft = open_ft(&f, i);
                     }
                 }
                 if !srcs[c].pixel {
@@ -412,8 +418,14 @@ impl Fonts {
             }
             if srcs[s].ft.is_none() {
                 if let Some((f, i)) = fc_find("sans-serif:lang=ru", None) {
-                    srcs[s].ft = crate::ft::face_file(&f, i).or_else(|| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i)));
+                    srcs[s].ft = open_ft(&f, i);
                 }
+            }
+        }
+        // мерки сняты, рисует FreeType: он читает файл сам, и вторая копия в памяти (у Monocraft 31 МБ) лишняя
+        for i in [smooth, smooth.and(sans)].into_iter().flatten() {
+            if srcs[i].ft.is_some() {
+                srcs[i].font = None;
             }
         }
         let chain_px = if smooth.is_some() { chain(&[custom, sans, tiny, mono, dot, cjk, emoji]) } else { chain(&[custom, tiny, mono, dot, cjk_px, sans, cjk, emoji]) };
@@ -429,7 +441,12 @@ impl Fonts {
             ellipsis: "…",
         };
         if let Some(&first) = f.chain_px.first() {
-            if f.srcs[first].ensure().is_some_and(|font| font.glyph_id('…').0 == 0) {
+            let src = &mut f.srcs[first];
+            let none = match src.ensure().map(|font| font.glyph_id('…').0 == 0) {
+                Some(none) => none,
+                None => src.ft.as_ref().is_some_and(|ft| !ft.has_char('…')),
+            };
+            if none {
                 f.ellipsis = "..";
             }
         }
@@ -518,7 +535,7 @@ impl Fonts {
             return ft.clone();
         }
         // потоковое FT_New_Face экономит ~10 МБ на NotoColorEmoji.ttf
-        let ft = self.color_emoji.clone().and_then(|(f, i)| crate::ft::face_file(&f, i).or_else(|| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i))));
+        let ft = self.color_emoji.clone().and_then(|(f, i)| open_ft(&f, i));
         self.color_emoji_ft = Some(ft.clone());
         ft
     }
@@ -846,7 +863,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("yami-font-drop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let own = dir.join("Once.ttf");
-        std::fs::copy(file, &own).unwrap();
+        // хвост в 48 МБ: меряем саму память, а не счётчик ссылок
+        let mut big = std::fs::read(file).unwrap();
+        big.resize(48 << 20, 7);
+        std::fs::write(&own, &big).unwrap();
+        drop(big);
+        let anon = || {
+            let t = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
+            t.lines().find_map(|l| l.strip_prefix("Anonymous:")).and_then(|l| l.split_whitespace().next()?.parse::<i64>().ok()).unwrap_or(0) / 1024
+        };
+        let before = anon();
         let own = own.to_string_lossy().into_owned();
         let held = || LOADED.lock().unwrap().iter().any(|(f, d)| *f == own && d.strong_count() > 0);
         let a = load(&own, 0).unwrap();
@@ -855,8 +881,12 @@ mod tests {
         assert!(Arc::ptr_eq(a._data.as_ref().unwrap(), b._data.as_ref().unwrap()));
         drop(a);
         assert!(held() && b.font.glyph_id('a').0 != 0);
+        let with = anon();
         drop(b);
         assert!(!held());
+        if before > 0 {
+            assert!(with - before > 32 && anon() - before < 16, "{before} → {with} → {}", anon());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

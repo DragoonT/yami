@@ -21,14 +21,14 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - **fastfetch in yami's look** by default: flat palette colours and the spinning 闇 (`fetchSpin` stops it). A config of your own stays yours until you press «make it the main one».
 - **Text from a screenshot in every language of the shell**: English, Russian, Ukrainian, Portuguese, Spanish, German, French and Polish. Missing languages are downloaded once, checked and without sudo (`yami ocr --setup`).
 - **Build power** (`--power all|half|one`, settings → updates): fewer cores for a quiet or an old laptop. A machine with little memory gets fewer jobs by itself.
-- **New dock** (settings → dock; based on the dock of Hikari by wioletowa): a wave under the pointer, dragging between pinned and open apps, unread counts and progress, app actions in the menu, four ready looks. «Smart» hiding looks at whether a window really covers the dock.
-- **New desktop** (`deskIcons`; the behaviour comes from Hikari): thumbnails, a selection band, moving in groups, dragging files between windows, folders and the trash, `Ctrl+C/X/V`, `Ctrl+Z`, templates and properties. Copying never overwrites, and a downloaded launcher shows its command and asks before it runs.
+- **New dock** (settings → dock): a wave under the pointer, dragging between pinned and open apps, unread counts and progress, app actions in the menu, four ready looks. «Smart» hiding looks at whether a window really covers the dock.
+- **New desktop** (`deskIcons`): thumbnails, a selection band, moving in groups, dragging files between windows, folders and the trash, `Ctrl+C/X/V`, `Ctrl+Z`, templates and properties. Copying never overwrites, and a downloaded launcher shows its command and asks before it runs.
 - **Desk mode** (#69): title bars in three styles, maximize and restore, and windows that snap to screen edges and corners with a preview (`titleSnap`).
 - **New Year update** (settings → effects): lights along the bar, snow, fireworks at midnight, and snow, rain, leaves, sakura or fireflies over the wallpaper (`festive`, `wallFx`). Two palettes: `pine` and `frost`.
-- **Automation** (settings → automation, `flows`; the idea comes from Hikari by wioletowa): rules «when → what» by time, open app, game, screen sharing, battery or login. The previous state comes back when the condition ends.
-- **Wallpaper per monitor** (`wallOutputs`, `yami wallpaper --output`; the idea comes from Hikari).
+- **Automation** (settings → automation, `flows`): rules «when → what» by time, open app, game, screen sharing, battery or login. The previous state comes back when the condition ends.
+- **Wallpaper per monitor** (`wallOutputs`, `yami wallpaper --output`).
 - **Clock behind the subject of the wallpaper**: outline it by hand (`yami msg maskedit`) or let the optional neural engine find it (`cutOn`).
-- **Wi-Fi by QR**: the network popup shows a code a phone's camera joins with, hidden while the screen is being shared (the idea comes from Hikari).
+- **Wi-Fi by QR**: the network popup shows a code a phone's camera joins with, hidden while the screen is being shared.
 - **Widgets of any size** with six clock faces, colours and plates (#59), and a 24-hour battery graph with charge limits (#60).
 - **Bar islands** (`barIslands`, #54), a bar split in three (`barSplit`) and a folding drawer module.
 - **Launcher**: what you use most comes first, a unit converter (`10 km in mi`), a grid (`Ctrl+G`), and an emoji picker on `Mod+Period`.
@@ -48,7 +48,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - The first-run setup is 7 steps instead of 16.
 - The shell uses 30–40 MB less memory and wakes up far less often when idle. Screen-sized buffers are given back after three quiet seconds, and a font you tried and left is freed.
 - labwc, Wayfire, river and other compositors without their own backend get real workspaces, monitors going to sleep and logout; nothing is written to their configs.
-- Any font fits the shell (#85), and clocks do not jitter when digits change (from Hikari). Font weights work: `"Inter SemiBold"` (#53).
+- Any font fits the shell (#85), and clocks do not jitter when digits change. Font weights work: `"Inter SemiBold"` (#53).
 - Spanish, German, French, Ukrainian and Polish cover the whole shell and the installer.
 - Module shortcuts work on AZERTY, QWERTZ and Dvorak; NixOS gets the Qt and GTK settings it lacked (#67).
 - Clipboard history skips password managers, and D-Bus services are checked before the lock screen trusts them.

@@ -1,120 +1,166 @@
 // Крутящийся логотип для fastfetch: 闇 из кубиков, повёрнутый на полный круг, — анимированный PNG в
-// цветах палитры (kitty показывает его через icat). Рисуется лучом по клеткам: на кадр — сетка
-// N×N, каждая клетка 2×2 px, чтобы кубики оставались пикселями, а не сглаженной картинкой.
+// цветах палитры (kitty показывает его через icat). Клетка кадра — 2×2 px, клетка знака — ровно CELL
+// клеток кадра по высоте, и камера не наклонена: строки знака остаются ровными при любом повороте, а
+// меняется только ширина. С наклоном тонкие черты рассыпались в ступеньки.
 
 use crate::recolor_data::KANJI;
 use crate::recolor_math::{mix, rgb};
 
-const N: i32 = 110;
-const FRAMES: u32 = 48;
-/// задержка кадра, мс: круг за 2,9 с
+const N: i32 = 112;
+const FRAMES: u32 = 56;
+/// задержка кадра, мс: круг за 3,4 с
 const DELAY: u16 = 60;
-/// толщина знака в клетках
-const DEPTH: i32 = 3;
-/// ступеней света: мало — виден рисунок, а не градиент
-const STEPS: usize = 7;
+/// строк в знаке (последняя в KANJI пустая) и клеток кадра на строку
+const ROWS: i32 = 15;
+const CELL: i32 = 7;
+/// толщина знака в его клетках
+const DEPTH: f32 = 2.4;
 
-fn cell(x: i32, y: i32, z: i32) -> bool {
-    (0..DEPTH).contains(&z) && y >= 0 && (y as usize) < KANJI.len() && x >= 0 && KANJI[y as usize].as_bytes().get(x as usize) == Some(&b'#')
+/// номера цветов кадра; 0 — прозрачный
+const LINE: u8 = 1;
+const SHADOW: u8 = 2;
+const SIDE: u8 = 3;
+const SIDE_LIT: u8 = 4;
+const LOW: u8 = 5;
+const FACE: u8 = 6;
+/// грань, повёрнутая от света
+const FACE_DIM: u8 = 7;
+const EDGE: u8 = 8;
+const GLINT: u8 = 9;
+
+fn on(x: i32, y: i32) -> bool {
+    (0..ROWS).contains(&y) && x >= 0 && KANJI[y as usize].as_bytes().get(x as usize) == Some(&b'#')
 }
 
-/// куда попал луч: сторона (0 — x, 1 — y, 2 — z), её знак и край знака под точкой
-struct Hit {
-    axis: usize,
-    neg: bool,
-    rim: bool,
-}
-
-fn cast(mut o: [f32; 3], d: [f32; 3]) -> Option<Hit> {
-    let size = [KANJI[0].len() as f32, KANJI.len() as f32, DEPTH as f32];
-    // вход в коробку знака
-    let (mut t0, mut t1, mut axis) = (0f32, f32::MAX, 2);
-    for i in 0..3 {
-        if d[i].abs() < 1e-6 {
-            if o[i] < 0.0 || o[i] >= size[i] {
+/// луч сквозь строку знака, вид сверху: клетка, куда он попал, сторона (true — лицо или спина, false — торец)
+/// и место по ширине знака
+fn cast(row: i32, ox: f32, oz: f32, dx: f32, dz: f32) -> Option<(i32, bool, f32)> {
+    let w = KANJI[0].len() as f32;
+    // вход в пластину знака по толщине
+    let (mut t0, mut t1) = (0f32, f32::MAX);
+    let mut face = true;
+    for (o, d, size, f) in [(oz, dz, DEPTH, true), (ox, dx, w, false)] {
+        if d.abs() < 1e-5 {
+            if o < 0.0 || o >= size {
                 return None;
             }
             continue;
         }
-        let (a, b) = ((0.0 - o[i]) / d[i], (size[i] - o[i]) / d[i]);
-        let (a, b) = (a.min(b), a.max(b));
-        if a > t0 {
-            (t0, axis) = (a, i);
+        let (a, b) = (-o / d, (size - o) / d);
+        if a.min(b) > t0 {
+            (t0, face) = (a.min(b), f);
         }
-        t1 = t1.min(b);
+        t1 = t1.min(a.max(b));
     }
     if t0 >= t1 {
         return None;
     }
-    for i in 0..3 {
-        o[i] = (o[i] + d[i] * (t0 + 1e-4)).clamp(0.0, size[i] - 1e-4);
-    }
-    let mut c = [o[0] as i32, o[1] as i32, o[2] as i32];
-    let mut next: [f32; 3] = std::array::from_fn(|i| if d[i].abs() < 1e-6 { f32::MAX } else { ((c[i] + i32::from(d[i] > 0.0)) as f32 - o[i]) / d[i] });
-    let mut t = 0f32;
-    for _ in 0..64 {
-        if cell(c[0], c[1], c[2]) {
-            let p: [f32; 3] = std::array::from_fn(|i| o[i] + d[i] * t - c[i] as f32);
-            // светлая кромка там, где у клетки на этой стороне нет соседа
-            let rim = (0..3).filter(|i| *i != axis).any(|i| {
-                let side = if p[i] < 0.17 { -1 } else if p[i] > 0.83 { 1 } else { return false };
-                let mut n = c;
-                n[i] += side;
-                !cell(n[0], n[1], n[2])
-            });
-            return Some(Hit { axis, neg: d[axis] > 0.0, rim });
-        }
-        axis = (0..3).min_by(|&a, &b| next[a].total_cmp(&next[b])).unwrap_or(2);
-        t = next[axis];
-        next[axis] += 1.0 / d[axis].abs();
-        c[axis] += if d[axis] > 0.0 { 1 } else { -1 };
-        if c[axis] < 0 || c[axis] as f32 >= size[axis] {
+    let mut x = ox + dx * (t0 + 1e-4);
+    let mut c = (x.max(0.0) as i32).min(w as i32 - 1);
+    // по толщине клетка одна: дальше луч переходит только в соседние столбцы
+    while !on(c, row) {
+        if dx.abs() < 1e-5 {
             return None;
         }
+        c += if dx > 0.0 { 1 } else { -1 };
+        x = if dx > 0.0 { c as f32 } else { (c + 1) as f32 };
+        if c < 0 || c >= w as i32 || (x - ox) / dx >= t1 {
+            return None;
+        }
+        face = false;
     }
-    None
+    Some((c, face, x))
 }
 
-/// цвета: 0 — прозрачный, дальше сторона × ступень света; accent, bright и deep — из палитры
+/// цвета по номерам
 fn colours(accent: &str, bright: &str, deep: &str, bg: &str) -> Vec<[u8; 3]> {
-    let mut v = vec![[0, 0, 0]];
-    for base in [accent, deep, bright] {
-        for i in 0..STEPS {
-            let k = i as f64 / (STEPS - 1) as f64;
-            let dark = mix(base, bg, 0.62);
-            let c = if k < 0.75 { mix(&dark, base, k / 0.75) } else { mix(base, bright, (k - 0.75) * 1.6) };
-            let (r, g, b) = rgb(&c);
-            v.push([r as u8, g as u8, b as u8]);
+    let line = mix(bg, "#000000", 0.35);
+    let side = mix(deep, bg, 0.25);
+    let all = [
+        "#000000".to_string(),
+        line,
+        mix(bg, deep, 0.45),
+        side.clone(),
+        mix(&side, accent, 0.4),
+        mix(accent, deep, 0.45),
+        accent.to_string(),
+        mix(accent, deep, 0.22),
+        mix(accent, bright, 0.65),
+        mix(bright, "#ffffff", 0.45),
+    ];
+    all.iter()
+        .map(|c| {
+            let (r, g, b) = rgb(c);
+            [r as u8, g as u8, b as u8]
+        })
+        .collect()
+}
+
+/// доля круга в момент t: анфас и со спины знак задерживается, ребром проходит быстро
+fn ease(t: f32) -> f32 {
+    let a = 2.0 * std::f32::consts::TAU;
+    t - 0.72 * (a * t).sin() / a
+}
+
+/// один кадр: номера цветов N×N; t — доля времени круга
+fn frame(t: f32) -> Vec<u8> {
+    let turn = ease(t) * std::f32::consts::TAU;
+    let (sa, ca) = turn.sin_cos();
+    let w = KANJI[0].len() as f32;
+    let mid = N as f32 / 2.0;
+    let mut out = vec![0u8; (N * N) as usize];
+    let at = |x: i32, y: i32| (y * N + x) as usize;
+    let top = 1;
+    // блик идёт наискось через грань, пока знак смотрит на зрителя: раз за пол-круга
+    let glint = ((t * 2.0).fract() + 0.5).fract() * 2.6 - 0.8;
+    for px in 0..N {
+        let u = (px as f32 + 0.5 - mid) / CELL as f32;
+        // камера смотрит вдоль z; в осях знака — повёрнутый луч
+        let (ox, oz) = (u * ca - 30.0 * sa + w / 2.0, -u * sa - 30.0 * ca + DEPTH / 2.0);
+        for row in 0..ROWS {
+            let Some((c, face, x)) = cast(row, ox, oz, sa, ca) else { continue };
+            for k in 0..CELL {
+                let y = top + row * CELL + k;
+                let g = (x + (row * CELL + k) as f32 / CELL as f32 * 0.5) / (w + ROWS as f32 * 0.5);
+                out[at(px, y)] = if !face {
+                    // торец к свету (слева) светлее
+                    if sa * ca > 0.0 { SIDE_LIT } else { SIDE }
+                } else if k == 0 && !on(c, row - 1) {
+                    EDGE
+                } else if k == CELL - 1 && !on(c, row + 1) {
+                    LOW
+                } else if (g - glint).abs() < 0.045 {
+                    GLINT
+                } else if ca.abs() < 0.6 {
+                    FACE_DIM
+                } else {
+                    FACE
+                };
+            }
         }
     }
-    v
-}
-
-/// один кадр: номера цветов N×N; turn — доля круга
-fn frame(turn: f32) -> Vec<u8> {
-    let (sa, ca) = (turn * std::f32::consts::TAU).sin_cos();
-    let (st, ct) = 0.24f32.sin_cos();
-    let (w, h) = (KANJI[0].len() as f32, KANJI.len() as f32 - 1.0);
-    let unit = N as f32 * 0.82 / h;
-    // из камеры в знак: сперва обратный наклон, потом обратный поворот вокруг вертикали
-    let back = |v: [f32; 3]| {
-        let (y, z) = (v[1] * ct + v[2] * st, -v[1] * st + v[2] * ct);
-        [v[0] * ca - z * sa, y, v[0] * sa + z * ca]
-    };
-    let d = back([0.0, 0.0, 1.0]);
-    let light = back([-0.42, -0.58, -0.70]);
-    let mut out = vec![0u8; (N * N) as usize];
-    for py in 0..N {
-        for px in 0..N {
-            let v = back([(px as f32 + 0.5 - N as f32 / 2.0) / unit, (py as f32 + 0.5 - N as f32 / 2.0) / unit, -30.0]);
-            let o = [v[0] + w / 2.0, v[1] + h / 2.0, v[2] + DEPTH as f32 / 2.0];
-            let Some(hit) = cast(o, d) else { continue };
-            let lam = light[hit.axis] * if hit.neg { -1.0 } else { 1.0 };
-            let k = (0.34 + 0.66 * lam.max(0.0)).min(1.0);
-            let step = ((k * (STEPS - 1) as f32).round() as usize).min(STEPS - 1);
-            // лицо — акцент, бока — глубокий тон, верх и кромки — светлый
-            let base = if hit.rim || hit.axis == 1 && hit.neg { 2 } else if hit.axis == 2 { 0 } else { 1 };
-            out[(py * N + px) as usize] = (1 + base * STEPS + step) as u8;
+    // контур: знак читается и на светлом, и на прозрачном фоне терминала
+    let solid = out.clone();
+    for y in 0..=top + ROWS * CELL {
+        for x in 0..N {
+            let near = [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|(dx, dy)| {
+                let (a, b) = (x + dx, y + dy);
+                (0..N).contains(&a) && (0..N).contains(&b) && solid[at(a, b)] != 0
+            });
+            if solid[at(x, y)] == 0 && near {
+                out[at(x, y)] = LINE;
+            }
+        }
+    }
+    // тень на полу: шириной с сам знак, края — шахматкой
+    let half = (w * ca.abs() + DEPTH * sa.abs()) * CELL as f32 / 2.0;
+    for (i, y) in (N - 3..N).enumerate() {
+        let h = half * [0.86, 1.0, 0.86][i];
+        for x in 0..N {
+            let d = (x as f32 + 0.5 - mid).abs();
+            if d < h * 0.8 || d < h && (x + y) % 2 == 0 {
+                out[at(x, y)] = SHADOW;
+            }
         }
     }
     out
@@ -132,6 +178,9 @@ pub fn apng(accent: &str, bright: &str, deep: &str, bg: &str) -> Result<Vec<u8>,
     e.set_animated(FRAMES, 0)?;
     e.set_frame_delay(DELAY, 1000)?;
     e.set_blend_op(png::BlendOp::Source)?;
+    // icat не смотрит на blend и кладёт кадр поверх прошлого: прозрачное не стирало, и кадры копились.
+    // «Очистить перед следующим» он понимает
+    e.set_dispose_op(png::DisposeOp::Background)?;
     let mut w = e.write_header()?;
     let mut row = vec![0u8; N as usize * 2];
     for i in 0..FRAMES {
@@ -157,10 +206,15 @@ mod tests {
 
     #[test]
     fn the_logo_turns_and_is_a_valid_animation() {
+        if let Ok(f) = std::env::var("YAMI_SPIN_OUT") {
+            std::fs::write(f, apng("#8ba4dc", "#b9cbf5", "#4a5a86", "#1a1618").unwrap()).unwrap();
+        }
         let a = apng("#c4161c", "#ff5a4e", "#5a0a0e", "#0b0908").unwrap();
         assert!(a.len() < 400_000, "{}", a.len());
         let r = png::Decoder::new(std::io::Cursor::new(&a)).read_info().unwrap();
         assert_eq!(r.info().animation_control().map(|c| c.num_frames), Some(FRAMES));
+        // без очистки kitty копит кадры друг на друге
+        assert_eq!(r.info().frame_control().map(|c| c.dispose_op), Some(png::DisposeOp::Background));
         let lit = |f: &[u8]| f.iter().filter(|c| **c != 0).count();
         let (front, edge) = (frame(0.0), frame(0.25));
         // анфас знак широкий, в профиль — тонкий, но не пропадает

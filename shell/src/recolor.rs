@@ -380,11 +380,18 @@ impl Cx {
     }
 }
 
+const FLAGS: [&str; 12] = ["--accent", "--kitty", "--fetch", "--fetch-preview", "--cursor", "--icons", "--cursor-to", "--profiles", "--fonts", "--templates", "--save-gsettings", "--revert"];
+
 /// `yami-shell recolor …`
 pub fn run(args: &[String]) -> i32 {
     use crate::{recolor_apps as a, recolor_art as art, recolor_tpl as tpl};
-    let cx = Cx::new();
     let first = args.first().map(String::as_str);
+    // незнакомый флаг — не файл палитры: молча перекрасил бы все программы в стандартный красный
+    if let Some(f) = first.filter(|f| f.starts_with('-') && !FLAGS.contains(f)) {
+        eprintln!("recolor: {f}: ? [PALETTE.json] {}", FLAGS.join(" "));
+        return 2;
+    }
+    let cx = Cx::new();
     let report = |what: &str, r: Res| {
         if let Err(e) = r {
             eprintln!("recolor: {what}: {e}");
@@ -466,6 +473,11 @@ mod tests {
         assert_eq!(p.g("accent"), "#c4161c");
         assert_eq!(p.hi(), "#ffffff");
         assert!(derive("#c4161c", 1.0, true).light());
+    }
+
+    #[test]
+    fn unknown_flags_touch_nothing() {
+        assert_eq!(run(&["--help".to_string()]), 2);
     }
 
     #[test]

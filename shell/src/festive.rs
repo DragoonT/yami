@@ -428,7 +428,8 @@ fn greeting(d: &Tm) -> Option<(String, &'static str)> {
     Some(if d.mon == 12 { ((d.year + 1).to_string(), "с наступающим!") } else { (d.year.to_string(), "с новым годом!") })
 }
 
-/// живая поверхность: два буфера, у каждого — что на нём нарисовано
+/// живая поверхность: буферы, у каждого — что на нём нарисовано. Обычно хватает одного: композитор
+/// забирает кадр в текстуру и сразу возвращает буфер; держит — заводится второй
 pub struct Live {
     field: Option<Field>,
     show: Option<Show>,
@@ -548,12 +549,7 @@ impl App {
         if !same || s.pool.is_none() {
             live.bufs.clear();
             live.last.clear();
-            let Some(mut pool) = need.checked_mul(2).and_then(|n| SlotPool::new(n, &self.shm).ok()) else { return };
-            for _ in 0..2 {
-                let Ok((buf, px)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-                px.fill(0);
-                live.bufs.push(Frame { buf, rects: vec![], drift: vec![0; (w / DRIFT + 1) as usize] });
-            }
+            let Ok(pool) = SlotPool::new(need, &self.shm) else { return };
             s.pool = Some(pool);
             if s.kind == SKind::Fireworks {
                 live.show = Some(Show::new(w, h));
@@ -562,7 +558,16 @@ impl App {
             }
         }
         let Some(pool) = s.pool.as_mut() else { return };
-        let Some(i) = live.bufs.iter().position(|b| pool.canvas(&b.buf).is_some()) else { return };
+        let i = match live.bufs.iter().position(|b| pool.canvas(&b.buf).is_some()) {
+            Some(i) => i,
+            None if live.bufs.len() < 2 => {
+                let Ok((buf, px)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+                px.fill(0);
+                live.bufs.push(Frame { buf, rects: vec![], drift: vec![0; (w / DRIFT + 1) as usize] });
+                live.bufs.len() - 1
+            }
+            None => return,
+        };
         let fr = &mut live.bufs[i];
         let Some(bytes) = pool.canvas(&fr.buf) else { return };
         // SAFETY: слот выровнен SlotPool до 64 байт; align_to сам отдаёт только выровненную середину

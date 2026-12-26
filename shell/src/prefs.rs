@@ -142,10 +142,10 @@ impl App {
             if s != self.st.set {
                 // правка извне (своя тема, yami config set, руками): шрифты и курсор программ
                 // recolor перекрашивает сам только со сменой палитры — их входы сверяем отдельно
-                let fonts = |s: &Settings| (s.font_ui.clone(), s.font_mono.clone(), s.font_pt, s.font_size, s.browser_font, s.browser_menus);
+                let fonts = |s: &Settings| (s.font_ui.clone(), s.font_mono.clone(), s.font_pt, s.font_mono_pt, s.font_size, s.browser_font, s.browser_menus);
                 let cursor = |s: &Settings| (s.cursor.clone(), s.cursor_size);
                 let kitty = |s: &Settings| (s.theme_enabled("kitty"), s.kitty_pixel);
-                let fetch = |s: &Settings| (s.theme_enabled("fastfetch"), s.fetch_full);
+                let fetch = |s: &Settings| (s.theme_enabled("fastfetch"), s.fetch_full, s.fetch_spin);
                 let (kitty0, fetch0) = (kitty(&self.st.set), fetch(&self.st.set));
                 let (f0, c0, pal0) = (fonts(&self.st.set), cursor(&self.st.set), self.palette_written.clone());
                 self.st.set = s;

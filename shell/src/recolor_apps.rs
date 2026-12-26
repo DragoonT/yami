@@ -378,8 +378,36 @@ fn ui_font(cx: &Cx) -> (String, i64) {
 fn terminal_font(cx: &Cx, pt: i64) -> (String, i64) {
     let own = cx.s("fontMono").trim();
     let mono = if own.is_empty() { mono_font(cx) } else { own.to_owned() };
-    let size = if mono == "Monocraft" || mono == "Terminess Nerd Font Mono" { cx.font_px() * 3 / 4 } else { pt.max(11) };
+    let size = match cx.n("fontMonoPt") {
+        0 if mono == "Monocraft" || mono == "Terminess Nerd Font Mono" => cx.font_px() * 3 / 4,
+        0 => pt.max(11),
+        v => v,
+    };
     (mono, size)
+}
+
+/// «Inter:style=SemiBold» из настроек → семейство и начертание
+fn face_of(name: &str) -> (&str, &str) {
+    name.split_once(":style=").unwrap_or((name, ""))
+}
+
+/// имя для GTK (Pango): начертание — просто словом после семейства
+fn pango(name: &str) -> String {
+    let (f, s) = face_of(name);
+    if s.is_empty() { f.to_string() } else { format!("{f} {s}") }
+}
+
+/// шрифт для qt6ct: начертание — последним полем, у обычного его нет
+fn qfont(name: &str, size: i64) -> String {
+    let (f, s) = face_of(name);
+    let tail = if s.is_empty() { String::new() } else { format!(",{s}") };
+    format!("\"{f},{size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1{tail}\"")
+}
+
+/// строки шрифта для kitty: начертание он принимает отдельным словом (0.36+)
+fn kitty_face(name: &str) -> String {
+    let (f, s) = face_of(name);
+    if s.is_empty() { f.to_string() } else { format!("family=\"{f}\" style=\"{s}\"") }
 }
 
 /// GTK 3/4, gsettings, qt6ct, kitty: шрифты из настроек шелла. Пиксельные — ровно по своей сетке
@@ -389,21 +417,20 @@ pub fn fonts(cx: &Cx, _p: &P) -> Res {
     let (mono, mono_pt) = terminal_font(cx, pt);
     if cx.on("gtk") {
         for v in gtk_dirs() {
-            ini_set(&cx.cfg.join(format!("gtk-{v}/settings.ini")), "gtk-font-name", &format!("{fam} {pt}"), "[Settings]")?;
+            ini_set(&cx.cfg.join(format!("gtk-{v}/settings.ini")), "gtk-font-name", &format!("{} {pt}", pango(&fam)), "[Settings]")?;
         }
     }
     let qt = cx.cfg.join("qt6ct/qt6ct.conf");
     if cx.on("qt") && qt.exists() {
-        let q = |f: &str, size: i64| format!("\"{f},{size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1\"");
         let t = std::fs::read_to_string(&qt)?;
-        let t = set_lines(&t, |l| l.starts_with("general="), &format!("general={}", q(&fam, pt)));
-        let t = set_lines(&t, |l| l.starts_with("fixed="), &format!("fixed={}", q(&mono, mono_pt)));
+        let t = set_lines(&t, |l| l.starts_with("general="), &format!("general={}", qfont(&fam, pt)));
+        let t = set_lines(&t, |l| l.starts_with("fixed="), &format!("fixed={}", qfont(&mono, mono_pt)));
         write(&qt, &t)?;
     }
     if cx.on("gtk") && which("gsettings") {
-        gs_set("font-name", &format!("{fam} {pt}"));
-        gs_set("document-font-name", &format!("{fam} {pt}"));
-        gs_set("monospace-font-name", &format!("{mono} {mono_pt}"));
+        gs_set("font-name", &format!("{} {pt}", pango(&fam)));
+        gs_set("document-font-name", &format!("{} {pt}", pango(&fam)));
+        gs_set("monospace-font-name", &format!("{} {mono_pt}", pango(&mono)));
     }
     if cx.on("kitty") && kitty_pixel(cx) {
         kitty_font(cx, &mono, mono_pt)?;
@@ -413,7 +440,7 @@ pub fn fonts(cx: &Cx, _p: &P) -> Res {
 
 fn kitty_font(cx: &Cx, mono: &str, size: i64) -> Res {
     let marker = kitty_font_marker();
-    kitty_write(&cx.cfg.join("kitty/yami-font.conf"), &marker, &format!("{marker}\nfont_family {mono}\nfont_size {size}.0\n"))
+    kitty_write(&cx.cfg.join("kitty/yami-font.conf"), &marker, &format!("{marker}\nfont_family {}\nfont_size {size}.0\n", kitty_face(mono)))
 }
 
 // ── терминалы ───────────────────────────────────────────────────────────────
@@ -1042,11 +1069,11 @@ pub fn fastfetch_take(dir: &Path) -> std::io::Result<()> {
     std::fs::rename(&main, &kept)
 }
 
-/// логотип: у kitty — крутящийся APNG, у остальных — кандзи полублоками
-fn fastfetch_logo(dir: &Path, p: &P) -> std::io::Result<PathBuf> {
+/// логотип: у kitty — крутящийся APNG (fetchSpin выключен — один кадр), у остальных — кандзи полублоками
+fn fastfetch_logo(cx: &Cx, dir: &Path, p: &P) -> std::io::Result<PathBuf> {
     if crate::proc::terminal() == "kitty" {
         let path = dir.join("yami-logo.png");
-        let data = crate::spin::apng(p.g("accent"), p.g("bright"), p.g("deep"), p.g("bg")).map_err(std::io::Error::other)?;
+        let data = crate::spin::apng(p.g("accent"), p.g("bright"), p.g("deep"), p.g("bg"), cx.on_by_default("fetchSpin")).map_err(std::io::Error::other)?;
         yami_px::paths::write_atomic_bytes(&path, &data)?;
         return Ok(path);
     }
@@ -1082,8 +1109,8 @@ pub fn fastfetch(cx: &Cx, p: &P) -> Res {
     if !missing(&target) && !fastfetch_managed(&target) {
         return Err(std::io::Error::other("fastfetch/yami.jsonc belongs to the user"));
     }
-    let logo = fastfetch_logo(&dir, p)?;
-    let body = fastfetch_config(p, &logo, cx.st.get("fetchFull").is_none_or(|v| truthy(Some(v))));
+    let logo = fastfetch_logo(cx, &dir, p)?;
+    let body = fastfetch_config(p, &logo, cx.on_by_default("fetchFull"));
     crate::config::write_atomic(&target, &body)?;
     let own = !managed && !missing(&main);
     if !own {
@@ -1098,9 +1125,9 @@ pub fn fastfetch_preview(cx: &Cx, p: &P) -> Res {
     }
     let dir = yami_px::paths::private_tmp("fastfetch")?;
     let result = (|| {
-        let logo = fastfetch_logo(&dir, p)?;
+        let logo = fastfetch_logo(cx, &dir, p)?;
         let profile = dir.join("yami.jsonc");
-        crate::config::write_atomic(&profile, &fastfetch_config(p, &logo, cx.st.get("fetchFull").is_none_or(|v| truthy(Some(v)))))?;
+        crate::config::write_atomic(&profile, &fastfetch_config(p, &logo, cx.on_by_default("fetchFull")))?;
         if std::process::Command::new("fastfetch").arg("--config").arg(profile).status()?.success() {
             Ok(())
         } else {

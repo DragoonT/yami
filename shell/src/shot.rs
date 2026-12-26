@@ -52,6 +52,8 @@ const TARGETS: &[&str] = &[
     "settings:wall-skwd",
     "settings:widgets",
     "settings:clock-font",
+    "settings:font-shell",
+    "settings:font-mono",
     "settings:look",
     "settings:anim",
     "settings:look-sets",
@@ -514,6 +516,10 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.sel_widget = 1;
             }
             st.dial_pick = None;
+            if let "font-shell" | "font-mono" = arg {
+                st.stab = "fonts";
+                crate::dialfont::mock(st, if arg == "font-mono" { crate::dialfont::MONO } else { crate::dialfont::SHELL });
+            }
             if arg == "clock-font" {
                 st.stab = "widgets";
                 st.set.widgets = vec![crate::config::Widget::new(1, "clock")];

@@ -125,6 +125,8 @@ pub struct Surf {
     pub input_set: Option<Vec<R>>,
     /// обои: буфер отдан и больше не нужен
     pub release_pool: bool,
+    /// когда рисовалась последний раз: большой буфер простаивающей поверхности отдаётся (render.rs)
+    pub used: Instant,
     /// ещё ни разу не рисовалась: анимация появления считается от первого кадра
     pub fresh: bool,
     /// размытие фона через ext-background-effect: объект и отданный композитору регион
@@ -234,8 +236,12 @@ pub enum Msg {
     Restyled,
     /// превью наборов значков и курсоров (iconsets.rs)
     Sets(Box<crate::iconsets::Sets>),
-    /// установленные шрифты с цифрами (dialfont.rs)
-    Dials(Vec<crate::dialfont::Family>),
+    /// установленные шрифты для открытого списка (dialfont.rs)
+    Dials(u32, Vec<crate::dialfont::Family>),
+    /// свой файл шрифта или Monocraft поставлен: кому он, что вышло (None — передумали), закрывались ли
+    /// настройки (fontfiles.rs)
+    FontAdded(Option<u32>, Option<Result<Vec<String>, String>>, bool),
+    FontGone(String, Result<(), String>),
     /// свой набор поставлен (имена) или нет; None — выбор отменён
     SetAdded(Option<Result<Vec<String>, String>>),
     /// кадры шторки готовы: номер включения, картинки по мониторам
@@ -357,7 +363,12 @@ pub struct State {
     pub weather_field: Field,
     pub weather_ui: crate::weather::WeatherUi,
     /// вкладка «шрифты»: поле «свой шрифт» (#42)
-    pub font_field: Field,
+    /// итог последней установки шрифта, идёт ли загрузка, о каком спрошено «убрать?»
+    pub font_note: String,
+    pub font_busy: bool,
+    /// когда переписать шрифты программ (fonttab.rs)
+    pub fonts_due: Option<Instant>,
+    pub font_ask: String,
     /// живой поиск вкладок настроек (settings.rs)
     pub set_search: Field,
     /// телефон: состояние службы yami-connect и поля вкладки (phone.rs, phonetab.rs)
@@ -688,7 +699,10 @@ impl State {
             weather_try: None,
             weather_field: Field::default(),
             weather_ui: Default::default(),
-            font_field: Field::default(),
+            font_note: String::new(),
+            font_busy: false,
+            fonts_due: None,
+            font_ask: String::new(),
             set_search: Field::default(),
             phone: Default::default(),
             bak: Default::default(),
@@ -1122,6 +1136,7 @@ impl App {
                 input: None,
                 input_set: None,
                 release_pool: false,
+                used: Instant::now(),
                 fresh: true,
                 fx: None,
                 blur_set: vec![],

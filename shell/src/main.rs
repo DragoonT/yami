@@ -53,6 +53,7 @@ mod emoji;
 mod festive;
 mod finger;
 mod flow;
+mod fontfiles;
 mod fonttab;
 mod gameboost;
 mod games;

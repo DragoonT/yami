@@ -711,6 +711,8 @@ pub struct Settings {
     pub kitty_pixel: bool,
     /// кегль для не пиксельных шрифтов программ, pt: 0 — 11
     pub font_pt: i32,
+    /// кегль терминала, pt: 0 — по сетке пиксельного шрифта или 11
+    pub font_mono_pt: i32,
     /// браузеры Firefox-семейства: меню ПКМ, списки и подсказки в палитре
     pub browser_menus: bool,
     /// и пиксельный шрифт в интерфейсе браузера (не на страницах)
@@ -730,6 +732,8 @@ pub struct Settings {
     pub flows: Vec<crate::flow::Flow>,
     /// fastfetch с железом (процессор, видеокарта, память, диск, экран); иначе — короткий
     pub fetch_full: bool,
+    /// логотип fastfetch в kitty крутится; иначе стоит анфас
+    pub fetch_spin: bool,
     /// раскладки xkb через запятую («us,ru»); пусто — по языкам системы (keys::auto_layout)
     pub kb_layout: String,
     /// переключение раскладок: опция xkb (grp:alt_shift_toggle) или пусто — без сочетания
@@ -1144,6 +1148,7 @@ impl Default for Settings {
             font_mono: String::new(),
             kitty_pixel: true,
             font_pt: 0,
+            font_mono_pt: 0,
             browser_menus: true,
             browser_font: false,
             dock_pins: ["yami-files", "kitty", "librewolf", "firefox", "chromium", "org.telegram.desktop", "steam", "yami-view"].iter().map(|s| s.to_string()).collect(),
@@ -1155,6 +1160,7 @@ impl Default for Settings {
             custom_binds: vec![],
             flows: vec![],
             fetch_full: true,
+            fetch_spin: true,
             kb_layout: String::new(),
             kb_switch: "grp:alt_shift_toggle".into(),
             game_fullscreen: true,
@@ -1489,6 +1495,7 @@ impl Settings {
             }
         }
         self.font_pt = self.font_pt.clamp(0, 48);
+        self.font_mono_pt = self.font_mono_pt.clamp(0, 48);
         self.binds.retain(|_, k| k.is_empty() || crate::keys::key_ok(k));
         self.custom_binds.retain(|c| c.key.is_empty() || crate::keys::key_ok(&c.key));
         self.custom_binds.truncate(crate::keys::MAX_CUSTOM);

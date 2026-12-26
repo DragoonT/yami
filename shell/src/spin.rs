@@ -167,7 +167,7 @@ fn frame(t: f32) -> Vec<u8> {
 }
 
 /// анимированный PNG целиком
-pub fn apng(accent: &str, bright: &str, deep: &str, bg: &str) -> Result<Vec<u8>, png::EncodingError> {
+pub fn apng(accent: &str, bright: &str, deep: &str, bg: &str, spin: bool) -> Result<Vec<u8>, png::EncodingError> {
     let cols = colours(accent, bright, deep, bg);
     let mut out = vec![];
     let mut e = png::Encoder::new(&mut out, N as u32 * 2, N as u32 * 2);
@@ -175,15 +175,18 @@ pub fn apng(accent: &str, bright: &str, deep: &str, bg: &str) -> Result<Vec<u8>,
     e.set_depth(png::BitDepth::Eight);
     e.set_palette(cols.concat());
     e.set_trns(vec![0u8]);
-    e.set_animated(FRAMES, 0)?;
-    e.set_frame_delay(DELAY, 1000)?;
-    e.set_blend_op(png::BlendOp::Source)?;
-    // icat не смотрит на blend и кладёт кадр поверх прошлого: прозрачное не стирало, и кадры копились.
-    // «Очистить перед следующим» он понимает
-    e.set_dispose_op(png::DisposeOp::Background)?;
+    let frames = if spin { FRAMES } else { 1 };
+    if spin {
+        e.set_animated(FRAMES, 0)?;
+        e.set_frame_delay(DELAY, 1000)?;
+        e.set_blend_op(png::BlendOp::Source)?;
+        // icat не смотрит на blend и кладёт кадр поверх прошлого: прозрачное не стирало, и кадры копились.
+        // «Очистить перед следующим» он понимает
+        e.set_dispose_op(png::DisposeOp::Background)?;
+    }
     let mut w = e.write_header()?;
     let mut row = vec![0u8; N as usize * 2];
-    for i in 0..FRAMES {
+    for i in 0..frames {
         let f = frame(i as f32 / FRAMES as f32);
         let mut big = Vec::with_capacity((N * N * 4) as usize);
         for y in 0..N as usize {
@@ -207,9 +210,9 @@ mod tests {
     #[test]
     fn the_logo_turns_and_is_a_valid_animation() {
         if let Ok(f) = std::env::var("YAMI_SPIN_OUT") {
-            std::fs::write(f, apng("#8ba4dc", "#b9cbf5", "#4a5a86", "#1a1618").unwrap()).unwrap();
+            std::fs::write(f, apng("#8ba4dc", "#b9cbf5", "#4a5a86", "#1a1618", true).unwrap()).unwrap();
         }
-        let a = apng("#c4161c", "#ff5a4e", "#5a0a0e", "#0b0908").unwrap();
+        let a = apng("#c4161c", "#ff5a4e", "#5a0a0e", "#0b0908", true).unwrap();
         assert!(a.len() < 400_000, "{}", a.len());
         let r = png::Decoder::new(std::io::Cursor::new(&a)).read_info().unwrap();
         assert_eq!(r.info().animation_control().map(|c| c.num_frames), Some(FRAMES));
@@ -220,5 +223,9 @@ mod tests {
         // анфас знак широкий, в профиль — тонкий, но не пропадает
         assert!(lit(&front) > lit(&edge) && lit(&edge) > 400, "{} {}", lit(&front), lit(&edge));
         assert_eq!(frame(0.0), frame(1.0));
+        // не крутится — обычный PNG того же размера, без анимации
+        let s = apng("#c4161c", "#ff5a4e", "#5a0a0e", "#0b0908", false).unwrap();
+        let r = png::Decoder::new(std::io::Cursor::new(&s)).read_info().unwrap();
+        assert!(r.info().animation_control().is_none() && r.info().width == N as u32 * 2);
     }
 }

@@ -47,6 +47,8 @@ impl App {
         self.wlr_tick();
         self.old_kb.retain(|k| k.1.elapsed().as_secs() < 5);
         reap_inherited();
+        self.pools_rest();
+        self.fonts_tick();
         let now = Instant::now();
         // старт позади (конфиги, темы значков, шрифты, все модули) или окно закрыто полминуты
         // назад: их код больше не исполняется — из памяти; нужное вернётся из кеша страниц

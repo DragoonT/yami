@@ -399,7 +399,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.cv.push_clip(R::new(body.x - 4, body.y - 4, body.w + 8, body.h + 8));
     ui.cv.reach = i32::MIN;
     crate::setsearch::glow(ui, st, R::new(body.x, body.y - off, body.w, body.h));
-    match st.dial_pick.as_ref().filter(|_| matches!(tb.id, "widgets" | "fonts")) {
+    match st.dial_pick.as_ref().filter(|_| matches!(tb.id, "widgets" | "fonts" | "color-apps")) {
         Some(p) => crate::dialfont::draw(ui, st, p, R::new(body.x, body.y - off, body.w, body.h)),
         None => (tb.draw)(ui, st, R::new(body.x, body.y - off, body.w, body.h)),
     }
@@ -541,12 +541,16 @@ pub fn num_btn(ui: &mut Ui, r: R, label: &str, v: i32, key: &'static str) {
 
 /// то же со своими действиями «меньше» и «больше» (щелчок по полю и колесо — «больше»)
 pub fn num_act(ui: &mut Ui, r: R, label: &str, v: i32, minus: Act, plus: Act) {
+    num_text(ui, r, label, &format!("{v}"), minus, plus);
+}
+
+/// то же с готовой подписью значения («авто», «12 pt»)
+pub fn num_text(ui: &mut Ui, r: R, label: &str, val: &str, minus: Act, plus: Act) {
     ui.note(label, "", r);
     let t = ui.t;
     let hov = ui.hover(r);
     ui.cv.pxbox(r, &BoxStyle::new(if hov { t.surface_hi } else { t.surface }, if hov { t.red } else { t.border }).bevel(true));
-    let val = format!("{v}");
-    let vw = ui.f.width(PX, &val).max(28) + 8;
+    let vw = ui.f.width(PX, val).max(28) + 8;
     let ctrl_w = vw + 36;
     ui.text_in(PX, R::new(r.x + 8, r.y, (r.w - ctrl_w - 10).max(20), r.h), label, t.text_dim);
     ui.zone(r, plus.clone(), Cur::Pointer);
@@ -556,7 +560,7 @@ pub fn num_act(ui: &mut Ui, r: R, label: &str, v: i32, minus: Act, plus: Act) {
     }
     ui.zone(l, minus, Cur::Pointer);
     ui.zone(rr, plus, Cur::Pointer);
-    ui.cv.text_center(ui.f, PX, R::new(l.right(), r.y, rr.x - l.right(), r.h), &val, t.text);
+    ui.cv.text_center(ui.f, PX, R::new(l.right(), r.y, rr.x - l.right(), r.h), val, t.text);
 }
 
 /// кнопка выбора: подпись слева, значение справа; подписи — всё место, что значение не заняло
@@ -672,8 +676,6 @@ impl App {
                         } else {
                             self.weather_search();
                         }
-                    } else if f == "font_own" {
-                        self.font_cycle("font_own_shell");
                     } else if f == "kb_layout" {
                         self.settings_click(&Act::SCycle("kb_apply"));
                     } else if f == "key_cmd" {
@@ -720,7 +722,6 @@ impl App {
                         "game_apps" => &mut self.st.game_field,
                         "night_geo" => &mut self.st.geo_field,
                         "weather_city" => &mut self.st.weather_field,
-                        "font_own" => &mut self.st.font_field,
                         "bak_label" => &mut self.st.bak.label,
                         "ws_labels" => &mut self.st.bar_ed.labels,
                         "kb_layout" => &mut self.st.keys.lay,

@@ -98,6 +98,7 @@ impl App {
             };
             s.pool = SlotPool::new(cap, &self.shm).ok();
         }
+        s.used = Instant::now();
         let Some(pool) = s.pool.as_mut() else {
             self.surfs.insert(id, s);
             return;
@@ -299,6 +300,25 @@ impl App {
         self.surfs.insert(id, s);
         if let Some(out) = curtain {
             self.curtain_drawn(id, &out);
+        }
+    }
+}
+
+/// буфер меньше этого не стоит возни: бар и доки рисуются каждую минуту
+const IDLE_POOL: usize = 512 << 10;
+const IDLE: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl App {
+    /// вернуть память больших поверхностей, которые стоят без движения. Пул растёт до четырёх кадров
+    /// (рабочий стол на весь экран — 32 МБ) и раньше так и держался до закрытия; кадр на экране живёт
+    /// у композитора, а новый пул — один вызов memfd
+    pub(crate) fn pools_rest(&mut self) {
+        for s in self.surfs.values_mut() {
+            let idle = s.configured && !s.dirty && !s.anim && !s.frame_pending && s.used.elapsed() > IDLE;
+            // частицы (festive.rs) дописывают свой кадр, им буфер нужен целым
+            if idle && !matches!(s.kind, SKind::WallFx | SKind::Fireworks) && s.pool.as_ref().is_some_and(|p| p.len() > IDLE_POOL) {
+                s.pool = None;
+            }
         }
     }
 }

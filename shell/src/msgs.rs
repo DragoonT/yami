@@ -278,7 +278,9 @@ impl App {
                     self.dirty(&SKind::Modal);
                 }
             }
-            Msg::Dials(l) => self.dial_list(l),
+            Msg::Dials(t, l) => self.dial_list(t, l),
+            Msg::FontAdded(t, r, reopen) => self.font_added(t, r, reopen),
+            Msg::FontGone(f, r) => self.font_gone(&f, r),
             Msg::SetAdded(r) => self.sets_added(r),
             Msg::TrashWiped(err) => {
                 if let Some(e) = err {

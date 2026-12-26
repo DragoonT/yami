@@ -243,7 +243,7 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
                 pick("clock_style", CLOCK_STYLES, &w.clock_style),
             ));
             if w.clock_style != "analog" {
-                items.push(MItem::new(&crate::tf!("шрифт: {}", "font: {}", "fonte: {}", crate::dialfont::shown(&w.clock_font)), "font", MAct::DialFont(id)));
+                items.push(MItem::new(&crate::tf!("шрифт: {}", "font: {}", "fonte: {}", crate::dialfont::shown(&w.clock_font)), "text", MAct::DialFont(id)));
             }
             items.push(MItem::chips(
                 "слой",

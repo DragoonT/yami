@@ -40,7 +40,14 @@ impl App {
             Act::News(a) => self.news_click(*a),
             Act::FPick(id) => self.dial_pick(*id),
             Act::FSet(n) => self.dial_set(n.clone()),
-            Act::FStyle => self.dial_style(),
+            Act::FStyle(d) => self.dial_style(*d),
+            Act::FAdd => {
+                let to = self.st.dial_pick.as_ref().map(|p| p.target);
+                self.font_add(to);
+            }
+            Act::FGet => self.font_get(),
+            Act::FAsk(n) => self.st.font_ask = n.clone(),
+            Act::FDel(n) => self.font_del(n),
             Act::FClose => self.dial_close(),
             Act::SSetAsk(n) => self.st.sets_ask = (!n.is_empty()).then(|| n.clone()),
             Act::SSetDel(n) => self.sets_del(n),
@@ -62,6 +69,7 @@ impl App {
             }
             Act::SWs(k, d) => self.ws_set(k, *d),
             Act::SWsComp(k) => self.ws_comp(k),
+            Act::SNum(k, d) if k.starts_with("font_") => self.font_step(k, *d),
             Act::SNum(k, d) => {
                 s.step_num(k, *d);
                 self.settings_changed();
@@ -332,10 +340,6 @@ impl App {
                 self.settings_changed();
                 self.apply_cursor();
             }
-            Act::SCycle(k) if k.starts_with("font_") && *k != "font_size" => {
-                let k: &str = k;
-                return self.font_cycle(k);
-            }
             Act::SPlace(k, v) => {
                 match *k {
                     "bar_pos" => s.bar_pos = v.to_string(),
@@ -503,16 +507,6 @@ impl App {
                 }
                 "open_setup" => self.welcome_open("modules"),
                 "open_welcome" => self.welcome_open("hello"),
-                "font_size" => {
-                    s.font_size = match s.font_size {
-                        0 => 16,
-                        16 => 24,
-                        24 => 32,
-                        _ => 0,
-                    };
-                    self.settings_changed();
-                    self.apply_fonts();
-                }
                 "hex_apply" => self.apply_hex(),
                 "theme_dark" | "theme_light" => {
                     s.light = *k == "theme_light";
@@ -531,6 +525,11 @@ impl App {
                     if *k != "fetch_own" {
                         s.fetch_full = *k == "fetch_full";
                     }
+                    self.settings_changed();
+                    self.terminal_recolor("fastfetch");
+                }
+                "fetch_spin" => {
+                    s.fetch_spin = !s.fetch_spin;
                     self.settings_changed();
                     self.terminal_recolor("fastfetch");
                 }

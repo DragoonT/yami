@@ -329,7 +329,7 @@ pub fn install(src: &Path) -> Result<Vec<String>, String> {
 /// архив в папку to. bsdtar и GNU tar не пишут за её пределы (`..` и абсолютные пути режутся),
 /// unzip — тоже; перед и после распаковки проверяем лимиты (защита от zip-bomb), права и убираем
 /// внешние ссылки и спецфайлы
-fn unpack(src: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn unpack(src: &Path, to: &Path) -> Result<(), String> {
     let abs = std::fs::canonicalize(src).unwrap_or_else(|_| src.to_path_buf());
     let low = abs.to_string_lossy().to_lowercase();
     let mut c = if crate::proc::have("bsdtar") {

@@ -122,7 +122,7 @@ fn split_conf() -> i32 {
                 || k.starts_with("theme")
                 || k.starts_with("agent")
                 || k.starts_with("portal")
-                || matches!(k, "managePortals" | "kittyPixel" | "fetchFull" | "browserMenus" | "browserFont")
+                || matches!(k, "managePortals" | "kittyPixel" | "fetchFull" | "fetchSpin" | "browserMenus" | "browserFont")
         }),
     ];
     let mut assigned = std::collections::HashSet::new();

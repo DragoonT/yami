@@ -48,12 +48,18 @@ OUT="${KEEP:-$NEST_DIR/out}"
 mkdir -p "$OUT" "$NEST_DIR/run" "$NEST_DIR/home/.config/yami" "$NEST_DIR/home/.config/niri" "$NEST_DIR/bin" "$NEST_DIR/home/Desktop"
 chmod 700 "$NEST_DIR/run"
 ln -s "$BIN" "$NEST_DIR/bin/yami-shell"
+# the phone service would announce itself to the real network
+ln -s "$(command -v true)" "$NEST_DIR/bin/yami-connect"
 pids=()
 cleanup() {
   # only what this script started: the nested compositor takes its clients with it
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
   sleep 0.2
   for p in "${pids[@]}"; do kill -9 "$p" 2>/dev/null; done
+  # and what the shell started on its own (setsid): known by the runtime dir of this run
+  for p in $(pgrep -u "$UID"); do
+    grep -qzxF "XDG_RUNTIME_DIR=$NEST_DIR/run" "/proc/$p/environ" 2>/dev/null && [[ $p != "$$" && $p != "$BASHPID" ]] && kill "$p" 2>/dev/null
+  done
   rm -rf "$NEST_DIR"
 }
 trap cleanup EXIT

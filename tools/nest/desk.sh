@@ -1,6 +1,6 @@
 # Desk mode and desktop icons in a live niri (sourced by tools/nest.sh): title bars stay on their windows,
 # maximize and back, renaming by F2 and from the menu without a click into the field.
-# set: {"deskIcons": true}
+# set: {"deskIcons": true, "deskHome": false, "deskTrash": false}
 win() { wm --json focused-window | grep -o "\"$1\":\[[^]]*\]" | grep -o "[0-9.-]*,[0-9.-]*" | sed "s/\.[0-9]*//g"; }
 pos() { win tile_pos_in_workspace_view; }
 size() { win tile_size; }

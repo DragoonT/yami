@@ -463,8 +463,8 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
         let hov = ui.hover(b);
         x += b.w + gap;
         ui.zone(b, Act::STab(tb.id), Cur::Pointer);
-        // опущенный корешок, наведённый — на клетку выше, выбранный — во весь рост
-        let low = if on { ((1.0 - k) * 3.0).round() as i32 * PX2 } else if hov { 2 * PX2 } else { 3 * PX2 };
+        // опущенный корешок, выбранный — во весь рост; наведённый стоит на месте, только светлеет
+        let low = if on { ((1.0 - k) * 3.0).round() as i32 * PX2 } else { 3 * PX2 };
         let f = R::new(b.x, b.y + low, b.w, b.h - low);
         let c = if on { t.text_hi } else if hov { t.text } else { t.text_dim };
         if on {
@@ -485,18 +485,18 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
                 }
             }
         } else {
-            let fill = if hov { t.surface_hi } else { t.surface };
+            let fill = if hov { t.surface.lerp(t.surface_hi, 0.6) } else { t.surface };
             tab_shape(ui, f, fill);
             // свет по верхней грани — клетка в толщину
             let cut = 2 * PX2;
-            ui.cv.fill(R::new(f.x + cut, f.y, f.w - 2 * cut, 1), fill.lerp_rgb(C(0xffffffff), if hov { 0.3 } else { 0.12 }));
+            ui.cv.fill(R::new(f.x + cut, f.y, f.w - 2 * cut, 1), fill.lerp_rgb(C(0xffffffff), 0.12));
         }
         // подписи всех корешков — на одной строке, поднимается только сам корешок
         let cy = b.y + PX2 + b.h / 2 + 1;
         let mut tx = f.x + even(pad / 2);
         if icons {
             tx = f.x + 12;
-            ui.cv.icon(tb.icon, tx, cy - 7, 2, if on || hov { t.red } else { c });
+            ui.cv.icon(tb.icon, tx, cy - 7, 2, if on { t.red } else { c });
             tx += 21;
         }
         ui.text_in(PX, R::new(tx, cy - 12, w + 2, 24), tb.name, c);

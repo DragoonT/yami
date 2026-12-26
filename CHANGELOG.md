@@ -59,6 +59,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- **Settings tabs under the pointer** stay where they are and only get lighter.
 - **Carrying a window to another desk in desk mode**: with Win held it works in the overview again, a window in hand comes along when you switch the desk, and one dropped on a desk in the bar goes there.
 - **Title bars no longer lie over a window you drag by its own header** (Discord, browsers).
 - **Volume, brightness and layout panels are no longer cut at the bottom**: the key of the layout sits in the middle.

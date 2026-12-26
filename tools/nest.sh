@@ -31,7 +31,7 @@ SCRIPT=${1:?usage: tools/nest.sh [options] SCRIPT}
 SCRIPT="$(realpath "$SCRIPT")"
 # settings the scenario needs: its own «# set: {…}» line, --set replaces it
 [[ -n $SET ]] || SET="$(sed -n 's/^# set: //p' "$SCRIPT" | head -1)"
-SET="${SET:-{\}}"
+[[ -n $SET ]] || SET="{}"
 for c in sway swaymsg grim dbus-run-session; do command -v $c >/dev/null || { echo "nest: no $c" >&2; exit 2; }; done
 [[ $COMP == niri ]] && ! command -v niri >/dev/null && { echo "nest: no niri" >&2; exit 2; }
 if [[ -z $BIN ]]; then

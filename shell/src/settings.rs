@@ -1,17 +1,18 @@
-// Настройки: группы вкладок слева, содержимое справа. Всё применяется сразу и пишется в
+// Настройки: разделы слева, вкладки раздела полосой сверху, содержимое под ней. Всё применяется сразу и пишется в
 // ~/.config/yami/shell.json (его можно править и руками — шелл подхватит).
 //
-// Вкладка — строка в GROUPS: ключ, имя, значок, слова для поиска и функция рисования (каждая в
+// Раздел (Page) — несколько вкладок об одном; вкладка — строка в GROUPS: ключ, имя, значок, слова для поиска и функция рисования (каждая в
 // своём модуле). Содержимое листается колесом: сколько его, узнаём по зонам и строкам текста, что вкладка
 // нарисовала (Canvas::reach), так что новая строка настроек сама удлиняет прокрутку.
 
 use crate::app::{App, Modal, SKind, State};
 use crate::font::PX;
-use crate::gfx::{BoxStyle, R};
+use crate::gfx::{BoxStyle, C, R};
 use crate::ui::{Act, Cur, Ui};
 pub use crate::bartab::{BDrag, BarEd};
-use crate::settabs::{tab_about, tab_color, tab_input, tab_look, tab_notif, tab_shots, tab_system, tab_widgets, tab_windows};
+use crate::settabs::{tab_about, tab_apps, tab_color, tab_desk, tab_icons, tab_themes, tab_input, tab_look, tab_notif, tab_shots, tab_system, tab_widgets, tab_windows};
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+use std::time::Instant;
 
 pub const SIZE: (i32, i32) = (860, 620);
 const SIDE_W: i32 = 176;
@@ -36,66 +37,190 @@ const fn tab(id: &'static str, name: &'static str, icon: &'static str, find: &'s
     Tab { id, name, icon, find, draw, own_scroll: false }
 }
 
-/// группы по смыслу: внешний вид, рабочий стол, управление, устройства, система
-pub const GROUPS: &[(&str, &[Tab])] = &[
+/// раздел боковой колонки: одна или несколько вкладок полосой над содержимым
+pub struct Page {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub icon: &'static str,
+    pub tabs: &'static [Tab],
+}
+
+/// разделы по смыслу. Ключ вкладки не меняется, куда бы она ни переехала: он в IPC, в первой настройке,
+/// в карточках шелла
+pub const GROUPS: &[(&str, &[Page])] = &[
+    (
+        "",
+        &[
+            Page {
+                id: "home",
+                name: "главное",
+                icon: "spark",
+                tabs: &[
+                    tab("home", "главное", "spark", "главное начало быстро быстрые простые новичок язык тема home start quick basic beginner language início rápido básico iniciante idioma", crate::hometab::tab), // i18n-ok
+                ],
+            },
+        ],
+    ),
     (
         "внешний вид",
         &[
-            tab("color", "цвет", "drop", "палитра акцент цвет тема темы шаблон светлая тёмная стекло прозрачность плотность palette accent colour color theme themes template light dark glass opacity paleta destaque cor cores tema temas modelo claro escuro vidro transparência", tab_color), // i18n-ok
-            tab("wall", "обои", "image", "обои картинка фон папка миниатюры skwd skwd-wall видео обвести маска циферблат глубина объект wallpaper background image folder thumbnails picker video trace mask depth clock subject papel parede imagem fundo pasta miniaturas seletor vídeo", crate::wall::tab), // i18n-ok
-            tab("look", "вид", "eye", "пиксельность пиксели лёгкий режим слабый тормозит виртуалка эффекты развёртка размытие значки иконки курсор pixel pixelation lite slow lag vm animation effects reveal scanlines blur icons cursor visual aparência pixels pixelização leve lento animação efeitos desfoque ícones cursor", tab_look), // i18n-ok
-            tab("anim", "анимации", "spark", "анимации появление закрытие скорость длительность узор дизеринг развёртка шум диагональ блоки плавно сразу движение animations reveal open close speed duration pattern dither fade motion animações abrir fechar velocidade duração padrão movimento", crate::animtab::tab), // i18n-ok
-            tab("fx", "эффекты", "snow", "эффекты праздник новый год гирлянда снег снегопад дождь листья сакура светлячки салют обои погода сезон festive holiday new year garland snow rain leaves fireflies fireworks weather season effects efeitos festa ano novo neve chuva folhas fogos estação", crate::festive::tab), // i18n-ok
-            tab("fonts", "шрифты", "text", "шрифт размер браузер fonts size browser fonte fontes tamanho navegador", crate::fonttab::tab), // i18n-ok
-            tab("terminal", "терминал", "term", "терминал китти фастфетч kitty fastfetch terminal pixel", crate::fonttab::terminal_tab), // i18n-ok
+            Page {
+                id: "colors",
+                name: "цвета",
+                icon: "drop",
+                tabs: &[
+                    tab("color", "палитра", "drop", "палитра акцент цвет светлая тёмная тема стекло прозрачность плотность яркость palette accent colour color light dark theme glass opacity paleta destaque cor cores claro escuro vidro transparência", tab_color), // i18n-ok
+                    tab("color-themes", "темы", "save", "тема темы свои сохранить поделиться импорт экспорт файл темы theme themes save share import export tema temas salvar compartilhar", tab_themes), // i18n-ok
+                    tab("color-apps", "программы", "term", "терминал китти фастфетч шаблон шаблоны программы gtk qt kitty fastfetch terminal template templates apps starship btop vscode firefox modelo programas aplicativos", tab_apps), // i18n-ok
+                ],
+            },
+            Page {
+                id: "walls",
+                name: "обои",
+                icon: "image",
+                tabs: &[
+                    tab("wall", "картинка", "image", "обои картинка фон папка миниатюры skwd skwd-wall видео обвести маска циферблат глубина объект wallpaper background image folder thumbnails picker video trace mask depth clock subject papel parede imagem fundo pasta miniaturas seletor vídeo", crate::wall::tab), // i18n-ok
+                    tab("fx", "эффекты", "snow", "эффекты праздник новый год гирлянда снег снегопад дождь листья сакура светлячки салют обои погода сезон festive holiday new year garland snow rain leaves fireflies fireworks weather season effects efeitos festa ano novo neve chuva folhas fogos estação", crate::festive::tab), // i18n-ok
+                ],
+            },
+            Page {
+                id: "style",
+                name: "стиль",
+                icon: "eye",
+                tabs: &[
+                    tab("look", "вид", "eye", "пиксельность пиксели лёгкий режим слабый тормозит виртуалка развёртка размытие углы тень радиус pixel pixelation lite slow lag vm scanlines blur corners shadow radius visual aparência pixels pixelização leve lento desfoque cantos sombra", tab_look), // i18n-ok
+                    tab("icons", "значки", "grid", "значки иконки набор пиксельные окраска обводка клетка курсор удалить icons icon set pixel tint colour outline cell cursor remove ícones conjunto cor contorno célula cursor remover", tab_icons), // i18n-ok
+                    tab("anim", "анимации", "spark", "анимации появление закрытие скорость длительность узор дизеринг развёртка шум диагональ блоки плавно сразу движение animations reveal open close speed duration pattern dither fade motion animações abrir fechar velocidade duração padrão movimento", crate::animtab::tab), // i18n-ok
+                    tab("fonts", "шрифты", "text", "шрифт размер браузер fonts size browser fonte fontes tamanho navegador", crate::fonttab::tab), // i18n-ok
+                ],
+            },
         ],
     ),
     (
         "рабочий стол",
         &[
-            tab("bar", "бар", "menu", "бар модули часы разделитель плавающий плашка островки раздельный автоскрытие ширина центр трей стрелка температура bar modules clock separator floating pill islands split autohide width center tray arrow temperature barra módulos relógio separador flutuante largura centro bandeja temperatura", crate::bartab::tab_bar), // i18n-ok
-            tab("widgets", "виджеты", "grid", "виджеты график часы заметка widgets graph clock note widgets gráfico relógio nota", tab_widgets), // i18n-ok
-            tab("dock", "док", "dock", "док закреплённые замок волна углы метки счётчики панель задач dock pinned lock wave magnify corners badges taskbar fixados", crate::dockset::tab_dock), // i18n-ok
-            tab("windows", "окна", "float", "окна отступы плавающие стол рабочий стол значки ярлыки файлы корзина заголовки углы скругление рамка gaps floating stacking windows desktop icons shortcuts files trash titlebars corners rounded radius border janelas espaço flutuantes títulos desktop ícones atalhos cantos arredondados borda mosaico", tab_windows), // i18n-ok
-            tab("screens", "экраны", "screen", "экраны монитор разрешение частота масштаб vrr hz герц поворот автоповорот гироскоп display monitor resolution refresh scale rotation autorotate gyro telas tela monitor resolução frequência escala rotação", crate::displays::tab), // i18n-ok
-        ],
-    ),
-    (
-        "управление",
-        &[
-            tab("input", "ввод", "cursor", "ввод мышь тачпад курсор скорость прокрутка клик левша отключать печать dwt ускорение input mouse touchpad cursor speed scroll click left-handed accel entrada rato touchpad cursor velocidade rolagem clique canhoto aceleração", tab_input), // i18n-ok
-            Tab { own_scroll: true, ..tab("keys", "клавиши", "keys", "клавиши сочетания хоткеи раскладка keys shortcuts hotkeys layout keyboard teclas atalhos teclado layout disposição", crate::keys::tab) }, // i18n-ok
-            tab("shots", "скриншоты", "camera", "скриншоты снимок лупа screenshot loupe captura capturas tela imagem lupa", tab_shots), // i18n-ok
-            tab("games", "игры", "gamepad", "игры steam proton разрывы gamemode ntsync tearing games shader jogos jogo cortes shader", crate::games::tab), // i18n-ok
+            Page {
+                id: "panel",
+                name: "бар и док",
+                icon: "menu",
+                tabs: &[
+                    tab("bar", "модули", "menu", "бар модули часы разделитель плавающий плашка островки раздельный автоскрытие ширина центр трей стрелка температура bar modules clock separator floating pill islands split autohide width center tray arrow temperature barra módulos relógio separador flutuante largura centro bandeja temperatura", crate::bartab::tab_bar), // i18n-ok
+                    tab("bar-look", "вид бара", "eye", "бар край сверху снизу сбоку плавает островки раздельный ширина отступ автоскрытие разделитель часы bar edge top bottom side floating islands split width margin autohide separator clock barra borda flutuante largura margem", crate::bartab::tab_bar_look), // i18n-ok
+                    tab("bar-ws", "столы", "grid", "рабочие столы номера кубики римские значки окон workspaces numbers labels roman icons áreas de trabalho números", crate::workspaces::tab), // i18n-ok
+                    tab("dock", "док", "dock", "док закреплённые замок волна углы метки счётчики панель задач dock pinned lock wave magnify corners badges taskbar fixados", crate::dockset::tab_dock), // i18n-ok
+                ],
+            },
+            Page {
+                id: "desk",
+                name: "окна и стол",
+                icon: "float",
+                tabs: &[
+                    tab("windows", "окна", "float", "окна отступы плавающие заголовки углы скругление рамка трансляция скрыть прилипают gaps floating stacking windows titlebars corners rounded radius border cast hide snap janelas espaço flutuantes títulos cantos arredondados borda mosaico", tab_windows), // i18n-ok
+                    tab("desk", "рабочий стол", "folder", "рабочий стол значки ярлыки файлы корзина дом сетка сортировка desktop icons shortcuts files trash home grid sort área de trabalho ícones atalhos arquivos lixeira grade", tab_desk), // i18n-ok
+                    tab("widgets", "виджеты", "grid", "виджеты график часы заметка widgets graph clock note widgets gráfico relógio nota", tab_widgets), // i18n-ok
+                ],
+            },
+            Page {
+                id: "notif",
+                name: "уведомления",
+                icon: "bell",
+                tabs: &[
+                    tab("notif", "уведомления", "bell", "уведомления не беспокоить место история osd громкость яркость notifications do not disturb position history osd volume brightness notificações notificação perturbe posição histórico volume brilho", tab_notif), // i18n-ok
+                ],
+            },
+            Page {
+                id: "shots",
+                name: "скриншоты",
+                icon: "camera",
+                tabs: &[
+                    tab("shots", "скриншоты", "camera", "скриншоты снимок лупа screenshot loupe captura capturas tela imagem lupa", tab_shots), // i18n-ok
+                ],
+            },
+            Page {
+                id: "games",
+                name: "игры",
+                icon: "gamepad",
+                tabs: &[
+                    tab("games", "игры", "gamepad", "игры steam proton разрывы gamemode ntsync tearing games shader jogos jogo cortes shader", crate::games::tab), // i18n-ok
+                ],
+            },
         ],
     ),
     (
         "устройства",
         &[
-            tab("sound", "звук", "speaker", "звук громкость микрофон наушники колонки микшер программы выход вход разъём sound audio volume microphone headphones speaker mixer apps output input port som áudio volume microfone fones caixa misturador", crate::soundtab::tab), // i18n-ok
-            tab("net", "сеть", "wifi", "сеть wi-fi wifi интернет vpn кабель подключения пароль забыть network internet ethernet connections password forget rede internet cabo conexões senha esquecer", crate::nettab::tab), // i18n-ok
-            tab("bt", "bluetooth", "bt", "bluetooth блютуз наушники колонки мышь клавиатура сопряжение подключить забыть заряд bluetooth headphones speaker mouse keyboard pair connect forget battery fones caixa de som mouse teclado parear conectar esquecer bateria", crate::bttab::tab), // i18n-ok
-            tab("phone", "телефон", "phone", "телефон kde connect kdeconnect смартфон сопряжение уведомления буфер файлы найти пульт phone smartphone pair notifications clipboard files find remote celular telefone parear notificações área de transferência arquivos encontrar controle", crate::phonetab::tab), // i18n-ok
-            tab("finger", "отпечаток", "finger", "отпечаток пальца сканер fprintd замок блокировка fingerprint reader touch lock impressao digital leitor bloqueio", crate::finger::tab), // i18n-ok
+            Page {
+                id: "screens",
+                name: "экраны",
+                icon: "screen",
+                tabs: &[
+                    tab("screens", "экраны", "screen", "экраны монитор разрешение частота масштаб vrr hz герц поворот автоповорот гироскоп display monitor resolution refresh scale rotation autorotate gyro telas tela monitor resolução frequência escala rotação", crate::displays::tab), // i18n-ok
+                ],
+            },
+            Page {
+                id: "sound",
+                name: "звук",
+                icon: "speaker",
+                tabs: &[
+                    tab("sound", "звук", "speaker", "звук громкость микрофон наушники колонки микшер программы выход вход разъём sound audio volume microphone headphones speaker mixer apps output input port som áudio volume microfone fones caixa misturador", crate::soundtab::tab), // i18n-ok
+                ],
+            },
+            Page {
+                id: "link",
+                name: "сеть и связь",
+                icon: "wifi",
+                tabs: &[
+                    tab("net", "сеть", "wifi", "сеть wi-fi wifi интернет vpn кабель подключения пароль забыть network internet ethernet connections password forget rede internet cabo conexões senha esquecer", crate::nettab::tab), // i18n-ok
+                    tab("bt", "bluetooth", "bt", "bluetooth блютуз наушники колонки мышь клавиатура сопряжение подключить забыть заряд bluetooth headphones speaker mouse keyboard pair connect forget battery fones caixa de som mouse teclado parear conectar esquecer bateria", crate::bttab::tab), // i18n-ok
+                    tab("phone", "телефон", "phone", "телефон kde connect kdeconnect смартфон сопряжение уведомления буфер файлы найти пульт phone smartphone pair notifications clipboard files find remote celular telefone parear notificações área de transferência arquivos encontrar controle", crate::phonetab::tab), // i18n-ok
+                ],
+            },
+            Page {
+                id: "input",
+                name: "ввод",
+                icon: "keys",
+                tabs: &[
+                    tab("input", "мышь и касания", "cursor", "ввод мышь тачпад курсор скорость прокрутка клик левша отключать печать dwt ускорение input mouse touchpad cursor speed scroll click left-handed accel entrada rato touchpad cursor velocidade rolagem clique canhoto aceleração", tab_input), // i18n-ok
+                    Tab { own_scroll: true, ..tab("keys", "клавиши", "keys", "клавиши сочетания хоткеи раскладка keys shortcuts hotkeys layout keyboard teclas atalhos teclado layout disposição", crate::keys::tab) }, // i18n-ok
+                ],
+            },
         ],
     ),
     (
         "система",
         &[
-            tab("system", "система", "gear", "система язык сон блокировка ожидание ночной свет конфиг config system language idle sleep lock night light sistema idioma língua português brasileiro brasil suspender bloqueio inatividade luz noturna", tab_system), // i18n-ok
-            tab("flow", "автоматизация", "rotate", "автоматизация правила расписание когда сценарий время ночью батарея игра запуск программа automation rules schedule flow when night battery game autostart automação regras horário bateria jogo", crate::flow::tab), // i18n-ok
-            tab("notif", "уведомления", "bell", "уведомления не беспокоить место история osd громкость яркость notifications do not disturb position history osd volume brightness notificações notificação perturbe posição histórico volume brilho", tab_notif), // i18n-ok
-            tab("agents", "службы", "shield", "службы трей polkit порталы флешки телефоны автоподключение обложки тексты погода services tray portals automount drives phones covers lyrics weather serviços serviço bandeja portais discos telefones montagem capas letras clima", crate::agents::tab), // i18n-ok
-            tab("login", "экран входа", "lock", "экран входа вход логин greetd пользователи пароль numlock вуаль менеджер входа login screen greeter display manager users password numlock veil tela de login entrada greetd usuários senha numlock véu gerenciador de login", crate::login::tab), // i18n-ok
-            tab("backups", "копии", "save", "копии резервные бэкап сохранить вернуть восстановить экспорт импорт файл настройки backups backup save restore export import file settings cópias backup salvar restaurar exportar importar arquivo configurações", crate::backups::tab), // i18n-ok
-            tab("updates", "обновления", "down", "обновления версия откат updates version rollback atualizações atualizar versão reverter", crate::update::tab), // i18n-ok
-            tab("about", "о шелле", "about", "о шелле версия память about version memory sobre versão memória", tab_about), // i18n-ok
+            Page {
+                id: "system",
+                name: "система",
+                icon: "gear",
+                tabs: &[
+                    tab("system", "общее", "gear", "система язык сон блокировка ожидание ночной свет конфиг config system language idle sleep lock night light sistema idioma língua português brasileiro brasil suspender bloqueio inatividade luz noturna", tab_system), // i18n-ok
+                    tab("flow", "автоматизация", "rotate", "автоматизация правила расписание когда сценарий время ночью батарея игра запуск программа automation rules schedule flow when night battery game autostart automação regras horário bateria jogo", crate::flow::tab), // i18n-ok
+                    tab("agents", "службы", "shield", "службы трей polkit порталы флешки телефоны автоподключение обложки тексты погода services tray portals automount drives phones covers lyrics weather serviços serviço bandeja portais discos telefones montagem capas letras clima", crate::agents::tab), // i18n-ok
+                    tab("login", "экран входа", "lock", "экран входа вход логин greetd пользователи пароль numlock вуаль менеджер входа login screen greeter display manager users password numlock veil tela de login entrada greetd usuários senha numlock véu gerenciador de login", crate::login::tab), // i18n-ok
+                    tab("finger", "отпечаток", "finger", "отпечаток пальца сканер fprintd замок блокировка fingerprint reader touch lock impressao digital leitor bloqueio", crate::finger::tab), // i18n-ok
+                ],
+            },
+            Page {
+                id: "updates",
+                name: "обновления",
+                icon: "down",
+                tabs: &[
+                    tab("updates", "версия", "down", "обновления версия откат updates version rollback atualizações atualizar versão reverter", crate::update::tab), // i18n-ok
+                    tab("news", "что нового", "text", "что нового изменения список выпуск версия история changelog news release changes history novidades mudanças versão histórico", crate::newstab::tab), // i18n-ok
+                    tab("backups", "копии", "save", "копии резервные бэкап сохранить вернуть восстановить экспорт импорт файл настройки backups backup save restore export import file settings cópias backup salvar restaurar exportar importar arquivo configurações", crate::backups::tab), // i18n-ok
+                    tab("about", "о шелле", "about", "о шелле версия память about version memory sobre versão memória", tab_about), // i18n-ok
+                ],
+            },
         ],
     ),
 ];
 
+/// вкладки, которых больше нет, — где теперь их содержимое
+const MOVED: &[(&str, &str)] = &[("terminal", "color-apps"), ("cursor", "icons"), ("desktop", "desk"), ("changelog", "news")];
+
 /// подходит ли вкладка под строку поиска (по имени на текущем/исходном языке или ключевым словам)
-fn tab_matches(tb: &Tab, q: &str) -> bool {
+pub(crate) fn tab_matches(tb: &Tab, q: &str) -> bool {
     if q.is_empty() {
         return true;
     }
@@ -107,28 +232,47 @@ fn tab_matches(tb: &Tab, q: &str) -> bool {
 
 /// все вкладки подряд
 pub fn tabs() -> impl Iterator<Item = &'static Tab> {
+    pages().flat_map(|p| p.tabs.iter())
+}
+
+pub fn pages() -> impl Iterator<Item = &'static Page> {
     GROUPS.iter().flat_map(|g| g.1.iter())
+}
+
+/// раздел, в котором лежит вкладка
+pub fn page_of(id: &str) -> Option<&'static Page> {
+    pages().find(|p| p.tabs.iter().any(|t| t.id == id))
 }
 
 /// вкладка по ключу (из IPC, лаунчера, `shot settings:<id>`)
 pub fn find(id: &str) -> Option<&'static Tab> {
+    let id = MOVED.iter().find(|m| m.0 == id).map_or(id, |m| m.1);
     tabs().find(|t| t.id == id)
 }
 
-/// где рисовать содержимое (видимая часть) — общее для рисования и колеса
-fn body_rect(w: i32, h: i32, sw: i32) -> R {
+/// высота полосы вкладок раздела
+const STRIP_H: i32 = 38;
+
+/// где рисовать содержимое (видимая часть) — общее для рисования и колеса; strip — над ним полоса вкладок
+fn body_rect(w: i32, h: i32, sw: i32, strip: bool) -> R {
     let fr = R::new(0, 0, w - 6, h - 6);
-    R::new(1 + sw + 20, 48, fr.right() - sw - 1 - 48, fr.h - 64)
+    let top = if strip { STRIP_H } else { 0 };
+    R::new(1 + sw + 20, 48 + top, fr.right() - sw - 1 - 48, fr.h - 64 - top)
+}
+
+/// вкладки раздела, которые есть что показывать
+fn strip_of(st: &State) -> Vec<&'static Tab> {
+    page_of(st.stab).map(|p| p.tabs.iter().filter(|t| t.id == st.stab || show_tab(st, t.id, false)).collect()).unwrap_or_default()
 }
 
 /// высота видимой части вкладки (для `shot settings:ВКЛАДКА-end`: прокрутить до низа)
-pub fn view_h() -> i32 {
-    body_rect(SIZE.0, SIZE.1, SIDE_W).h
+pub fn view_h(st: &State) -> i32 {
+    body_rect(SIZE.0, SIZE.1, SIDE_W, strip_of(st).len() > 1).h
 }
 
 const FOOT_H: i32 = 34;
 
-fn show_tab(st: &State, id: &str, searching: bool) -> bool {
+pub(crate) fn show_tab(st: &State, id: &str, searching: bool) -> bool {
     st.mods_here.shows_with(id, st.set.show_all_tabs || searching)
 }
 
@@ -142,10 +286,10 @@ fn list_rect(h: i32, sw: i32, has_foot: bool) -> R {
     R::new(s.x, s.y + SEARCH_H, s.w, (s.h - SEARCH_H - foot).max(0))
 }
 
-/// ширина колонки вкладок: по самой длинной вкладке на языке интерфейса (немецкие длиннее
+/// ширина колонки вкладок: по самому длинному разделу на языке интерфейса (немецкие длиннее
 /// русских), не уже SIDE_W и не шире SIDE_W + 36; высоты от неё не зависят
-fn side_w(ui: &mut Ui, st: &State) -> i32 {
-    let longest = GROUPS.iter().flat_map(|g| g.1.iter()).filter(|tb| show_tab(st, tb.id, false)).map(|tb| ui.w(PX, tb.name)).max().unwrap_or(0);
+fn side_w(ui: &mut Ui) -> i32 {
+    let longest = pages().map(|p| ui.w(PX, p.name)).max().unwrap_or(0);
     // поля колонки 2×8, значок 14 + 7, по 8 у краёв кнопки
     (longest + 16 + 21 + 16).clamp(SIDE_W, SIDE_W + 36)
 }
@@ -184,7 +328,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.zone(R::new(1, 1, fr.w - 2, 30), Act::MDrag, Cur::Default);
     ui.ghost(R::new(fr.right() - 28, 5, 24, 22), "close", Act::CloseModal);
     // вкладки группами; сверху живой поиск, под ним прокручиваемый список с выровненными значками
-    let sw = side_w(ui, st);
+    let sw = side_w(ui);
     let side = side_rect(h, sw);
     ui.cv.fill(side, t.panel.alpha(0.5));
     ui.cv.fill(R::new(side.right(), side.y, 1, side.h), t.border);
@@ -202,28 +346,27 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let q = st.set_search.text.trim().to_lowercase();
     let searching = !q.is_empty();
     let mut y = list.y + 6 - st.stab_scroll;
-    let mut shown_any = false;
-    for (gname, tabs) in GROUPS {
-        let matched: Vec<&Tab> = tabs.iter().filter(|tb| show_tab(st, tb.id, searching) && tab_matches(tb, &q)).collect();
+    let here = page_of(st.stab).map(|p| p.id).filter(|_| !searching);
+    for (gname, pages) in GROUPS {
+        // раздел виден, если в нём есть что показать
+        let matched: Vec<(&Page, &Tab)> = pages.iter().filter_map(|p| p.tabs.iter().find(|tb| show_tab(st, tb.id, false)).map(|tb| (p, tb))).collect();
         if matched.is_empty() {
             continue;
         }
-        shown_any = true;
-        ui.cv.fill(R::new(list.x + 12, y + 8, 4, 4), t.red.alpha(0.75));
-        ui.text_in(PX, R::new(list.x + 22, y, list.w - 30, HEAD_H - 4), gname, t.text_faint);
-        y += HEAD_H;
-        for tb in matched {
+        if !gname.is_empty() {
+            ui.text_in(PX, R::new(list.x + 12, y, list.w - 20, HEAD_H - 4), gname, t.text_faint);
+            y += HEAD_H;
+        }
+        for (p, first) in matched {
             let r = R::new(list.x + 8, y, list.w - 16, ROW_H - 2);
-            ui.tab_button(r, tb.name, tb.icon, st.stab == tb.id, Act::STab(tb.id));
-            if st.stab == tb.id {
+            let on = here == Some(p.id);
+            ui.tab_button(r, p.name, p.icon, on, Act::STab(first.id));
+            if on {
                 ui.cv.fill(R::new(r.x - 8, r.y, 3, r.h), t.red);
             }
             y += ROW_H;
         }
         y += 6;
-    }
-    if !shown_any {
-        ui.text_in(PX, R::new(list.x + 12, list.y + 12, list.w - 24, 20), "ничего не нашлось", t.text_faint);
     }
     let side_full = y + st.stab_scroll - list.y;
     st.stab_h.set(side_full);
@@ -236,18 +379,123 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         let ic = if st.set.show_all_tabs { "eye" } else { "eye_off" };
         ui.button(R::new(side.x + 8, fy + 5, side.w - 16, 24), lbl, ic, crate::ui::Tone::Ghost, st.set.show_all_tabs, true, Act::SBool("show_all_tabs"));
     }
-    // содержимое: фон-зона для колеса, вкладка со сдвигом, полоса прокрутки справа
-    let body = body_rect(w, h, sw);
-    let tb = find(st.stab).unwrap_or(&GROUPS[0].1[0]);
-    let off = if tb.own_scroll { 0 } else { scroll_of(st) };
+    // содержимое: фон-зона для колеса, полоса вкладок раздела, вкладка со сдвигом, прокрутка справа
     ui.zone(R::new(side.right() + 1, 31, fr.right() - side.right() - 2, fr.h - 32), Act::SScroll, Cur::Default);
+    if searching {
+        let body = body_rect(w, h, sw, false);
+        ui.cv.push_clip(R::new(body.x - 4, body.y - 4, body.w + 8, body.h + 8));
+        let full = crate::setsearch::draw(ui, st, body, &q);
+        st.sscroll_h.set(full);
+        ui.cv.pop_clip();
+        return;
+    }
+    let tabs = strip_of(st);
+    let body = body_rect(w, h, sw, tabs.len() > 1);
+    if tabs.len() > 1 {
+        strip(ui, st, R::new(body.x, 42, body.w, 24), &tabs);
+    }
+    let tb = find(st.stab).unwrap_or(&GROUPS[0].1[0].tabs[0]);
+    let off = if tb.own_scroll { 0 } else { scroll_of(st) };
     ui.cv.push_clip(R::new(body.x - 4, body.y - 4, body.w + 8, body.h + 8));
     ui.cv.reach = i32::MIN;
-    (tb.draw)(ui, st, R::new(body.x, body.y - off, body.w, body.h));
+    crate::setsearch::glow(ui, st, R::new(body.x, body.y - off, body.w, body.h));
+    match st.dial_pick.as_ref().filter(|_| matches!(tb.id, "widgets" | "fonts")) {
+        Some(p) => crate::dialfont::draw(ui, st, p, R::new(body.x, body.y - off, body.w, body.h)),
+        None => (tb.draw)(ui, st, R::new(body.x, body.y - off, body.w, body.h)),
+    }
     let full = if tb.own_scroll { body.h } else { ui.cv.reach.saturating_add(off + 12 - body.y).max(body.h) };
     st.sscroll_h.set(full);
     ui.cv.pop_clip();
     scrollbar(ui, R::new(body.right() + 18, body.y, 4, body.h), body.h, full, off);
+}
+
+/// клетка рисунка вкладок — как у значков 7×7
+const PX2: i32 = 2;
+/// вкладка поднимается и растягивает черту, секунд
+const TAB_RISE: f32 = 0.18;
+
+/// корешок папки: верхние углы лесенкой, низ открыт
+fn tab_shape(ui: &mut Ui, r: R, c: C) {
+    if ui.cv.style.corners != yami_px::style::Corners::Notch {
+        // гладкие виды: их скругление, низ прячется под черту
+        ui.cv.push_clip(r);
+        ui.cv.notched(R::new(r.x, r.y, r.w, r.h + 12), 2, c);
+        ui.cv.pop_clip();
+        return;
+    }
+    for (row, cut) in [2, 1].into_iter().enumerate() {
+        ui.cv.fill(R::new(r.x + cut * PX2, r.y + row as i32 * PX2, r.w - 2 * cut * PX2, PX2), c);
+    }
+    ui.cv.fill(R::new(r.x, r.y + 2 * PX2, r.w, r.h - 2 * PX2), c);
+}
+
+/// полоса вкладок раздела — корешки папок по клеткам: выбранный выше остальных, в рамке акцента, сливается
+/// с содержимым (черта под ним разорвана), сверху от него сыплется пиксельный градиент. Не влезли
+/// (длинный язык) — без значков
+fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
+    let t = ui.t;
+    let ws: Vec<i32> = tabs.iter().map(|tb| ui.w(PX, tb.name)).collect();
+    let sum: i32 = ws.iter().sum();
+    let n = tabs.len() as i32;
+    let gap = 4;
+    let icons = sum + n * (21 + 24) + (n - 1) * gap <= r.w;
+    let pad = if icons { 45 } else { ((r.w - sum - (n - 1) * gap) / n).clamp(8, 24) };
+    // чётные ширины: рисунок остаётся на сетке клеток
+    let even = |v: i32| v + (v & 1);
+    // выбрали другую — корешок поднимается
+    let was = st.strip_at.get().0;
+    if was != st.stab {
+        st.strip_at.set((st.stab, (!was.is_empty() && tabs.iter().any(|x| x.id == was)).then(Instant::now)));
+    }
+    let k = match st.strip_at.get().1 {
+        Some(at) if st.set.anim() => (at.elapsed().as_secs_f32() / TAB_RISE).min(1.0),
+        _ => 1.0,
+    };
+    ui.anim |= k < 1.0;
+    let line = r.bottom() + 4;
+    ui.cv.fill(R::new(r.x, line, r.w, PX2), t.red.alpha(0.75));
+    let mut x = r.x;
+    for (tb, w) in tabs.iter().zip(ws) {
+        let on = tb.id == st.stab;
+        let b = R::new(x, r.y, even(w + pad), r.h + 4);
+        let hov = ui.hover(b);
+        x += b.w + gap;
+        ui.zone(b, Act::STab(tb.id), Cur::Pointer);
+        // опущенный корешок, наведённый — на клетку выше, выбранный — во весь рост
+        let low = if on { ((1.0 - k) * 3.0).round() as i32 * PX2 } else if hov { 2 * PX2 } else { 3 * PX2 };
+        let f = R::new(b.x, b.y + low, b.w, b.h - low);
+        let c = if on { t.text_hi } else if hov { t.text } else { t.text_dim };
+        if on {
+            let fill = t.panel.lerp_rgb(t.red, 0.16);
+            // тень вправо, рамка, начинка до самого содержимого
+            ui.cv.fill(R::new(f.right(), f.y + 3 * PX2, PX2, f.h - 3 * PX2), C(0xff000000).alpha(0.35));
+            tab_shape(ui, f, t.red);
+            tab_shape(ui, R::new(f.x + PX2, f.y + PX2, f.w - 2 * PX2, f.h), fill);
+            // градиент клетками: под рамкой через одну, ниже через три — и гаснет
+            for (row, step) in [(0, 2), (1, 4)] {
+                let y = f.y + (2 + row) * PX2;
+                let mut dx = (2 + row) * PX2;
+                while dx < f.w - 2 * PX2 {
+                    ui.cv.fill(R::new(f.x + dx, y, PX2, PX2), t.red.alpha(if row == 0 { 0.55 } else { 0.4 }));
+                    dx += step * PX2;
+                }
+            }
+        } else {
+            let fill = if hov { t.surface_hi } else { t.surface };
+            tab_shape(ui, f, fill);
+            // свет по верхней грани — клетка в толщину
+            let cut = 2 * PX2;
+            ui.cv.fill(R::new(f.x + cut, f.y, f.w - 2 * cut, 1), fill.lerp_rgb(C(0xffffffff), if hov { 0.3 } else { 0.12 }));
+        }
+        let cy = f.y + f.h / 2 + 1;
+        let mut tx = f.x + even(pad / 2);
+        if icons {
+            tx = f.x + 12;
+            ui.cv.icon(tb.icon, tx, cy - 7, 2, if on || hov { t.red } else { c });
+            tx += 21;
+        }
+        ui.text_in(PX, R::new(tx, cy - 12, w + 2, 24), tb.name, c);
+    }
 }
 
 impl App {
@@ -256,7 +504,7 @@ impl App {
         let (w, h) = SIZE;
         let (view, own) = match &self.st.welcome {
             Some(wz) => (crate::welcome::body_rect(wz, w, h).h, wz.own_scroll()),
-            None => (body_rect(w, h, SIDE_W).h, find(self.st.stab).is_some_and(|t| t.own_scroll)),
+            None => (view_h(&self.st), find(self.st.stab).is_some_and(|t| t.own_scroll) && self.st.set_search.text.is_empty()),
         };
         let max = (self.st.sscroll_h.get() - view).max(0);
         if max == 0 || own {
@@ -278,6 +526,7 @@ impl App {
 }
 
 pub fn title(ui: &mut Ui, x: i32, y: i32, w: i32, s: &str) -> i32 {
+    ui.note(s, "", R::new(x, y, w, 24));
     let t = ui.t;
     ui.cv.fill(R::new(x, y + 7, 6, 6), t.red);
     ui.text_in(PX, R::new(x + 14, y, w - 14, 20), s, t.text);
@@ -292,6 +541,7 @@ pub fn num_btn(ui: &mut Ui, r: R, label: &str, v: i32, key: &'static str) {
 
 /// то же со своими действиями «меньше» и «больше» (щелчок по полю и колесо — «больше»)
 pub fn num_act(ui: &mut Ui, r: R, label: &str, v: i32, minus: Act, plus: Act) {
+    ui.note(label, "", r);
     let t = ui.t;
     let hov = ui.hover(r);
     ui.cv.pxbox(r, &BoxStyle::new(if hov { t.surface_hi } else { t.surface }, if hov { t.red } else { t.border }).bevel(true));
@@ -311,6 +561,7 @@ pub fn num_act(ui: &mut Ui, r: R, label: &str, v: i32, minus: Act, plus: Act) {
 
 /// кнопка выбора: подпись слева, значение справа; подписи — всё место, что значение не заняло
 pub fn opt_btn(ui: &mut Ui, r: R, label: &str, val: &str, act: Act) {
+    ui.note(label, val, r);
     let t = ui.t;
     let hov = ui.hover(r);
     ui.cv.pxbox(r, &BoxStyle::new(if hov { t.surface_hi } else { t.surface }, if hov { t.red } else { t.border }).bevel(true));
@@ -349,7 +600,9 @@ impl App {
             }
             "login" => self.st.login_probe = crate::login::probe(),
             "finger" => self.finger_probe(),
-            "look" if self.st.sets.is_none() => self.sets_load(),
+            "icons" if self.st.sets.is_none() => self.sets_load(),
+            "color-themes" => self.theme_do("list", 0),
+            "color-apps" => self.st.restyle = crate::restyle::load(),
             "phone" => self.phone_tab_open(),
             "screens" => self.disp_open(),
             "net" => crate::net::refresh_wifi(self.tx.clone()),
@@ -357,6 +610,13 @@ impl App {
             "backups" => self.bak_open(),
             _ => {}
         }
+    }
+
+    /// поиск закончен: строка пустая, указатель строк отдан
+    pub fn search_close(&mut self) {
+        self.st.set_search.clear();
+        self.st.stab_scroll = 0;
+        *self.st.set_hits.borrow_mut() = None;
     }
 
     pub fn settings_key(&mut self, e: &KeyEvent) {
@@ -371,8 +631,7 @@ impl App {
                         self.st.flow_at = None;
                         self.st.flow_field.clear();
                     } else if f == "set_search" {
-                        self.st.set_search.clear();
-                        self.st.stab_scroll = 0;
+                        self.search_close();
                     } else if f == "wifi" {
                         self.st.wifi_target.clear();
                         self.st.wifi_pass.wipe();
@@ -380,12 +639,14 @@ impl App {
                 }
                 Keysym::Return | Keysym::KP_Enter => {
                     if f == "set_search" {
+                        // Enter — первое найденное: строка настройки, а не нашлось — вкладка
                         let q = self.st.set_search.text.trim().to_lowercase();
-                        if let Some(tb) = tabs().find(|tb| show_tab(&self.st, tb.id, !q.is_empty()) && tab_matches(tb, &q)) {
-                            self.st.stab = tb.id;
-                            self.st.sscroll = (0, tb.id);
-                            self.tab_probe();
+                        if let Some(h) = crate::setsearch::first(&self.st, &q) {
+                            self.settings_click(&h);
                         }
+                        self.st.field_focus = None;
+                    } else if f == "dial" {
+                        self.dial_first();
                         self.st.field_focus = None;
                     } else if f == "flow" {
                         self.flow_commit();
@@ -440,7 +701,15 @@ impl App {
                     let field = match f {
                         "set_search" => {
                             self.st.stab_scroll = 0;
+                            self.st.sscroll = (0, self.st.stab);
                             &mut self.st.set_search
+                        }
+                        "dial" => {
+                            self.st.sscroll = (0, self.st.stab);
+                            match self.st.dial_pick.as_mut() {
+                                Some(p) => &mut p.q,
+                                None => return,
+                            }
                         }
                         "flow" => &mut self.st.flow_field,
                         "hex" => &mut self.st.hex,
@@ -493,7 +762,7 @@ impl App {
                     self.settings_click(&if back { Act::WStep(at.saturating_sub(1)) } else { Act::WStep(at + 1) });
                 }
                 Keysym::Page_Down | Keysym::Page_Up => {
-                    let page = (body_rect(SIZE.0, SIZE.1, SIDE_W).h - 40) / WHEEL;
+                    let page = (view_h(&self.st) - 40) / WHEEL;
                     self.settings_scroll(if e.keysym == Keysym::Page_Down { page } else { -page });
                 }
                 Keysym::Home => {
@@ -510,8 +779,9 @@ impl App {
         match e.keysym {
             Keysym::Escape => {
                 if !self.st.set_search.text.is_empty() {
-                    self.st.set_search.clear();
-                    self.st.stab_scroll = 0;
+                    self.search_close();
+                } else if self.st.dial_pick.is_some() {
+                    self.dial_close();
                 } else {
                     self.close_modal();
                 }
@@ -524,8 +794,7 @@ impl App {
             }
             Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Down | Keysym::Up => {
                 let back = e.keysym == Keysym::ISO_Left_Tab || e.keysym == Keysym::Up || self.mods.shift;
-                let q = self.st.set_search.text.trim().to_lowercase();
-                let ids: Vec<&'static str> = tabs().filter(|t| show_tab(&self.st, t.id, !q.is_empty()) && tab_matches(t, &q)).map(|t| t.id).collect();
+                let ids: Vec<&'static str> = tabs().filter(|t| show_tab(&self.st, t.id, false)).map(|t| t.id).collect();
                 if ids.is_empty() {
                     return;
                 }
@@ -540,7 +809,7 @@ impl App {
             }
             // листать вкладку: страница, начало, конец
             Keysym::Page_Down | Keysym::Page_Up => {
-                let page = (body_rect(SIZE.0, SIZE.1, SIDE_W).h - 40) / WHEEL;
+                let page = (view_h(&self.st) - 40) / WHEEL;
                 self.settings_scroll(if e.keysym == Keysym::Page_Down { page } else { -page });
             }
             Keysym::Home => {

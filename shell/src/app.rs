@@ -232,6 +232,8 @@ pub enum Msg {
     Restyled,
     /// превью наборов значков и курсоров (iconsets.rs)
     Sets(Box<crate::iconsets::Sets>),
+    /// установленные шрифты с цифрами (dialfont.rs)
+    Dials(Vec<crate::dialfont::Family>),
     /// свой набор поставлен (имена) или нет; None — выбор отменён
     SetAdded(Option<Result<Vec<String>, String>>),
     /// кадры шторки готовы: номер включения, картинки по мониторам
@@ -310,6 +312,8 @@ pub struct State {
     pub sscroll_h: std::cell::Cell<i32>,
     pub stab_scroll: i32,
     pub stab_h: std::cell::Cell<i32>,
+    /// полоса вкладок раздела: какая выбрана и когда её выбрали (settings.rs strip)
+    pub strip_at: std::cell::Cell<(&'static str, Option<Instant>)>,
     pub hex: Field,
     pub field_focus: Option<&'static str>,
     pub prof: crate::profile::Prof,
@@ -358,9 +362,12 @@ pub struct State {
     pub phone: crate::phone::Phone,
     /// вкладка резервных копий (backups.rs)
     pub bak: crate::backups::Bak,
-    /// вкладка «цвет»: страница «темы», свои темы и последнее действие с ними (themetab.rs)
-    /// раздел вкладки «цвет»: 0 — палитра, 1 — свои темы, 2 — программы (#17)
-    pub color_page: u8,
+    /// указатель строк настроек, пока ищут (setsearch.rs): язык и найденное
+    pub set_hits: crate::setsearch::Index,
+    /// строка, на которую привёл поиск: вкладка, высота, когда
+    pub sglow: Option<(&'static str, i32, Instant)>,
+    /// вкладка «что нового» (newstab.rs)
+    pub news: crate::newstab::News,
     /// итог перекраски программ и своих шаблонов (restyle.rs) и слепок папки шаблонов
     pub restyle: crate::restyle::Status,
     pub tpl_stamp: Option<u64>,
@@ -368,6 +375,13 @@ pub struct State {
     pub sets: Option<crate::iconsets::Sets>,
     pub sets_busy: bool,
     pub sets_note: String,
+    /// набор, про который спрашивают «убрать?»
+    pub sets_ask: Option<String>,
+    /// открытый список шрифтов часов и сами открытые шрифты (dialfont.rs)
+    pub dial_pick: Option<crate::dialfont::Pick>,
+    pub dials: crate::dialfont::Dials,
+    /// снимок для проверки: всё сразу, без догрузки по кадрам
+    pub still: bool,
     pub themes: Vec<crate::bundle::Card>,
     pub theme_note: String,
     pub viz: Vec<f32>,
@@ -388,6 +402,8 @@ pub struct State {
     pub tray: Vec<dbus::TrayItem>,
     pub locked: bool,
     pub lock_field: Field,
+    /// Caps Lock нажат: поля паролей говорят об этом
+    pub caps: bool,
     pub lock_status: String,
     /// «не засыпать» (caffeine, #52): гасит таймеры простоя и держит logind Inhibit
     pub caffeine: bool,
@@ -629,11 +645,14 @@ impl State {
             launcher: launcher::LState::default(),
             emoji: crate::emoji::Emoji::default(),
             power_cur: 0,
-            stab: "color",
+            stab: "home",
+            set_hits: Default::default(),
+            sglow: None,
             sscroll: (0, ""),
             sscroll_h: Default::default(),
             stab_scroll: 0,
             stab_h: Default::default(),
+            strip_at: Default::default(),
             hex: Field::default(),
             field_focus: None,
             prof: Default::default(),
@@ -668,12 +687,16 @@ impl State {
             set_search: Field::default(),
             phone: Default::default(),
             bak: Default::default(),
-            color_page: 0,
             restyle: crate::restyle::load(),
             tpl_stamp: None,
             sets: None,
             sets_busy: false,
             sets_note: String::new(),
+            sets_ask: None,
+            dial_pick: None,
+            dials: Default::default(),
+            still: false,
+            news: Default::default(),
             themes: vec![],
             theme_note: String::new(),
             viz: vec![],
@@ -690,6 +713,7 @@ impl State {
             tray: vec![],
             locked: false,
             lock_field: Field::default(),
+            caps: false,
             lock_status: String::new(),
             caffeine: false,
             caffeine_until: None,
@@ -818,7 +842,7 @@ pub fn run() {
     niri.stacking = niri.stacking || set.stacking;
 
     let mut st = State::new(set, niri);
-    icons.set_style(st.t.icon_ramp(), st.set.icon_pixel, st.set.icon_tint);
+    icons.set_pix(st.set.pix(&st.t), st.set.icon_pixel);
     st.notifs.leave_s = crate::notif::leave_s(&st.set);
 
     let mut app = App {

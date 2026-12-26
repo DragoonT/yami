@@ -52,6 +52,20 @@ pub enum Act {
     /// настройки → вид: набор значков / курсоров по номеру карточки (iconsets.rs)
     SIconSet(usize),
     SCursorSet(usize),
+    /// убрать свой набор: спросить на карточке (пусто — передумал), убрать
+    SSetAsk(String),
+    /// шрифт часов: открыть список (номер виджета, 0 — блокировка), выбрать, следующее начертание, закрыть
+    FPick(u32),
+    FSet(String),
+    FStyle,
+    FClose,
+    SSetDel(String),
+    /// окраска пиксельных значков: own — свои цвета, иначе iconTone
+    SIconTone(String),
+    /// найденная строка настройки: вкладка и высота в ней (setsearch.rs)
+    SHit(&'static str, i32),
+    /// настройки → что нового (newstab.rs)
+    News(crate::newstab::NewsAct),
     /// колесо над содержимым вкладки и над списком вкладок
     SScroll,
     SSideScroll,

@@ -945,6 +945,9 @@ impl App {
                     _ => "auto".into(),
                 };
             }
+            "update_power" => {
+                s.update_power = crate::settings::cycle(&[("all", ""), ("half", ""), ("one", "")], &s.update_power).into();
+            }
             "update_verify" => {
                 s.update_verify = match s.update_verify.as_str() {
                     "auto" => "require".into(),

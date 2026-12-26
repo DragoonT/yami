@@ -44,6 +44,9 @@
         fileset = lib.fileset.unions [
           ./LICENSE
           ./VERSION
+          # the shell shows them: settings → updates → what is new
+          ./CHANGELOG.md
+          ./CHANGELOG.ru.md
           ./config
           ./fonts
           ./keys

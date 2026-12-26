@@ -22,12 +22,35 @@ impl App {
         let s = &mut self.st.set;
         match a {
             Act::STab(id) => {
+                let id = crate::settings::find(id).map_or(*id, |t| t.id);
                 self.st.stab = id;
+                self.st.sglow = None;
+                self.search_close();
                 self.st.field_focus = None;
+                self.st.dial_pick = None;
                 self.st.wifi_target.clear();
                 self.st.wifi_pass.wipe();
                 self.keys_capture(None);
                 self.tab_probe();
+            }
+            Act::SHit(tab, y) => {
+                self.settings_click(&Act::STab(tab));
+                crate::setsearch::go(&mut self.st, tab, *y);
+            }
+            Act::News(a) => self.news_click(*a),
+            Act::FPick(id) => self.dial_pick(*id),
+            Act::FSet(n) => self.dial_set(n.clone()),
+            Act::FStyle => self.dial_style(),
+            Act::FClose => self.dial_close(),
+            Act::SSetAsk(n) => self.st.sets_ask = (!n.is_empty()).then(|| n.clone()),
+            Act::SSetDel(n) => self.sets_del(n),
+            Act::SIconTone(n) => {
+                s.icon_tint = n != "own";
+                if s.icon_tint {
+                    s.icon_tone = n.clone();
+                }
+                self.settings_changed();
+                self.sets_redraw();
             }
             Act::SPreset(i) => {
                 s.palette = PRESETS[*i].id.into();
@@ -128,7 +151,7 @@ impl App {
                     "osd_layout" => s.osd_layout = !s.osd_layout,
                     "osd_curtain" => s.osd_curtain = !s.osd_curtain,
                     "icon_pixel" => s.icon_pixel = !s.icon_pixel,
-                    "icon_tint" => s.icon_tint = !s.icon_tint,
+                    "icon_shade" => s.icon_shade = !s.icon_shade,
                     "stacking" => {
                         s.stacking = !s.stacking;
                         let on = s.stacking;
@@ -294,9 +317,8 @@ impl App {
                 }
                 self.settings_changed();
                 // превью наборов — в новом виде значков
-                if matches!(*k, "icon_pixel" | "icon_tint") && self.st.sets.is_some() {
-                    self.st.sets = None;
-                    self.sets_load();
+                if matches!(*k, "icon_pixel" | "icon_shade") {
+                    self.sets_redraw();
                 }
             }
             Act::SIconSet(i) => {
@@ -371,20 +393,6 @@ impl App {
                     s.temp_style = if s.temp_style == "compact" { "full" } else { "compact" }.into();
                     self.settings_changed();
                 }
-                "color_page_pal" | "color_page_themes" | "color_page_apps" => {
-                    self.st.color_page = match *k {
-                        "color_page_themes" => 1,
-                        "color_page_apps" => 2,
-                        _ => 0,
-                    };
-                    if self.st.color_page == 1 {
-                        self.theme_do("list", 0);
-                    }
-                    if self.st.color_page == 2 {
-                        self.st.restyle = crate::restyle::load();
-                    }
-                    self.dirty(&SKind::Modal);
-                }
                 "theme_rerun" => self.theme_rerun(),
                 "theme_revert" => self.theme_revert(),
                 "restyle_none" => {
@@ -419,14 +427,15 @@ impl App {
                     App::open_dir(d.display().to_string());
                 }
                 "theme_save" => self.theme_do("save", 0),
-                "bar_page_mods" | "bar_page_look" | "bar_page_ws" => {
-                    self.st.bar_ed.page = match *k {
-                        "bar_page_look" => 1,
-                        "bar_page_ws" => 2,
-                        _ => 0,
-                    };
-                    self.st.field_focus = None;
-                    self.dirty(&SKind::Modal);
+                "icon_edge" => {
+                    s.icon_edge = cycle(&[("soft", ""), ("dark", ""), ("none", "")], &s.icon_edge).into();
+                    self.settings_changed();
+                    self.sets_redraw();
+                }
+                "icon_cell" => {
+                    s.icon_cell = (s.icon_cell + 1) % 5;
+                    self.settings_changed();
+                    self.sets_redraw();
                 }
                 "bar_center_align" => {
                     s.bar_center_align = if s.bar_center_align == "after-left" { "center" } else { "after-left" }.into();
@@ -526,6 +535,13 @@ impl App {
                     self.terminal_recolor("fastfetch");
                 }
                 "fetch_preview" => self.fastfetch_preview(),
+                "fetch_main" => {
+                    match crate::recolor_apps::fastfetch_take(&crate::config::config_dir().join("fastfetch")) {
+                        Ok(()) => self.toast_note("fastfetch", &crate::tf!("твой конфиг отложен: {}", "your config is kept as {}", "o seu ficou em {}", crate::recolor_apps::FETCH_KEPT)),
+                        Err(e) => self.toast_note("fastfetch", &e.to_string()),
+                    }
+                    self.terminal_recolor("fastfetch");
+                }
                 "lang" => {
                     s.lang = yami_px::i18n::next(&s.lang).into();
                     self.settings_changed();

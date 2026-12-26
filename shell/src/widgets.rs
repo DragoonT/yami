@@ -242,6 +242,9 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
                 "clock",
                 pick("clock_style", CLOCK_STYLES, &w.clock_style),
             ));
+            if w.clock_style != "analog" {
+                items.push(MItem::new(&crate::tf!("шрифт: {}", "font: {}", "fonte: {}", crate::dialfont::shown(&w.clock_font)), "font", MAct::DialFont(id)));
+            }
             items.push(MItem::chips(
                 "слой",
                 vec![
@@ -647,6 +650,10 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
     // для часов за объектом на обоях основной цвет цифр берём из цвета виджета (выглядит как постер)
     let digit_col = if w.depth_behind || !matches!(w.color.as_str(), "accent" | "") { c } else { t.text };
 
+    // цифры — своим шрифтом виджета или шрифтом шелла
+    let dial = if w.clock_style == "analog" { None } else { crate::dialfont::dial(st, &w.clock_font) };
+    let mut d = dial.as_ref().map(|d| d.borrow_mut());
+
     match w.clock_style.as_str() {
         "analog" => {
             let side = inner.w.min(inner.h).max(40);
@@ -693,7 +700,7 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
             let mut big = ((max_h / 8) * 8).max(24);
             let face = loop {
                 let f = font::px(big);
-                let tw = ui.w(f, &hour).max(ui.w(f, &min));
+                let tw = ui.num_w(d.as_deref_mut(), big, &hour).max(ui.num_w(d.as_deref_mut(), big, &min));
                 if (tw <= inner.w && ui.f.line(f) * 2 <= inner.h) || big <= 24 {
                     break f;
                 }
@@ -704,13 +711,13 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
             let y0 = inner.y + ((inner.h - total_h) / 2).max(0);
             let top_col = if w.depth_behind || !matches!(w.color.as_str(), "accent" | "") { digit_col } else { t.text_hi };
             for (row, (txt, col)) in [(&hour, top_col), (&min, digit_col)].into_iter().enumerate() {
-                let tw = ui.w(face, txt);
+                let tw = ui.num_w(d.as_deref_mut(), big, txt);
                 let x = match w.align.as_str() {
                     "center" => inner.x + (inner.w - tw) / 2,
                     "right" => inner.right() - tw,
                     _ => inner.x,
                 };
-                ui.text(face, x, y0 + row as i32 * lh, txt, col);
+                ui.num(d.as_deref_mut(), big, (x, y0 + row as i32 * lh), txt, col);
             }
             if w.date {
                 let s = format!("{}, {:02}.{:02}", crate::i18n::tr(RU_DAY_FULL[tm.wday as usize]), tm.day, tm.mon);
@@ -742,7 +749,7 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
     let sep = if w.clock_style == "digits" && w.depth_behind && w.w >= 460 { " " } else { ":" };
     let (face, time_w) = loop {
         let f = font::px(big);
-        let tw = ui.w(f, &hour) + ui.w(f, sep) + ui.w(f, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
+        let tw = ui.num_w(d.as_deref_mut(), big, &hour) + ui.num_w(d.as_deref_mut(), big, sep) + ui.num_w(d.as_deref_mut(), big, &min) + if suf.is_empty() { 0 } else { ui.w(PX, suf) };
         if (tw <= inner.w && ui.f.line(f) <= avail_h + 8) || big <= 24 {
             break (f, tw);
         }
@@ -770,14 +777,14 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
     if w.clock_style == "outline" {
         let full = format!("{hour}{sep}{min}");
         for (ox, oy) in [(-2, 0), (2, 0), (0, -2), (0, 2)] {
-            ui.text(face, x + ox, y + oy, &full, digit_col);
+            ui.num(d.as_deref_mut(), big, (x + ox, y + oy), &full, digit_col);
         }
-        x += ui.text(face, x, y, &full, t.bg.alpha(0.75));
+        x += ui.num(d.as_deref_mut(), big, (x, y), &full, t.bg.alpha(0.75));
     } else {
-        x += ui.text(face, x, y, &hour, digit_col);
+        x += ui.num(d.as_deref_mut(), big, (x, y), &hour, digit_col);
         let colon = if w.seconds && tm.sec % 2 == 1 { t.dim } else { c };
-        x += ui.text(face, x, y, sep, colon);
-        x += ui.text(face, x, y, &min, digit_col);
+        x += ui.num(d.as_deref_mut(), big, (x, y), sep, colon);
+        x += ui.num(d.as_deref_mut(), big, (x, y), &min, digit_col);
     }
     if !suf.is_empty() {
         ui.text(PX, x, y + lh - ui.f.line(PX) - 2, suf, t.text_dim);

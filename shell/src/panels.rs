@@ -160,6 +160,9 @@ impl App {
         if self.st.modal == Some(Modal::Settings) {
             self.flow_commit();
             self.sets_free();
+            self.st.news.free();
+            self.dial_close();
+            self.search_close();
             self.welcome_park();
             self.st.wifi_target.clear();
             self.st.wifi_pass.wipe();

@@ -114,7 +114,8 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         opt_btn(ui, R::new(b.x, y, b.w, 26), label, &shown(key, cur), Act::SCycle(key));
         y += 32;
     }
-    y += 8;
+    opt_btn(ui, R::new(b.x, y, b.w, 26), "часы на блокировке", &crate::dialfont::shown(&s.font_lock), Act::FPick(crate::dialfont::LOCK));
+    y += 40;
     y = title(ui, b.x, y, b.w, "программы");
     opt_btn(ui, R::new(b.x, y, b.w, 26), "интерфейс (GTK, Qt)", &shown("font_ui", &s.font_ui), Act::SCycle("font_ui"));
     y += 32;
@@ -147,32 +148,88 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     ui.wrap(crate::font::PX, R::new(b.x, y, b.w, 40), "браузер подхватит при следующем запуске", t.text_faint, 2);
 }
 
-pub fn terminal_tab(ui: &mut Ui, st: &State, b: R) {
+/// «терминал»: kitty и fastfetch плашкой над списком программ. Справа — каким выйдет fastfetch;
+/// возвращает высоту под плашкой
+pub fn terminal_panel(ui: &mut Ui, st: &State, b: R) -> i32 {
     let s = &st.set;
+    let t = ui.t;
     let kitty = s.theme_enabled("kitty");
     let fetch = s.theme_enabled("fastfetch");
-    let mut y = title(ui, b.x, b.y, b.w, "kitty");
-    let width = (b.w - 16) / 3;
-    let modes = |ui: &mut Ui, y, options: [(&str, &'static str, bool); 3]| {
-        for (i, (label, key, active)) in options.into_iter().enumerate() {
-            ui.button(R::new(b.x + i as i32 * (width + 8), y, width, 28), label, "", Tone::Plain, active, true, Act::SCycle(key));
+    let y = title(ui, b.x, b.y, b.w, "терминал");
+    let own = fetch && st.restyle.fetch.is_some();
+    let box_ = R::new(b.x, y, b.w, 196);
+    ui.cv.pxbox(box_, &crate::gfx::BoxStyle::new(t.surface.alpha(0.5), t.border));
+    let lw = (b.w - 36) / 2;
+    let x = b.x + 12;
+    let row = |ui: &mut Ui, y: i32, label: &str, options: [(&str, &'static str, bool); 3]| {
+        ui.text_in(crate::font::PX, R::new(x, y, lw, 20), label, t.text);
+        let w = (lw - 12) / 3;
+        for (i, (label, key, on)) in options.into_iter().enumerate() {
+            ui.button(R::new(x + i as i32 * (w + 6), y + 22, w, 26), label, "", Tone::Plain, on, true, Act::SCycle(key));
         }
     };
-    modes(ui, y, [("свой конфиг", "kitty_own", !kitty), ("только палитра", "kitty_palette", kitty && !s.kitty_pixel), ("пиксельный yami", "kitty_pixel", kitty && s.kitty_pixel)]);
-    y += 38;
-    if kitty && s.kitty_pixel {
-        opt_btn(ui, R::new(b.x, y, b.w, 26), "шрифт", &shown("font_mono", &s.font_mono), Act::SCycle("font_mono"));
-        y += 36;
+    row(ui, y + 8, "вид kitty", [("свой", "kitty_own", !kitty), ("палитра", "kitty_palette", kitty && !s.kitty_pixel), ("yami", "kitty_pixel", kitty && s.kitty_pixel)]);
+    row(ui, y + 66, "вид fastfetch", [("свой", "fetch_own", !fetch), ("короткий", "fetch_mini", fetch && !s.fetch_full), ("полный", "fetch_full", fetch && s.fetch_full)]);
+    opt_btn(ui, R::new(x, y + 124, lw, 26), "шрифт", &shown("font_mono", &s.font_mono), Act::SCycle("font_mono"));
+    let has = crate::proc::have("fastfetch");
+    if own {
+        // свой config.jsonc не трогаем, пока не попросят; прежний ложится рядом копией
+        let w = (lw - 6) / 2;
+        ui.button(R::new(x, y + 158, w, 26), "сделать основным", "check", Tone::Primary, false, true, Act::SCycle("fetch_main"));
+        ui.button(R::new(x + w + 6, y + 158, w, 26), "посмотреть", "play", Tone::Plain, false, has, Act::SCycle("fetch_preview"));
+    } else {
+        ui.button(R::new(x, y + 158, lw, 26), "посмотреть в терминале", "play", Tone::Plain, false, has && fetch, Act::SCycle("fetch_preview"));
     }
-    y = title(ui, b.x, y + 8, b.w, "fastfetch");
-    modes(ui, y, [("свой конфиг", "fetch_own", !fetch), ("yami · короткий", "fetch_mini", fetch && !s.fetch_full), ("yami · с железом", "fetch_full", fetch && s.fetch_full)]);
-    if fetch {
-        y += 38;
-        if st.restyle.fetch.is_some() {
-            ui.wrap(crate::font::PX, R::new(b.x, y, b.w, 40), "свой config.jsonc активен; открыть fastfetch yami можно кнопкой ниже", ui.t.text_dim, 2);
-            y += 42;
+    // маленький терминал: логотип и строки, как их покажет fastfetch
+    let r = R::new(b.x + lw + 24, y + 10, lw, 176);
+    ui.cv.pxbox(r, &crate::gfx::BoxStyle::new(t.bg, t.border));
+    if !fetch {
+        let txt = "fastfetch — твой: yami его не трогает";
+        ui.wrap(crate::font::PX, R::new(r.x + 12, r.y + 12, r.w - 24, 60), txt, t.text_faint, 3);
+        return y + 212;
+    }
+    fetch_sample(ui, r.inset(10), s.fetch_full, own);
+    y + 212
+}
+
+/// образец fastfetch: та же рамка и те же цвета, что пишет recolor_apps::fastfetch_config
+fn fetch_sample(ui: &mut Ui, r: R, full: bool, own: bool) {
+    let t = ui.t;
+    // логотип-кандзи: тень и лицо
+    let k = 2;
+    let rows = crate::recolor_data::KANJI;
+    for (dx, c) in [(k, t.blood), (0, t.red)] {
+        for (j, l) in rows.iter().enumerate() {
+            for (i, ch) in l.bytes().enumerate() {
+                if ch == b'#' {
+                    ui.cv.fill(R::new(r.x + i as i32 * k + dx, r.y + 6 + j as i32 * k + dx, k, k), c);
+                }
+            }
         }
-        ui.button(R::new(b.x, y, b.w, 28), "открыть fastfetch yami", "play", Tone::Plain, false, crate::proc::have("fastfetch"), Act::SCycle("fetch_preview"));
+    }
+    let lines: &[(&str, &str)] = if full { &[("os", "CachyOS"), ("wm", "niri"), ("sh", "fish"), ("", ""), ("cpu", "12 × 4.6"), ("mem", "■■■■····")] } else { &[("os", "CachyOS"), ("wm", "niri"), ("sh", "fish"), ("up", "2h 14m")] };
+    let x = r.x + 32 * k + 16;
+    let mut y = r.y;
+    let face = crate::font::PX;
+    let mut line = |ui: &mut Ui, key: &str, v: &str, c: crate::gfx::C| {
+        let w = ui.cv.text(ui.f, face, x, y, key, t.red);
+        ui.cv.text(ui.f, face, x + w.max(44), y, v, c);
+        y += 17;
+    };
+    line(ui, "╭─", "you@yami", t.ember);
+    for (k, v) in lines {
+        if k.is_empty() {
+            line(ui, "├─", "hardware", t.text_faint);
+        } else {
+            line(ui, &format!("│ {k}"), v, t.text);
+        }
+    }
+    line(ui, "╰─", "", t.text);
+    for (i, c) in [t.blood, t.red, t.ember, t.ok, t.warn, t.text_dim, t.text].into_iter().enumerate() {
+        ui.cv.fill(R::new(x + 22 + i as i32 * 14, y - 12, 8, 8), c);
+    }
+    if own {
+        ui.text_in(face, R::new(r.x, r.bottom() - 18, r.w, 18), "сейчас открывается твой config.jsonc", t.warn);
     }
 }
 

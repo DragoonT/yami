@@ -184,6 +184,8 @@ pub struct Inst {
     pub failed: Option<String>,
     pub done: bool,
     pub wrong: bool,
+    /// система заперла учётку за промахи: когда отопрёт (None внутри — только root)
+    pub locked: Option<Option<Instant>>,
     /// sudo спросит пароль: поле на странице
     pub pass: bool,
     pub sudo: bool,
@@ -714,6 +716,10 @@ impl App {
                 if !parked {
                     self.st.field_focus = Some("w_pass");
                 }
+            }
+            Ev::Locked(s) => {
+                w.inst.running = false;
+                w.inst.locked = Some((s != u64::MAX).then(|| Instant::now() + Duration::from_secs(s)));
             }
             Ev::NeedsPassword(p) => w.inst.pass = p,
             Ev::Done(r) => {

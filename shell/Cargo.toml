@@ -27,6 +27,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 calloop-wayland-source = "0.4"
 calloop = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# крутящийся логотип fastfetch (spin.rs): анимацию image писать не умеет; крейт уже тянет image
+png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
@@ -40,10 +42,13 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 [workspace]
 members = ["dev", "px", "agents"]
 
+# thin LTO in 16 units uses every core: a clean build takes 91 s instead of 223 s on 12 threads, and the
+# shell draws at the same speed (measured on `shot`: within 1 %). Fat LTO only makes the binary 15 %
+# smaller, so the release archives still use it (tools/dist.sh)
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 strip = true
 panic = "unwind"
 

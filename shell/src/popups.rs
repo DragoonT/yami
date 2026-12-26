@@ -661,7 +661,7 @@ fn net(ui: &mut Ui, st: &State, b: R) {
                 y += 28;
                 if st.wifi_target == n.ssid {
                     let focused = st.field_focus == Some("wifi");
-                    ui.field(R::new(b.x + 30, y, b.w - 130, 30), &st.wifi_pass, "пароль", focused, true, Act::SField("wifi"));
+                    ui.secret(R::new(b.x + 30, y, b.w - 130, 30), &st.wifi_pass, "пароль", focused, st.caps, &st.niri.kb_hint(), Act::SField("wifi"));
                     ui.button(R::new(b.right() - 92, y + 2, 92, 26), "войти", "check", Tone::Primary, false, true, Act::WifiNet(n.ssid.clone()));
                     y += 44;
                 }

@@ -13,22 +13,7 @@ use crate::widgets::{self, name_of, ALIGNS, ANIMS, CLOCK_STYLES, COLORS, KINDS, 
 pub(crate) fn tab_color(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let s = &st.set;
-    // три раздела: палитра, свои темы (#8), программы в цветах палитры (#17)
-    // кнопки разделов справа налево, каждая по своей надписи (по-английски она короче)
-    let mut x = b.right();
-    for (i, (name, icon, act)) in [("палитра", "drop", "color_page_pal"), ("темы", "grid", "color_page_themes"), ("программы", "term", "color_page_apps")].into_iter().enumerate().rev() {
-        let bw = ui.w(PX, name) + 36;
-        x -= bw;
-        ui.button(R::new(x, b.y - 3, bw, 22), name, icon, Tone::Ghost, st.color_page == i as u8, true, Act::SCycle(act));
-        x -= 6;
-    }
-    let tw = x - b.x - 6;
-    match st.color_page {
-        1 => return crate::themetab::tab(ui, st, b, tw),
-        2 => return app_themes(ui, st, b, tw),
-        _ => {}
-    }
-    let mut y = title(ui, b.x, b.y, tw, "палитра");
+    let mut y = title(ui, b.x, b.y, b.w, "палитра");
     // по пять в ряд: имя влезает на любом языке
     let cw = (b.w - 4 * 8) / 5;
     for (i, p) in PRESETS.iter().enumerate() {
@@ -103,11 +88,12 @@ pub(crate) fn tab_color(ui: &mut Ui, st: &State, b: R) {
 
 /// чужие программы в цветах палитры (themeApps, #17): по умолчанию выключены — каждую выбирает
 /// пользователь; выключенную yami не трогает (у подключённых через include/import строка уходит)
-fn app_themes(ui: &mut Ui, st: &State, b: R, tw: i32) {
+pub(crate) fn tab_apps(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let s = &st.set;
     let half = (b.w - 20) / 2;
-    let mut y = title(ui, b.x, b.y, tw, "программы в цветах палитры");
+    let mut y = crate::fonttab::terminal_panel(ui, st, b);
+    y = title(ui, b.x, y, b.w, "программы в цветах палитры");
     // быстрые границы yami: не трогать чужое / только базовые / все + откат правок
     let w4 = (b.w - 18) / 4;
     let apps_n = s.theme_apps.len();
@@ -132,7 +118,7 @@ fn app_themes(ui: &mut Ui, st: &State, b: R, tw: i32) {
         ui.toggle(R::new(b.x, y, b.w, 40), "GTK 4 тоже", "libadwaita: Nautilus, приложения GNOME; выкл — их собственный вид", s.theme_gtk4, Act::SBool("theme_gtk4"));
         y += 46;
     }
-    ui.wrap(PX, R::new(b.x, y, b.w, 40), "по умолчанию красится только сам шелл: чужие программы не трогаются, пока не включишь их здесь. Курсор — окна → курсор", t.text_faint, 2);
+    ui.wrap(PX, R::new(b.x, y, b.w, 40), "по умолчанию красится только сам шелл: чужие программы не трогаются, пока не включишь их здесь", t.text_faint, 2);
     y += 48;
     // свой конфиг fastfetch, своя палитра starship (#27): yami их не перезаписывает и говорит об этом
     for n in crate::restyle::app_notes(&st.restyle) {
@@ -160,6 +146,19 @@ fn app_themes(ui: &mut Ui, st: &State, b: R, tw: i32) {
         ui.button(R::new(b.right() - 130, y + 2, 130, 26), if have { "добавлен" } else { "добавить" }, if have { "check" } else { "plus" }, Tone::Plain, have, !have, Act::STplAdd(i));
         y += 32;
     }
+}
+
+pub(crate) fn tab_themes(ui: &mut Ui, st: &State, b: R) {
+    crate::themetab::tab(ui, st, b, b.w);
+}
+
+/// значки программ и курсор: вид, окраска, наборы
+pub(crate) fn tab_icons(ui: &mut Ui, st: &State, b: R) {
+    let mut y = crate::iconsets::draw_look(ui, st, b);
+    y = title(ui, b.x, y, b.w, "наборы значков");
+    y = crate::iconsets::draw_icons(ui, st, b, y);
+    y = title(ui, b.x, y, b.w, "курсор");
+    crate::iconsets::draw_cursors(ui, st, b, y);
 }
 
 pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
@@ -218,6 +217,11 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
         "media" => row(ui, &mut y, "эквалайзер", name_of(STYLES, &w.style), "style"),
         "clock" => {
             row(ui, &mut y, "циферблат", name_of(CLOCK_STYLES, &w.clock_style), "clock_style");
+            // у стрелок цифр нет
+            if w.clock_style != "analog" {
+                opt_btn(ui, R::new(px, y, pw, 26), "шрифт", &crate::dialfont::shown(&w.clock_font), Act::FPick(id));
+                y += 30;
+            }
             row(ui, &mut y, "слой", if w.depth_behind { "за объектом" } else { "спереди" }, "depth_behind");
             row(ui, &mut y, "выравнивание", name_of(ALIGNS, &w.align), "align");
         }
@@ -331,11 +335,6 @@ pub(crate) fn tab_look(ui: &mut Ui, st: &State, b: R) {
     y += 38;
     // анимации — своя вкладка (animtab.rs); развёртка — только шелл
     ui.toggle(R::new(b.x, y, b.w, 40), "строки развёртки", "эффект старого монитора на панелях шелла", s.scanlines, Act::SBool("scanlines"));
-    y += 46;
-    y = title(ui, b.x, y, b.w, "значки программ");
-    y = crate::iconsets::draw_icons(ui, st, b, y);
-    y = title(ui, b.x, y, b.w, "курсор");
-    crate::iconsets::draw_cursors(ui, st, b, y);
 }
 
 fn corners_name(id: &str) -> &'static str {
@@ -602,7 +601,7 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
     y += 40;
     ui.text_in(PX, R::new(b.x, y, b.w, 20), "зрители видят на их месте чёрное, у тебя на экране всё как обычно", t.text_faint);
     y += 28;
-    y = title(ui, b.x, y, b.w, "режим DE и рабочий стол");
+    y = title(ui, b.x, y, b.w, "режим DE");
     ui.toggle(R::new(b.x, y, half, 40), "окна плавают, как в DE", "Mod+Shift+Space — назад к ленте", s.stacking, Act::SBool("stacking"));
     if crate::comp::niri() {
         ui.toggle(R::new(b.x + half + 20, y, half, 40), "заголовки окон", "полоса с кнопками над окном", s.titlebars, Act::SBool("titlebars"));
@@ -618,8 +617,14 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
         ui.toggle(R::new(b.x + half + 20, y - 6, half, 38), "кнопки слева", "как в macOS (выкл — справа)", s.title_left, Act::SBool("title_left"));
         y += 40;
         ui.toggle(R::new(b.x, y, b.w, 38), "окна прилипают к краям", "бока экрана — половина, углы — четверть, верх — на весь экран", s.title_snap, Act::SBool("title_snap"));
-        y += 44;
     }
+}
+
+/// значки рабочего стола (desktop.rs, deskops.rs)
+pub(crate) fn tab_desk(ui: &mut Ui, st: &State, b: R) {
+    let s = &st.set;
+    let half = (b.w - 20) / 2;
+    let mut y = title(ui, b.x, b.y, b.w, "значки на рабочем столе");
     ui.toggle(R::new(b.x, y, half, 40), "файлы и ярлыки на столе", "рабочий стол ~/Desktop по сетке", s.desk_icons, Act::SBool("desk_icons"));
     ui.toggle(R::new(b.x + half + 20, y, half, 40), "открывать одним кликом", "выкл — двойным кликом", s.desk_single_click, Act::SBool("desk_single_click"));
     y += 46;

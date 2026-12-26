@@ -46,7 +46,7 @@ fn key_of(p: &Path) -> String {
 }
 
 /// от начала имени до расширения: при переименовании выделено оно, а не «.txt»
-fn stem_len(name: &str, dir: bool) -> usize {
+pub(crate) fn stem_len(name: &str, dir: bool) -> usize {
     let cut = if dir { None } else { name.rfind('.').filter(|i| *i > 0) };
     name[..cut.unwrap_or(name.len())].chars().count()
 }
@@ -575,6 +575,7 @@ impl App {
         f.place(0, false);
         f.place(stem_len(&it.key, it.kind == ItemKind::Dir), true);
         self.st.desk.renaming = Some((it.key.clone(), f));
+        self.st.desk.rename_w.set(None);
         self.dirty(&SKind::Desktop);
     }
 

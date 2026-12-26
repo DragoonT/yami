@@ -25,8 +25,6 @@ pub struct BarEd {
     pub rects: std::cell::RefCell<Vec<(usize, usize, R)>>,
     /// ряды сторон (куда можно бросить)
     pub areas: std::cell::Cell<[R; 3]>,
-    /// раздел вкладки: 0 — модули, 1 — вид (форма, отступы, разделители), 2 — рабочие столы
-    pub page: u8,
     /// раздел «столы»: чей набор правим ("" — композитора этого сеанса), поле своих подписей
     pub comp: &'static str,
     pub labels: crate::ui::Field,
@@ -102,23 +100,7 @@ pub(crate) fn tab_bar(ui: &mut Ui, st: &State, b: R) {
     let s = &st.set;
     let ed = &st.bar_ed;
     let drag = ed.drag.as_ref();
-    // три раздела: модули (перетаскивание), вид (форма бара, отступы, разделители), рабочие столы;
-    // кнопки — по ширине надписи на языке интерфейса, заголовку раздела — что осталось
-    let pages = [("модули", "menu", "bar_page_mods"), ("вид", "eye", "bar_page_look"), ("столы", "grid", "bar_page_ws")];
-    let ws: Vec<i32> = pages.iter().map(|p| (ui.w(PX, p.0) + 14 + 7 + 20).max(72)).collect();
-    let total = ws.iter().sum::<i32>() + 6 * (pages.len() as i32 - 1);
-    let mut x = b.right() - total;
-    for (i, ((label, icon, act), w)) in pages.iter().zip(&ws).enumerate() {
-        ui.button(R::new(x, b.y - 3, *w, 22), label, icon, Tone::Ghost, ed.page as usize == i, true, Act::SCycle(act));
-        x += w + 6;
-    }
-    let tw = b.w - total - 12;
-    match ed.page {
-        1 => return tab_bar_look(ui, st, b, tw),
-        2 => return crate::workspaces::tab(ui, st, b, tw),
-        _ => {}
-    }
-    let mut y = title(ui, b.x, b.y, tw, "модули бара");
+    let mut y = title(ui, b.x, b.y, b.w, "модули бара");
     // живое мини-превью бара прямо над зонами
     y = bar_preview(ui, st, R::new(b.x, y, b.w, 46));
     // подсказка — строкой ниже: рядом с кнопками разделов ей тесно на любом языке
@@ -292,11 +274,11 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R) -> i32 {
 }
 
 /// вкладка «бар» → вид: форма бара, отступы, разделители, вид часов и процессора
-fn tab_bar_look(ui: &mut Ui, st: &State, b: R, tw: i32) {
+pub(crate) fn tab_bar_look(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let s = &st.set;
     // где и какой: слева схема экрана (край — щелчком прямо по ней), справа форма
-    let mut y = title(ui, b.x, b.y, tw, "где бар и какой");
+    let mut y = title(ui, b.x, b.y, b.w, "где бар и какой");
     let cw = (b.w - 24) / 3;
     let col = |i: i32| b.x + i * (cw + 12);
     let mw = cw + 12 + cw / 2;
@@ -377,7 +359,7 @@ fn tab_bar_look(ui: &mut Ui, st: &State, b: R, tw: i32) {
     // #13: эквалайзер модуля и всплывашки музыки, что всплывашка показывает
     let eq = if s.media_viz == "off" { "выкл" } else { crate::widgets::name_of(crate::widgets::STYLES, &s.media_viz) };
     opt_btn(ui, cell(&mut y), "эквалайзер", eq, Act::SCycle("media_viz"));
-    opt_btn(ui, cell(&mut y), "всплывашка музыки", crate::widgets::name_of(crate::config::MEDIA_VIEWS, &s.media_view), Act::SCycle("media_view"));
+    opt_btn(ui, cell(&mut y), "окно музыки", crate::widgets::name_of(crate::config::MEDIA_VIEWS, &s.media_view), Act::SCycle("media_view"));
     y += 6;
     // переключатели — в три столбца, они короче
     let toggles: [(&str, bool, &'static str); 8] = [

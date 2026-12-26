@@ -392,13 +392,13 @@ pub fn draw_v(ui: &mut Ui, st: &State, out: &str, cx: i32, y: i32, measure: bool
 }
 
 /// вкладка «бар» → «столы»; tw — ширина заголовка (справа кнопки разделов)
-pub fn tab(ui: &mut Ui, st: &State, b: R, tw: i32) {
+pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let ed = &st.bar_ed;
     let run = key(st.niri.comp);
     let k = if ed.comp.is_empty() { run } else { ed.comp };
     let c = cfg(&st.set, k);
-    let mut y = title(ui, b.x, b.y, tw, "рабочие столы");
+    let mut y = title(ui, b.x, b.y, b.w, "рабочие столы");
     // чей набор правим: у каждого композитора свой; «сейчас» — под каким шелл работает
     let cw = (b.w - 3 * 8) / 4;
     for (i, (id, name)) in COMPS.iter().enumerate() {

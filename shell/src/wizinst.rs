@@ -21,6 +21,8 @@ pub enum Ev {
     Line(String),
     Done(Result<(), String>),
     WrongPassword,
+    /// пароль тут ни при чём: система заперла учётку за прошлые промахи (секунды до отпирания)
+    Locked(u64),
     /// sudo спросит пароль: на странице нужно поле
     NeedsPassword(bool),
 }
@@ -49,6 +51,9 @@ pub fn askpass() -> bool {
 struct Askpass {
     dir: PathBuf,
     pass: Arc<Mutex<String>>,
+    /// идёт проверка пароля: отдать его один раз. sudo спрашивает до трёх раз, и один и тот же
+    /// неверный пароль на все три — это уже запертая учётка (pam_faillock)
+    once: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     join: Option<std::thread::JoinHandle<()>>,
 }
@@ -105,20 +110,22 @@ impl Askpass {
     fn start(password: &str) -> Option<Askpass> {
         use std::os::unix::fs::PermissionsExt;
         let dir = yami_px::paths::private_tmp("yami-askpass").ok()?;
-        let mut a = Askpass { dir, pass: Arc::new(Mutex::new(password.to_string())), stop: Arc::new(AtomicBool::new(false)), join: None };
+        let mut a = Askpass { dir, pass: Arc::new(Mutex::new(password.to_string())), once: Arc::new(AtomicBool::new(false)), stop: Arc::new(AtomicBool::new(false)), join: None };
         std::os::unix::fs::symlink(yami_px::paths::self_exe(), a.program()).ok()?;
         let sock = a.dir.join("askpass");
         let l = UnixListener::bind(&sock).ok()?;
         let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
-        let (pass, stop) = (a.pass.clone(), a.stop.clone());
+        let (pass, stop, once) = (a.pass.clone(), a.stop.clone(), a.once.clone());
         let jh = std::thread::spawn(move || {
+            let mut given = false;
             for s in l.incoming().flatten() {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                if !same_user(&s) {
+                if !same_user(&s) || (given && once.load(Ordering::SeqCst)) {
                     continue;
                 }
+                given = true;
                 let mut buf = pass.lock().map(|p| format!("{p}\n")).unwrap_or_default();
                 let _ = (&s).write_all(buf.as_bytes());
                 yami_px::ui::wipe(&mut buf);
@@ -156,6 +163,52 @@ pub fn source_dir() -> PathBuf {
     }
     let state = yami_px::paths::state_dir().join("source");
     std::fs::read_to_string(state).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.join("install.sh").exists()).unwrap_or_else(|| yami_px::paths::data_dir().join("yami/src"))
+}
+
+/// как проверился пароль
+#[derive(Debug, PartialEq)]
+enum Pass {
+    Ok,
+    Wrong,
+    Locked(u64),
+}
+
+/// Верен ли пароль. Сперва сами (pam_unix, как на экране блокировки): промах тогда не доходит до
+/// sudo и не копится в pam_faillock, где третий запирает учётку на десять минут — и дальше
+/// отклоняется уже верный пароль. Там, где sudo спрашивает не свой пароль, а root (rootpw,
+/// targetpw: openSUSE), своя проверка скажет «неверный»; если человек настаивает и вводит тот же
+/// ещё раз — решает sudo, но с одной попытки
+fn check(a: &Askpass, own: bool, insists: bool) -> Pass {
+    let user = yami_px::paths::passwd_name(unsafe { libc::getuid() }).unwrap_or_default();
+    if let Some(s) = yami_px::faillock::locked(&user) {
+        return Pass::Locked(s);
+    }
+    if !own && !insists {
+        return Pass::Wrong;
+    }
+    a.once.store(true, Ordering::SeqCst);
+    let ok = Command::new("sudo").args(["-k", "-A", "true"]).env("SUDO_ASKPASS", a.program()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    a.once.store(false, Ordering::SeqCst);
+    if ok {
+        return Pass::Ok;
+    }
+    yami_px::faillock::locked(&user).map_or(Pass::Wrong, Pass::Locked)
+}
+
+/// тот же пароль, что и в прошлый неудачный раз (помнится отпечаток со случайной солью, не он сам)
+fn insists(password: &str) -> bool {
+    use std::hash::{BuildHasher, RandomState};
+    static LAST: Mutex<Option<(RandomState, u64)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref().is_some_and(|(k, h)| k.hash_one(password) == *h) {
+        // одна попытка на пару вводов: третий такой же снова начинает со своей проверки
+        *last = None;
+        return true;
+    }
+    let k = RandomState::new();
+    let h = k.hash_one(password);
+    *last = Some((k, h));
+    false
 }
 
 /// ставить есть чем: исходники на месте или git, чтобы их взять
@@ -244,6 +297,7 @@ pub fn start(modules: Vec<String>, lang: String, password: String, tx: calloop::
         if !lang.is_empty() {
             c.args(["--lang", &lang]);
         }
+        c.env("YAMI_BUILD_POWER", &crate::config::Settings::load().update_power);
         c.current_dir(&src).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // живёт до конца установки: нужен и шагам после сборки (экран входа)
         let mut secret = None;
@@ -252,12 +306,19 @@ pub fn start(modules: Vec<String>, lang: String, password: String, tx: calloop::
                 c.arg("--no-sudo");
             }
         } else {
+            let own = crate::pam::check(&password.0);
+            let again = !own && insists(&password.0);
             let got = Askpass::start(&password.0);
             yami_px::ui::wipe(&mut password.0);
             let Some(a) = got else { return send(Ev::Done(Err("askpass".into()))) };
-            let check = Command::new("sudo").args(["-k", "-A", "true"]).env("SUDO_ASKPASS", a.program()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-            if !check.is_ok_and(|s| s.success()) {
-                return send(Ev::WrongPassword);
+            match check(&a, own, again) {
+                Pass::Ok => {}
+                Pass::Locked(s) => return send(Ev::Locked(s)),
+                // пароль верный, а sudo отказал: дело в правах, не в наборе
+                Pass::Wrong if own => {
+                    return send(Ev::Done(Err(crate::tf!("пароль верный, но sudo не разрешён этому пользователю: добавь его в группу wheel (sudo) и войди заново", "the password is right, but this user may not use sudo: add it to the wheel (sudo) group and log in again", "a senha está certa, mas este usuário não pode usar o sudo: adicione-o ao grupo wheel (sudo) e entre de novo"))))
+                }
+                Pass::Wrong => return send(Ev::WrongPassword),
             }
             c.env("SUDO_ASKPASS", a.program());
             secret = Some(a);
@@ -327,6 +388,36 @@ mod tests {
     fn steps_and_lines() {
         assert_eq!(super::step_of("[3/8] yami-files"), Some((3, 8, "yami-files".into())));
         assert_eq!(super::step_of("Compiling yami-px"), None);
+    }
+
+    /// sudo, спросивший второй раз во время проверки, пароля уже не получит: одна опечатка — один
+    /// промах, а не три подряд и запертая учётка
+    #[test]
+    fn a_check_gives_the_password_once() {
+        let ask = |a: &super::Askpass| {
+            let s = super::UnixStream::connect(a.dir.join("askpass")).unwrap();
+            let mut line = String::new();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(s), &mut line).unwrap();
+            line
+        };
+        let pass = std::process::id().to_string();
+        let a = super::Askpass::start(&pass).unwrap();
+        a.once.store(true, super::Ordering::SeqCst);
+        assert_eq!(ask(&a), format!("{pass}\n"));
+        assert_eq!(ask(&a), "");
+        // сама установка зовёт sudo много раз
+        a.once.store(false, super::Ordering::SeqCst);
+        assert_eq!(ask(&a), format!("{pass}\n"));
+        assert_eq!(ask(&a), format!("{pass}\n"));
+    }
+
+    #[test]
+    fn the_same_password_twice_is_insisting() {
+        let p = format!("p{}", std::process::id());
+        assert!(!super::insists(&p));
+        assert!(super::insists(&p));
+        assert!(!super::insists(&p));
+        assert!(!super::insists("other"));
     }
 
     /// пароль отдаёт только запуск под именем ссылки, и всё исчезает вместе с установкой

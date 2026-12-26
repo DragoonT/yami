@@ -21,7 +21,8 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32, main: bool) {
     let t = ui.t;
     // то же лицо, что у экрана входа (yami-greet): обои под вуалью, часы, дата, 闇
     yami_px::face::backdrop(ui, crate::wall::shown(st, out).map(|i| &**i), w, h);
-    let dy = yami_px::face::clock(ui, w, h) - 30;
+    let dial = crate::dialfont::dial(st, &st.set.font_lock);
+    let dy = yami_px::face::clock_in(ui, w, h, dial.as_ref().map(|d| d.borrow_mut()).as_deref_mut()) - 30;
     yami_px::face::kanji(ui, w, h);
     if !main {
         return;
@@ -42,7 +43,8 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32, main: bool) {
     ui.text_in(PX, R::new(fx + 22, fy - 30, fw - 22, 20), &user, t.text);
     let fr = R::new(fx, fy, fw, 36);
     ui.cv.pxbox(R::new(fr.x - 6, fr.y - 6, fr.w + 12, fr.h + 12), &BoxStyle::new(t.glass_panel(), t.border).shadow(4));
-    ui.field(fr, &st.lock_field, "пароль", true, true, Act::LockField);
+    // раскладка — кнопкой в углу (ниже), в поле только Caps
+    ui.secret(fr, &st.lock_field, "пароль", true, st.caps, "", Act::LockField);
     let wait = st.lock_until.and_then(|u| u.checked_duration_since(Instant::now())).map(|d| d.as_secs() + 1);
     if wait.is_some() {
         ui.anim = true;

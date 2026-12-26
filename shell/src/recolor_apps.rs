@@ -1027,13 +1027,54 @@ fn fastfetch_managed(path: &Path) -> bool {
     yami_px::paths::read_capped_nofollow(path, MAX_APP_CONFIG).is_some_and(|data| fastfetch_owned(&data))
 }
 
+/// свой config.jsonc, отложенный кнопкой «сделать основным»
+pub const FETCH_KEPT: &str = "config.before-yami.jsonc";
+
+/// отложить свой config.jsonc, чтобы основным стал профиль yami. Второй раз прежнюю копию не затирает
+pub fn fastfetch_take(dir: &Path) -> std::io::Result<()> {
+    let (main, kept) = (dir.join("config.jsonc"), dir.join(FETCH_KEPT));
+    if missing(&main) || fastfetch_managed(&main) {
+        return Ok(());
+    }
+    if !missing(&kept) {
+        return Err(std::io::Error::other(format!("{} already exists", kept.display())));
+    }
+    std::fs::rename(&main, &kept)
+}
+
+/// логотип: у kitty — крутящийся APNG, у остальных — кандзи полублоками
+fn fastfetch_logo(dir: &Path, p: &P) -> std::io::Result<PathBuf> {
+    if crate::proc::terminal() == "kitty" {
+        let path = dir.join("yami-logo.png");
+        let data = crate::spin::apng(p.g("accent"), p.g("bright"), p.g("deep"), p.g("bg")).map_err(std::io::Error::other)?;
+        yami_px::paths::write_atomic_bytes(&path, &data)?;
+        return Ok(path);
+    }
+    let path = dir.join("yami-logo.txt");
+    crate::config::write_atomic(&path, &crate::recolor_art::kanji_logo(p))?;
+    Ok(path)
+}
+
+/// значок системы из Nerd Fonts по os-release; незнакомая — пингвин
+fn os_glyph() -> &'static str {
+    let txt = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let ids: String = txt.lines().filter_map(|l| l.strip_prefix("ID=").or_else(|| l.strip_prefix("ID_LIKE="))).map(|v| v.trim_matches('"')).collect::<Vec<_>>().join(" ");
+    let table = [("nixos", "\u{f1105}"), ("ubuntu", "\u{f0548}"), ("fedora", "\u{f08db}"), ("gentoo", "\u{f08e8}"), ("arch", "\u{f08c7}"), ("debian", "\u{f08da}")];
+    table.iter().find(|(id, _)| ids.split_whitespace().any(|x| x == *id)).map_or("\u{f033d}", |x| x.1)
+}
+
 pub fn fastfetch(cx: &Cx, p: &P) -> Res {
     let dir = cx.cfg.join("fastfetch");
     let main = dir.join("config.jsonc");
     let managed = fastfetch_managed(&main);
+    let kept = dir.join(FETCH_KEPT);
     if !cx.on("fastfetch") {
         if managed {
             std::fs::remove_file(&main)?;
+            // конфиг, который отложили кнопкой «сделать основным», возвращается на место
+            if kept.is_file() {
+                std::fs::rename(&kept, &main)?;
+            }
         }
         return cx.status("fastfetch", None);
     }
@@ -1041,9 +1082,8 @@ pub fn fastfetch(cx: &Cx, p: &P) -> Res {
     if !missing(&target) && !fastfetch_managed(&target) {
         return Err(std::io::Error::other("fastfetch/yami.jsonc belongs to the user"));
     }
-    let logo = dir.join("yami-logo.txt");
-    let body = fastfetch_config(p, &logo, truthy(cx.st.get("fetchFull")));
-    crate::config::write_atomic(&logo, &crate::recolor_art::kanji_logo(p))?;
+    let logo = fastfetch_logo(&dir, p)?;
+    let body = fastfetch_config(p, &logo, cx.st.get("fetchFull").is_none_or(|v| truthy(Some(v))));
     crate::config::write_atomic(&target, &body)?;
     let own = !managed && !missing(&main);
     if !own {
@@ -1058,10 +1098,9 @@ pub fn fastfetch_preview(cx: &Cx, p: &P) -> Res {
     }
     let dir = yami_px::paths::private_tmp("fastfetch")?;
     let result = (|| {
-        let logo = dir.join("yami-logo.txt");
+        let logo = fastfetch_logo(&dir, p)?;
         let profile = dir.join("yami.jsonc");
-        crate::config::write_atomic(&logo, &crate::recolor_art::kanji_logo(p))?;
-        crate::config::write_atomic(&profile, &fastfetch_config(p, &logo, truthy(cx.st.get("fetchFull"))))?;
+        crate::config::write_atomic(&profile, &fastfetch_config(p, &logo, cx.st.get("fetchFull").is_none_or(|v| truthy(Some(v)))))?;
         if std::process::Command::new("fastfetch").arg("--config").arg(profile).status()?.success() {
             Ok(())
         } else {
@@ -1072,64 +1111,72 @@ pub fn fastfetch_preview(cx: &Cx, p: &P) -> Res {
     result
 }
 
+/// профиль yami: рамка слева, короткие ключи со значками, два раздела — система и железо (fetchFull).
+/// Цвета ровные, из палитры: ключи — акцент, рамка — цвет рамок, значения — текст
 fn fastfetch_config(p: &P, logo_path: &Path, full: bool) -> String {
-    let e = |h: &str| {
+    let rgb3 = |h: &str| {
         let (r, g, b) = rgb(h);
         format!("38;2;{r};{g};{b}")
     };
-    let esc = |h: &str| format!("\u{1b}[{}m", e(h));
-    let (a, d, f, t) = (p.g("accent"), p.g("border"), p.g("textFaint"), p.g("text"));
-    let swatch: String = [p.g("bg"), p.g("panel"), p.g("border"), p.g("deep"), a, p.g("bright"), p.g("textDim"), t]
-        .iter()
-        .map(|c| {
-            let (r, g, b) = rgb(c);
-            format!("\u{1b}[48;2;{r};{g};{b}m   ")
-        })
-        .collect();
-    // мини (по умолчанию): кто, система и окружение — без железа; расширенный (fetchFull): всё
-    let line = format!("{}{}", esc(d), "─".repeat(if full { 44 } else { 30 }));
-    let module = |typ: &'static str, key: &'static str, extra: Vec<(&'static str, J)>| {
-        let mut o = vec![("type", s(typ)), ("key", s(key))];
+    let tag = |h: &str| format!("{{#{}}}", rgb3(h));
+    let (accent, bright, text, faint) = (p.g("accent"), p.g("bright"), p.g("text"), p.g("textFaint"));
+    // рамка — тусклый текст: цвет рамок шелла на фоне терминала почти не виден
+    let frame = tag(faint);
+    // значки Nerd Fonts есть у kitty в самом терминале, у других — только если стоит шрифт
+    let kitty = logo_path.extension().is_some_and(|e| e == "png");
+    let key = |glyph: &str, name: &str| {
+        let g = if kitty { format!(" {glyph} ") } else { String::new() };
+        format!("{frame}│ {}{g} {name:<3}", tag(accent))
+    };
+    let module = |typ: &'static str, k: String, extra: Vec<(&'static str, J)>| {
+        let mut o = vec![("type", s(typ)), ("key", J::S(k))];
         o.extend(extra);
         J::O(o)
     };
     let fmt = |v: &str| vec![("format", s(v))];
     let custom = |v: String| J::O(vec![("type", s("custom")), ("format", J::S(v))]);
-    let compositor = crate::comp::name(crate::comp::running());
-    let mut mods = vec![custom(format!("{}YAMI {}// {}{compositor}", esc(a), esc(f), esc(p.g("textDim")))), custom(line.clone())];
-    mods.push(module("title", "host", fmt("{user-name}@{host-name}")));
-    mods.push(module("os", "os", fmt(if full { "{pretty-name} {arch}" } else { "{pretty-name}" })));
+    let rule = |n: usize| "─".repeat(n);
+    let mut mods = vec![J::O(vec![
+        ("type", s("title")),
+        ("format", J::S(format!("{frame}╭─ {}{{user-name}}{}@{}{{host-name}} {frame}{}", tag(bright), tag(faint), tag(accent), rule(21)))),
+    ])];
+    mods.push(module("os", key(os_glyph(), "os"), fmt("{pretty-name}")));
     if full {
-        mods.push(module("kernel", "kernel", fmt("{release}")));
-        mods.push(module("uptime", "uptime", vec![]));
-        mods.push(module("packages", "pkgs", vec![]));
+        mods.push(module("kernel", key("\u{f17c}", "ker"), fmt("{release}")));
+        mods.push(module("de", key("\u{f09e8}", "de"), fmt("{pretty-name} {version}")));
     }
-    mods.push(module("wm", "wm", fmt("{pretty-name}")));
-    mods.push(module("shell", "shell", fmt("{pretty-name}")));
-    mods.push(module("terminal", "term", fmt("{pretty-name}")));
+    mods.push(module("wm", key("\u{f2d0}", "wm"), fmt("{pretty-name} ({protocol-name})")));
+    mods.push(module("shell", key("\u{e795}", "sh"), fmt("{pretty-name} {version}")));
     if full {
-        mods.push(custom(line));
-        mods.push(module("cpu", "cpu", fmt("{name} x{cores-logical}")));
-        mods.push(module("gpu", "gpu", vec![("format", s("{name}")), ("hideType", s("integrated"))]));
-        mods.push(module("memory", "mem", fmt("{percentage-bar} {used} / {total}")));
-        mods.push(module("disk", "disk", vec![("folders", s("/")), ("format", s("{size-percentage-bar} {size-used} / {size-total}"))]));
-        mods.push(module("display", "display", fmt("{width}x{height} @ {refresh-rate} Hz")));
+        mods.push(module("packages", key("\u{f03d6}", "pkg"), vec![]));
+    }
+    mods.push(module("uptime", key("\u{f0954}", "up"), fmt("{?days}{days}d {?}{?hours}{hours}h {?}{minutes}m")));
+    if full {
+        mods.push(custom(format!("{frame}├─ {}hardware {frame}{}", tag(p.g("textDim")), rule(31))));
+        mods.push(module("cpu", key("\u{f4bc}", "cpu"), fmt("{name} ({cores-logical})")));
+        mods.push(module("gpu", key("\u{f08ae}", "gpu"), vec![("hideType", s("integrated")), ("format", s("{name}"))]));
+        mods.push(module("memory", key("\u{efc5}", "mem"), fmt("{used} / {total} ({percentage})")));
+        mods.push(module("disk", key("\u{f02ca}", "dsk"), vec![("folders", s("/")), ("format", s("{size-used} / {size-total} ({size-percentage})"))]));
+    }
+    // палитра шелла кружками, а не 16 цветов терминала
+    let dots: Vec<String> = ["deep", "accent", "bright", "ok", "warn", "textDim", "text"].iter().map(|c| format!("{}●", tag(p.g(c)))).collect();
+    let pal = if kitty { " \u{f03d8} " } else { "" };
+    mods.push(custom(format!("{frame}│ {}{pal} pal{frame} · {}", tag(accent), dots.join(" "))));
+    mods.push(custom(format!("{frame}╰─{}", rule(41))));
+    let logo = if kitty {
+        vec![("type", s("kitty-icat")), ("source", s(logo_path.display().to_string())), ("width", J::I(if full { 28 } else { 18 })), ("height", J::I(if full { 14 } else { 9 })), ("padding", J::O(vec![("top", J::I(1)), ("left", J::I(1)), ("right", J::I(2))]))]
     } else {
-        mods.push(module("uptime", "uptime", vec![]));
-    }
-    mods.push(s("break"));
-    mods.push(custom(format!("{swatch}\u{1b}[0m")));
+        vec![("type", s("file-raw")), ("source", s(logo_path.display().to_string())), ("padding", J::O(vec![("top", J::I(1)), ("left", J::I(2)), ("right", J::I(4))]))]
+    };
     let conf = J::O(vec![
         ("$schema", s("https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json")),
-        ("logo", J::O(vec![("type", s("file-raw")), ("source", s(logo_path.display().to_string())), ("padding", J::O(vec![("top", J::I(1)), ("left", J::I(2)), ("right", J::I(4))]))])),
+        ("logo", J::O(logo)),
         (
             "display",
             J::O(vec![
-                ("separator", s("  ")),
-                ("color", J::O(vec![("keys", J::S(e(a))), ("title", J::S(e(p.g("bright")))), ("output", J::S(e(t))), ("separator", J::S(e(d)))])),
-                ("key", J::O(vec![("width", J::I(if full { 9 } else { 8 }))])),
-                ("bar", J::O(vec![("char", J::O(vec![("elapsed", s("■")), ("total", s("·"))])), ("width", J::I(12)), ("border", J::O(vec![("left", s("")), ("right", s(""))]))])),
-                ("percent", J::O(vec![("type", J::I(3)), ("color", J::O(vec![("green", J::S(e(p.g("ok")))), ("yellow", J::S(e(p.g("warn")))), ("red", J::S(e(p.g("bright"))))]))])),
+                ("separator", s(" · ")),
+                ("color", J::O(vec![("keys", J::S(rgb3(accent))), ("output", J::S(rgb3(text))), ("separator", J::S(rgb3(faint)))])),
+                ("percent", J::O(vec![("type", J::I(1)), ("color", J::O(vec![("green", J::S(rgb3(text))), ("yellow", J::S(rgb3(p.g("warn")))), ("red", J::S(rgb3(bright)))]))])),
             ]),
         ),
         ("modules", J::A(mods)),

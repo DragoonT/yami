@@ -95,6 +95,8 @@ pub struct DeskState {
     pub band: Option<Band>,
     pub drag: Option<DeskDrag>,
     pub renaming: Option<(String, Field)>,
+    /// ширина поля имени сейчас и когда её меняли: растёт за текстом плавно; None — поле только открылось
+    pub rename_w: std::cell::Cell<Option<(f32, std::time::Instant)>>,
     /// создан файл с этим именем: как появится в списке — выделить и сразу дать имя
     pub want: Option<String>,
     pub thumbs: HashMap<String, (u64, Option<Rc<Img>>)>,
@@ -462,6 +464,63 @@ fn tile_rect(ui: &mut Ui, st: &State, it: &DeskItem, cell: R, full: bool) -> (R,
     (R::new(cell.x, cell.y, cell.w, if full { h } else { h.min(cell.h) }), lines)
 }
 
+/// поле имени под значком: ровно по тексту, растёт и сжимается вместе с ним, расширение тусклое.
+/// Имя, которое не примут (занято, косая черта, пустое), видно сразу: рамка и черта — цвета тревоги
+fn name_field(ui: &mut Ui, st: &State, cx: i32, y: i32, w: i32, f: &Field, key: &str) {
+    let t = ui.t;
+    let d = &st.desk;
+    let (lh, pad) = (ui.f.line(PX), 9);
+    let max = 260.min(w - 8);
+    let byte = |ci: usize| f.text.char_indices().nth(ci).map_or(f.text.len(), |c| c.0);
+    let full = ui.f.width(PX, &f.text);
+    // место под курсор справа есть всегда: ширина не дёргается, пока он мигает
+    let want = (full + 2 * pad + 5).clamp(44, max) as f32;
+    let fw = match d.rename_w.get() {
+        _ if !st.set.anim() => want,
+        // появление — из точки под значком
+        None => 12.0,
+        Some((cur, at)) => {
+            let k = 1.0 - (-at.elapsed().as_secs_f32() * 22.0 / st.set.anim_speed.max(0.1)).exp();
+            let next = cur + (want - cur) * k;
+            if (want - next).abs() < 0.6 { want } else { next }
+        }
+    };
+    d.rename_w.set(Some((fw, std::time::Instant::now())));
+    if fw != want {
+        ui.anim = true;
+    }
+    // чётная ширина: поле растёт в обе стороны поровну
+    let fw = (fw / 2.0).round() as i32 * 2;
+    let r = R::new((cx - fw / 2).clamp(4, (w - fw - 4).max(4)), y, fw, lh + 8);
+    let name = f.text.trim();
+    let bad = name.is_empty() || name.contains('/') || name == "." || name == ".." || (name != key && d.item(name).is_some());
+    let edge = if bad { t.warn } else { t.red };
+    ui.cv.pxbox(r, &BoxStyle::new(t.code_bg, edge).shadow(3));
+    ui.cv.fill(R::new(r.x + 2, r.bottom() - 3, r.w - 4, 2), edge);
+    let inner = R::new(r.x + pad - 2, r.y, r.w - 2 * pad + 6, r.h);
+    let at = ui.f.width(PX, &f.text[..byte(f.cur)]);
+    // текст короче поля — по центру, длиннее — прокручен к курсору
+    let x0 = if full + 5 <= inner.w { inner.x + (inner.w - full - 3) / 2 } else { inner.x - (at - (inner.w - 6)).max(0) };
+    let ty = r.y + (r.h - 2 - lh) / 2;
+    ui.cv.push_clip(inner);
+    let stem = byte(crate::deskops::stem_len(&f.text, d.item(key).is_some_and(|i| i.kind == ItemKind::Dir)));
+    let sw = ui.cv.text(ui.f, PX, x0, ty, &f.text[..stem], t.text_hi);
+    ui.cv.text(ui.f, PX, x0 + sw, ty, &f.text[stem..], t.text_faint);
+    if let Some((a, b)) = f.sel() {
+        let (ba, bb) = (byte(a), byte(b));
+        let xa = x0 + ui.f.width(PX, &f.text[..ba]);
+        let mid = &f.text[ba..bb];
+        let mw = ui.f.width(PX, mid);
+        ui.cv.fill(R::new(xa - 1, ty - 1, mw + 2, lh + 1), t.blood);
+        ui.cv.text(ui.f, PX, xa, ty, mid, crate::theme::contrast_fg(t.blood));
+    }
+    if ui.blink {
+        ui.cv.fill(R::new(x0 + at, ty, 2, lh), t.ember);
+    }
+    ui.cv.pop_clip();
+    ui.zone(r, Act::DeskItem(key.to_string()), Cur::Text);
+}
+
 /// один значок с подписью; им же рисуется картинка под курсором при перетаскивании (dnd.rs)
 pub fn draw_tile(ui: &mut Ui, st: &State, it: &DeskItem, cell: R, alpha: f32, sel: bool, hot: bool) -> R {
     let (t, s) = (ui.t, &st.set);
@@ -571,8 +630,7 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
             if let Some((_, f)) = d.renaming.as_ref().filter(|(k, _)| *k == it.key) {
                 let ir = R::new(cell.x + (cell.w - st.set.desk_icon_size) / 2, cell.y + 6, st.set.desk_icon_size, st.set.desk_icon_size);
                 draw_icon(ui, st, it, ir);
-                let fw = 240.min(w - 8);
-                field = Some((R::new((cell.x + cell.w / 2 - fw / 2).clamp(4, (w - fw - 4).max(4)), ir.bottom() + 4, fw, 28), f, it.key.clone()));
+                field = Some((cell.x + cell.w / 2, ir.bottom() + 5, f, it.key.clone()));
                 continue;
             }
             let r = draw_tile(ui, st, it, cell, if moving || cut { 0.45 } else { 1.0 }, pass && !moving, hot);
@@ -583,9 +641,9 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
         }
     }
     // поле имени шире клетки: поверх подписей соседей
-    if let Some((r, f, key)) = field {
+    if let Some((cx, y, f, key)) = field {
         yami_px::gfx::text_layer();
-        ui.field(r, f, "", true, false, Act::DeskItem(key));
+        name_field(ui, st, cx, y, w, f, &key);
     }
     // удалённые тают клетками на своём месте
     let anim = st.set.anim();

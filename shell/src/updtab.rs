@@ -150,58 +150,33 @@ pub(crate) fn civil(z: i64) -> (i64, u32, u32) {
     (era * 400 + yoe + i64::from(m <= 2), m, d)
 }
 
+/// знак 闇 клетками по k px с тенью — у версии
+fn kanji(ui: &mut Ui, x: i32, y: i32, k: i32) {
+    let t = ui.t;
+    for (d, c) in [(k / 2, t.blood), (0, t.red)] {
+        for (j, l) in crate::recolor_data::KANJI.iter().enumerate() {
+            for i in l.bytes().enumerate().filter(|c| c.1 == b'#').map(|c| c.0) {
+                ui.cv.fill(R::new(x + i as i32 * k + d, y + j as i32 * k + d, k, k), c);
+            }
+        }
+    }
+}
+
 pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let s = &st.set;
     let u = &st.upd;
     let half = (b.w - 20) / 2;
     let px = crate::font::PX;
-    let mut y = title(ui, b.x, b.y, b.w, "установлено");
     let ver = if u.stamp.version.is_empty() { env!("CARGO_PKG_VERSION").to_string() } else { u.stamp.version.clone() };
     let commit: String = u.stamp.commit.chars().take(8).collect();
-    let mut cur = ver;
+    let mut from = short_repo(if s.update_repo.is_empty() { &u.stamp.repo } else { &s.update_repo });
     if !commit.is_empty() {
-        cur += &format!("  ·  {commit}");
+        from += &format!("  ·  {commit}");
     }
     if u.stamp.dirty {
-        cur += &crate::tf!("  ·  с правками", "  ·  with local edits", "  ·  com alterações locais");
+        from += &crate::tf!("  ·  с правками", "  ·  with local edits", "  ·  com alterações locais");
     }
-    for (k, v) in [("версия", cur), ("источник", short_repo(if s.update_repo.is_empty() { &u.stamp.repo } else { &s.update_repo }))] {
-        ui.text_in(px, R::new(b.x, y, 160, 22), k, t.text_faint);
-        ui.text_in(px, R::new(b.x + 170, y, b.w - 170, 22), &v, t.text);
-        y += 24;
-    }
-    y += 10;
-    y = title(ui, b.x, y, b.w, "обновления");
-    if !enabled() {
-        ui.text_in(px, R::new(b.x, y, b.w, 22), &managed_message(), t.text_dim);
-        return;
-    }
-    let chan = match s.update_channel.as_str() {
-        "main" => "каждый коммит",
-        "beta" => "бета",
-        _ => "выпуски",
-    };
-    opt_btn(ui, R::new(b.x, y, half, 26), "канал", chan, Act::SCycle("update_channel"));
-    let mode_l = match s.update_mode.as_str() {
-        "prebuilt" => "готовые",
-        "source" => "из исходников",
-        _ => "авто",
-    };
-    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "способ", mode_l, Act::SCycle("update_mode"));
-    y += 32;
-    let ver_l = match s.update_verify.as_str() {
-        "require" => "всегда",
-        "off" => "выкл",
-        _ => "по ключам",
-    };
-    opt_btn(ui, R::new(b.x, y, half, 26), "проверка подписей", ver_l, Act::SCycle("update_verify"));
-    let every = crate::tf!("раз в {} ч", "every {} h", "a cada {} h", s.update_every);
-    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "как часто", &every, Act::SCycle("update_every"));
-    y += 34;
-    ui.toggle(R::new(b.x, y, half, 40), "проверять сама", "только проверка: ставишь ты", s.update_check, Act::SBool("update_check"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "автооткат при сбое", "вернёт прошлую, если не встанет", s.update_auto_rollback, Act::SBool("update_auto_rollback"));
-    y += 46;
     // состояние: идёт установка / проверка / итог
     let (line, col) = if let Some(p) = &u.busy {
         (crate::tf!("ставлю: {}", "installing: {}", "instalando: {}", step_of(p).1), t.red)
@@ -227,21 +202,48 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     } else {
         (crate::tf!("ещё не проверялось", "not checked yet", "ainda não verificado"), t.text_dim)
     };
-    let avail_ver = u.info.as_ref().filter(|i| i.available && i.err.is_empty() && u.busy.is_none()).map(|i| i.latest.as_str());
-    let skip_w = if avail_ver.is_some() { 114 } else { 0 };
-    ui.cv.fill(R::new(b.x, y + 7, 6, 6), col);
-    let line_elided = ui.f.elide(px, &line, (b.w - 14 - skip_w - if skip_w > 0 { 8 } else { 0 }).max(80));
-    ui.cv.text_in(ui.f, px, R::new(b.x + 14, y, b.w - 14 - skip_w, 20), &line_elided, col);
-    if let Some(av) = avail_ver {
-        let skipped = !s.update_skip.is_empty() && s.update_skip == av;
-        let slbl = if skipped { "не скрывать" } else { "пропустить" };
-        ui.button(R::new(b.right() - skip_w, y - 3, skip_w, 24), slbl, "", Tone::Ghost, skipped, true, Act::SCycle("update_skip_cur"));
+    let avail = u.info.as_ref().filter(|i| i.available && i.err.is_empty() && u.busy.is_none());
+    // плашка версии: что стоит, что с обновлением и главная кнопка
+    let card = R::new(b.x, b.y, b.w, 116);
+    let hot = avail.is_some() || u.busy.is_some();
+    ui.cv.pxbox(card, &BoxStyle::new(t.surface.alpha(0.6), if hot { t.red } else { t.border }).bevel(true));
+    kanji(ui, card.x + 20, card.y + 26, 4);
+    let (x, bw) = (card.x + 98, 170);
+    let tw = card.right() - 16 - bw - 16 - x;
+    let face = crate::font::px(24);
+    ui.cv.text(ui.f, face, x, card.y + 16, &format!("yami {ver}"), t.text_hi);
+    let from = ui.f.elide(px, &from, tw);
+    ui.cv.text_in(ui.f, px, R::new(x, card.y + 46, tw, 20), &from, t.text_faint);
+    if !enabled() {
+        // обновляет пакетный менеджер: кнопок нет, список изменений — есть
+        let msg = managed_message();
+        ui.wrap(px, R::new(x, card.y + 68, card.right() - 16 - x, 40), &msg, t.text_dim, 2);
+        ui.button(R::new(card.right() - 16 - bw, card.y + 16, bw, 28), "что нового", "text", Tone::Plain, false, true, Act::STab("news"));
+        return;
     }
-    y += 24;
-    if let Some(i) = u.info.as_ref().filter(|i| i.available && i.err.is_empty() && u.busy.is_none() && !i.modules_changed.is_empty()) {
-        let mtxt = crate::tf!("обновятся модули: {}", "modules updated: {}", "módulos atualizados: {}", i.modules_changed.join(", "));
-        let mtxt = ui.f.elide(px, &mtxt, b.w);
-        ui.cv.text_in(ui.f, px, R::new(b.x, y, b.w, 18), &mtxt, t.text_dim);
+    ui.cv.fill(R::new(x, card.y + 80, 6, 6), col);
+    let line = ui.f.elide(px, &line, tw - 14);
+    ui.cv.text_in(ui.f, px, R::new(x + 14, card.y + 73, tw - 14, 20), &line, col);
+    let busy = u.busy.is_some() || u.checking;
+    let can = avail.is_some_and(|i| i.sig_ok(&s.update_verify));
+    let bx = card.right() - 16 - bw;
+    if u.busy.is_some() {
+        ui.button(R::new(bx, card.y + 18, bw, 34), "отменить", "close", Tone::Danger, false, true, Act::SCycle("update_cancel"));
+    } else if let Some(i) = avail {
+        ui.button(R::new(bx, card.y + 18, bw, 34), &crate::tf!("поставить {}", "install {}", "instalar {}", i.latest), "down", Tone::Primary, false, can && !busy, Act::SCycle("update_apply"));
+    } else {
+        ui.button(R::new(bx, card.y + 18, bw, 34), "проверить", "search", Tone::Primary, false, !busy, Act::SCycle("update_now"));
+    }
+    let any = u.rollback || u.info.as_ref().map(|i| !i.releases.is_empty()).unwrap_or(true);
+    ui.button(R::new(bx, card.y + 64, bw, 28), "другая версия…", "redo", Tone::Plain, u.pick, any && !busy, Act::SCycle("update_rollback"));
+    let mut y = card.bottom() + 14;
+    // прогресс по шагам установщика («[k/n]»); до них — первые деления
+    if let Some(p) = &u.busy {
+        let v = match step_of(p).0 {
+            Some((k, n)) => (k.saturating_sub(1) as f32 + 0.5) / n as f32,
+            None => 0.04,
+        };
+        ui.cv.gauge(R::new(b.x, y, b.w, 10), 40, v.clamp(0.0, 1.0), t.red, t.surface.lerp(t.border, 0.3), 2);
         y += 20;
     }
     // новым функциям не хватает пакетов или экран входа не поставлен: обновление без sudo их не
@@ -256,44 +258,60 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         }
         y += 34 + (n.items().len() as i32 - 1).max(0) * 22;
     }
-    let by = b.bottom() - 62;
-    // прогресс по шагам установщика («[k/n]»); до них — первые деления
-    if let Some(p) = &u.busy {
-        let v = match step_of(p).0 {
-            Some((k, n)) => (k.saturating_sub(1) as f32 + 0.5) / n as f32,
-            None => 0.04,
-        };
-        ui.cv.gauge(R::new(b.x, y, b.w, 8), 40, v.clamp(0.0, 1.0), t.red, t.surface.lerp(t.border, 0.3), 2);
-        y += 16;
-    }
-    let notes = u.info.as_ref().filter(|i| i.available && i.err.is_empty() && u.busy.is_none() && u.done.is_none());
     if u.pick && u.busy.is_none() {
-        picker(ui, st, R::new(b.x, y, b.w, by - y - 8));
-    } else if let Some(i) = notes {
-        // что нового: строки CHANGELOG выпуска на языке интерфейса (CHANGELOG.ru.md), мимо tr()
+        let n = snapshots().len().max(1) + u.info.as_ref().map_or(0, |i| i.releases.len());
+        let h = 34 + (n as i32 * 28).clamp(28, 9 * 28) + 40;
+        picker(ui, st, R::new(b.x, y, b.w, h));
+        y += h + 14;
+    } else if u.busy.is_some() || (u.done.is_some() && !u.log.is_empty()) {
+        console(ui, R::new(b.x, y, b.w, 250), &u.log, u.busy.is_some());
+        y += 264;
+    } else if let Some(i) = avail {
+        // главное из нового: первые строки списка, целиком — в соседней вкладке
         y = title(ui, b.x, y, b.w, &crate::tf!("что нового в {}", "what is new in {}", "novidades em {}", i.latest));
-        for n in i.notes() {
-            if y + 18 > by - 8 {
-                break;
-            }
+        for n in i.notes().iter().take(5) {
             ui.cv.fill(R::new(b.x + 2, y + 7, 4, 4), t.red);
-            let line = ui.f.elide(px, n, b.w - 14);
-            ui.cv.text_in(ui.f, px, R::new(b.x + 14, y, b.w - 14, 18), &line, t.text_dim);
-            y += 18;
+            y += ui.wrap(px, R::new(b.x + 16, y, b.w - 16, 40), n, t.text_dim, 2) + 6;
         }
-    } else if !u.log.is_empty() && by - y > 60 {
-        console(ui, R::new(b.x, y + 2, b.w, by - y - 12), &u.log, u.busy.is_some());
+        if !i.modules_changed.is_empty() {
+            let mtxt = crate::tf!("обновятся модули: {}", "modules updated: {}", "módulos atualizados: {}", i.modules_changed.join(", "));
+            y += ui.wrap(px, R::new(b.x + 16, y, b.w - 16, 40), &mtxt, t.text_faint, 2) + 6;
+        }
+        ui.button(R::new(b.x, y + 2, 200, 26), "читать целиком", "text", Tone::Plain, false, true, Act::STab("news"));
+        let skipped = s.update_skip == i.latest;
+        ui.button(R::new(b.x + 210, y + 2, 200, 26), if skipped { "напоминать о ней" } else { "пропустить версию" }, "", Tone::Ghost, skipped, true, Act::SCycle("update_skip_cur"));
+        y += 44;
     }
-    let bw = (b.w - 12) / 3;
-    let busy = u.busy.is_some() || u.checking;
-    let can = u.info.as_ref().map(|i| i.available && i.err.is_empty() && i.sig_ok(&s.update_verify)).unwrap_or(false);
-    ui.button(R::new(b.x, by, bw, 28), "проверить", "search", Tone::Plain, false, !busy, Act::SCycle("update_now"));
-    if u.busy.is_some() {
-        ui.button(R::new(b.x + bw + 6, by, bw, 28), "отменить", "close", Tone::Danger, false, true, Act::SCycle("update_cancel"));
-    } else {
-        ui.button(R::new(b.x + bw + 6, by, bw, 28), "обновить", "down", Tone::Primary, false, can && !busy, Act::SCycle("update_apply"));
+    y = title(ui, b.x, y, b.w, "как обновляться");
+    let chan = match s.update_channel.as_str() {
+        "main" => "каждый коммит",
+        "beta" => "бета",
+        _ => "выпуски",
+    };
+    let mode_l = match s.update_mode.as_str() {
+        "prebuilt" => "готовые",
+        "source" => "из исходников",
+        _ => "авто",
+    };
+    let ver_l = match s.update_verify.as_str() {
+        "require" => "всегда",
+        "off" => "выкл",
+        _ => "по ключам",
+    };
+    let power = match s.update_power.as_str() {
+        "half" => "половина ядер",
+        "one" => "одно ядро",
+        _ => "все ядра",
+    };
+    let every = crate::tf!("раз в {} ч", "every {} h", "a cada {} h", s.update_every);
+    ui.toggle(R::new(b.x, y, half, 40), "проверять сама", "только проверка: ставишь ты", s.update_check, Act::SBool("update_check"));
+    ui.toggle(R::new(b.x + half + 20, y, half, 40), "автооткат при сбое", "вернёт прошлую, если не встанет", s.update_auto_rollback, Act::SBool("update_auto_rollback"));
+    y += 48;
+    for (i, (label, val, act)) in [("канал", chan, "update_channel"), ("как часто", every.as_str(), "update_every"), ("способ", mode_l, "update_mode"), ("проверка подписей", ver_l, "update_verify"), ("мощность сборки", power, "update_power")].into_iter().enumerate() {
+        let i = i as i32;
+        opt_btn(ui, R::new(b.x + i % 2 * (half + 20), y + i / 2 * 32, half, 26), label, val, Act::SCycle(act));
     }
-    let any = u.rollback || u.info.as_ref().map(|i| !i.releases.is_empty()).unwrap_or(true);
-    ui.button(R::new(b.x + 2 * (bw + 6), by, bw, 28), "откатить", "redo", Tone::Plain, u.pick, any && !busy, Act::SCycle("update_rollback"));
-    ui.text_in(px, R::new(b.x, by + 36, b.w, 20), "yami update · --dry-run · diff · verify", t.text_faint);
+    ui.text_in(px, R::new(b.x + half + 28, y + 64, half - 8, 26), "меньше ядер — тише и холоднее", t.text_faint);
+    y += 100;
+    ui.text_in(px, R::new(b.x, y, b.w, 20), "yami update · --dry-run · diff · verify", t.text_faint);
 }

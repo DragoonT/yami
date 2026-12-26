@@ -274,6 +274,8 @@ pub struct Widget {
     pub h: i32,
     /// стиль циферблата часов: digits | stack | outline | day | analog | arc
     pub clock_style: String,
+    /// шрифт цифр часов: пусто — как у шелла, иначе «Семейство» или «Семейство:style=Bold» (dialfont.rs)
+    pub clock_font: String,
     /// форма подложки: square | round | line
     pub plate_shape: String,
     /// заливка подложки: glass | solid | tint | clear
@@ -308,6 +310,7 @@ impl Default for Widget {
             w: 0,
             h: 0,
             clock_style: "digits".into(),
+            clock_font: String::new(),
             plate_shape: "square".into(),
             plate_tone: "glass".into(),
             plate_shadow: "hard".into(),
@@ -442,6 +445,18 @@ pub struct Settings {
     pub icon_pixel: bool,
     /// пиксельные значки — в 4 тонах палитры, а не в своих цветах
     pub icon_tint: bool,
+    /// тона окраски: "" — акцент, duo, mono или свой #rrggbb (yami_px::pixel::ramp)
+    pub icon_tone: String,
+    /// сила окраски 0..1
+    pub icon_mix: f32,
+    /// обводка пиксельных значков: soft, dark, none
+    pub icon_edge: String,
+    /// клетка в пикселях, 0 — по размеру значка
+    pub icon_cell: i32,
+    /// сочность своих цветов: 1 — как в значке
+    pub icon_vivid: f32,
+    /// свет сверху и тень снизу у пиксельных значков
+    pub icon_shade: bool,
     /// свои обои (путь); пусто — пиксельные обои из палитры
     pub wallpaper: String,
     /// своя картинка у монитора: имя выхода (DP-2, eDP-1) → путь; чего нет — общие обои
@@ -688,6 +703,8 @@ pub struct Settings {
     pub font_view: String,
     /// программы (GTK, Qt): "" — Tiny5, "sans" — системный, иначе семейство
     pub font_ui: String,
+    /// шрифт часов на экране блокировки, пусто — как у шелла
+    pub font_lock: String,
     /// терминал: "" — Monocraft / Terminess, иначе семейство
     pub font_mono: String,
     /// kitty: с палитрой также применяем пиксельный профиль и шрифт
@@ -788,6 +805,8 @@ pub struct Settings {
     pub update_channel: String,
     /// способ установки: "auto" — готовые бинари если есть, иначе сборка; "prebuilt" — только готовые; "source" — всегда из исходников
     pub update_mode: String,
+    /// сколько ядер отдать сборке: "all", "half", "one" (installer/detect.sh)
+    pub update_power: String,
     /// подписи выпусков: "auto" — проверять, если в установленной версии есть ключи,
     /// "require" — неподписанное не ставить, "off" — не проверять
     pub update_verify: String,
@@ -977,6 +996,12 @@ impl Default for Settings {
             icon_theme: String::new(),
             icon_pixel: true,
             icon_tint: false,
+            icon_tone: String::new(),
+            icon_mix: 1.0,
+            icon_edge: "soft".into(),
+            icon_cell: 0,
+            icon_vivid: 1.1,
+            icon_shade: true,
             wallpaper: String::new(),
             wall_outputs: Default::default(),
             festive: "auto".into(),
@@ -1115,6 +1140,7 @@ impl Default for Settings {
             font_files: String::new(),
             font_view: String::new(),
             font_ui: String::new(),
+            font_lock: String::new(),
             font_mono: String::new(),
             kitty_pixel: true,
             font_pt: 0,
@@ -1128,7 +1154,7 @@ impl Default for Settings {
             binds: Default::default(),
             custom_binds: vec![],
             flows: vec![],
-            fetch_full: false,
+            fetch_full: true,
             kb_layout: String::new(),
             kb_switch: "grp:alt_shift_toggle".into(),
             game_fullscreen: true,
@@ -1169,6 +1195,7 @@ impl Default for Settings {
             update_every: 6,
             update_channel: "release".into(),
             update_mode: "auto".into(),
+            update_power: "all".into(),
             update_verify: "auto".into(),
             update_auto_rollback: true,
             update_skip: String::new(),
@@ -1297,12 +1324,24 @@ impl Settings {
                 *s = s.chars().take(64).collect();
             }
         };
-        for f in [&mut self.font_shell, &mut self.font_files, &mut self.font_view, &mut self.font_ui, &mut self.font_mono] {
+        for f in [&mut self.font_shell, &mut self.font_files, &mut self.font_view, &mut self.font_ui, &mut self.font_mono, &mut self.font_lock] {
             font_name(f);
+        }
+        for w in self.widgets.iter_mut() {
+            font_name(&mut w.clock_font);
         }
         for f in [&mut self.icon_theme, &mut self.cursor] {
             name(f);
         }
+        if !matches!(self.icon_tone.as_str(), "" | "duo" | "mono") && crate::theme::parse_hex(&self.icon_tone).is_none() {
+            self.icon_tone.clear();
+        }
+        if !matches!(self.icon_edge.as_str(), "soft" | "dark" | "none") {
+            self.icon_edge = "soft".into();
+        }
+        self.icon_mix = if self.icon_mix.is_finite() { self.icon_mix.clamp(0.0, 1.0) } else { 1.0 };
+        self.icon_vivid = if self.icon_vivid.is_finite() { self.icon_vivid.clamp(0.0, 2.0) } else { 1.1 };
+        self.icon_cell = self.icon_cell.clamp(0, 6);
         self.lang = yami_px::i18n::normalize(&self.lang).into();
         // плитки панели: только известные, без повторов, не больше ряда
         let mut seen = std::collections::HashSet::new();
@@ -1413,6 +1452,9 @@ impl Settings {
         }
         if !matches!(self.update_mode.as_str(), "auto" | "prebuilt" | "source") {
             self.update_mode = "auto".into();
+        }
+        if !matches!(self.update_power.as_str(), "all" | "half" | "one") {
+            self.update_power = "all".into();
         }
         if !matches!(self.update_verify.as_str(), "auto" | "require" | "off") {
             self.update_verify = "auto".into();
@@ -1745,8 +1787,9 @@ impl Settings {
     /// то, что шелл отдаёт всем модулям (~/.config/yami/style.json); те же ключи читает yami_px::look.
     /// Необязательное выкладывается, только когда задано: иначе решает пресет
     pub fn style_value(&self) -> serde_json::Value {
-        const KEYS: [&str; 23] = [
-            "preset", "palette", "accent", "tint", "glass", "lift", "inner", "dim", "scanlines", "light", "lang", "reveal", "revealGrain", "animations", "animSpeed", "lite", "iconTheme", "blurShell", "iconPixel", "iconTint",
+        const KEYS: [&str; 29] = [
+            "preset", "palette", "accent", "tint", "glass", "lift", "inner", "dim", "scanlines", "light", "lang", "reveal", "revealGrain", "animations", "animSpeed", "lite", "iconTheme", "blurShell", "iconPixel", "iconTint", "iconTone", "iconMix", "iconEdge", "iconCell",
+            "iconVivid", "iconShade",
             "fontShell", "fontFiles", "fontView",
         ];
         let all = serde_json::to_value(self).unwrap_or_default();
@@ -1769,6 +1812,11 @@ impl Settings {
             o.insert("colors".into(), serde_json::to_value(&self.colors).unwrap_or_default());
         }
         serde_json::Value::Object(o)
+    }
+
+    /// вид пиксельных значков — тем же разбором, что у модулей
+    pub fn pix(&self, t: &crate::theme::Theme) -> yami_px::pixel::PixStyle {
+        yami_px::pixel::PixStyle::from_json(&self.style_value(), t)
     }
 
     /// шрифт шелла: свой; у нейтрального вида пустой — системный, а не Tiny5

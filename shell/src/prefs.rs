@@ -69,9 +69,10 @@ impl App {
             self.res.icons = crate::icons::Icons::new(&iset);
             self.res.iset = iset;
         }
-        self.res.icons.set_style(self.st.t.icon_ramp(), s.icon_pixel, s.icon_tint);
+        self.res.icons.set_pix(s.pix(&self.st.t), s.icon_pixel);
         self.sync_bar_outputs();
         self.sync_desktop();
+        self.dials_prune();
         self.sync_widgets();
         self.sync_dock();
         self.sync_bar();
@@ -357,6 +358,8 @@ pub fn settings_set_f32(s: &mut Settings, key: &str, v: f32) {
         "glass" => s.glass = (v * 100.0).round() / 100.0,
         "lift" => s.lift = (v * 100.0).round() / 100.0,
         "inner" => s.inner = (v * 100.0).round() / 100.0,
+        "icon_mix" => s.icon_mix = (v * 100.0).round() / 100.0,
+        "icon_vivid" => s.icon_vivid = (v * 100.0).round() / 100.0,
         "dim" => s.dim = (v * 100.0).round() / 100.0,
         "anim_speed" => s.anim_speed = (v * 10.0).round() / 10.0,
         "float_w" => s.float_w = (v * 20.0).round() / 20.0,
@@ -394,6 +397,8 @@ pub fn settings_get_f32(s: &Settings, key: &str) -> f32 {
         "glass" => s.glass,
         "lift" => s.lift,
         "inner" => s.inner,
+        "icon_mix" => s.icon_mix,
+        "icon_vivid" => s.icon_vivid,
         "dim" => s.dim,
         "anim_speed" => s.anim_speed,
         "float_w" => s.float_w,

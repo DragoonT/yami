@@ -35,6 +35,11 @@ const TARGETS: &[&str] = &[
     "bar:right",
     "bar:left-float",
     "bar:right-full",
+    "settings:home",
+    "settings:search",
+    "settings:news",
+    "settings:icons",
+    "settings:desk",
     "settings:color",
     "settings:bar",
     "settings:bar-look",
@@ -46,6 +51,7 @@ const TARGETS: &[&str] = &[
     "settings:color-catalog",
     "settings:wall-skwd",
     "settings:widgets",
+    "settings:clock-font",
     "settings:look",
     "settings:anim",
     "settings:look-sets",
@@ -228,6 +234,10 @@ pub fn run(args: &[String]) -> i32 {
                 return 0;
             }
             t if TARGETS.contains(&t) => targets.push(t.to_string()),
+            // icons:НАБОР — значки другого установленного набора
+            t if t.strip_prefix("icons:").is_some_and(|n| !n.is_empty()) => targets.push(t.to_string()),
+            // widget:clock-ВИД+ШРИФТ — циферблат любым шрифтом
+            t if t.strip_prefix("widget:clock-").is_some_and(|n| n.contains('+')) => targets.push(t.to_string()),
             // любая вкладка, прокрученная до низа: settings:ВКЛАДКА-end
             t if t.strip_suffix("-end").and_then(|x| x.strip_prefix("settings:")).is_some_and(|x| crate::settings::find(x).is_some()) => targets.push(t.to_string()),
             t => {
@@ -255,7 +265,7 @@ pub fn run(args: &[String]) -> i32 {
     crate::i18n::set(&set.lang);
     let mut res = Res { icons: Icons::new(&set.icon_theme), fonts: Fonts::with(&set.font_family()), font: set.font_family(), iset: crate::app::icon_set(&set.icon_theme) };
     let mut st = State::new(set, mock_niri());
-    res.icons.set_style(st.t.icon_ramp(), st.set.icon_pixel, st.set.icon_tint);
+    res.icons.set_pix(st.set.pix(&st.t), st.set.icon_pixel);
     st.apps = mock_apps();
     mock_tray(&mut st);
     st.sys.sample();
@@ -401,7 +411,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
     st.osd = None;
     st.curtain = None;
     st.locked = false;
-    if st.wall.is_none() && (matches!(kind, "bar" | "lock") || target == "settings:wall") {
+    if st.wall.is_none() && (matches!(kind, "bar" | "lock") || matches!(target, "settings:wall" | "settings:home")) {
         // обои — как у шелла, только без нити
         st.wall = crate::wall::prepare(&crate::wall::Job::new(&st.set, &st.t, 1920, 1080, crate::wall::source(st))).0.map(std::rc::Rc::new);
     }
@@ -445,20 +455,8 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if st.sel_widget == 0 {
                 st.sel_widget = st.set.widgets.first().map(|w| w.id).unwrap_or(0);
             }
-            // вкладка «бар», раздел «вид»: форма бара, отступы
-            st.bar_ed.page = match arg {
-                "bar-look" => 1,
-                "bar-ws" | "bar-ws-fixed" => 2,
-                _ => 0,
-            };
-            // вкладка «цвет», раздел «темы» (#8): свои темы карточками
-            st.color_page = match arg {
-                "color-themes" => 1,
-                "color-apps" | "color-apps-scroll" | "color-catalog" => 2,
-                _ => 0,
-            };
             // #27: итог перекраски — свой fastfetch, своя палитра starship, шаблоны с разным итогом
-            if st.color_page == 2 {
+            if st.stab == "color-apps" || matches!(arg, "color-apps-scroll" | "color-catalog") {
                 let tpl = |file: &str, output: &str, state: &str, keys: &[&str]| crate::restyle::Tpl { file: file.into(), output: output.into(), state: state.into(), keys: keys.iter().map(|k| k.to_string()).collect() };
                 st.set.templates_off = vec!["dunst".into()];
                 st.restyle = crate::restyle::Status {
@@ -474,7 +472,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                     ],
                 };
             }
-            if st.color_page == 1 {
+            if st.stab == "color-themes" {
                 let card = |name: &str, accent: u32, light: bool, wall: bool| crate::bundle::Card { name: name.into(), accent, light, wall };
                 st.themes = vec![card("ash-dark", 0xa8a29c, false, false), card("sakura evening", 0xd9577c, false, true), card("paper", 0x3a9fd0, true, false), card("amber-light", 0xd98e1f, true, true), card("venom", 0x5fae34, false, false)];
                 st.theme_note = crate::tf!("сохранена: {}", "saved: {}", "salvo: {}", "ash-dark");
@@ -489,11 +487,9 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.set.wall_skwd = false;
                 st.skwd.pick = None;
             }
-            if matches!(arg, "bar-look" | "bar-ws" | "bar-ws-fixed") {
-                st.stab = "bar";
-            }
             // «всегда пять», римские, значки окон, плоские: то, что в баре даёт настройка столов
             if arg == "bar-ws-fixed" {
+                st.stab = "bar-ws";
                 let k = crate::workspaces::key(st.niri.comp).to_string();
                 st.set.workspaces.insert(k, crate::workspaces::WsCfg { show: "fixed".into(), label: "roman".into(), icons: true, style: "flat".into(), click_active: "back".into(), ..Default::default() });
             }
@@ -517,28 +513,50 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.set.widgets = ws;
                 st.sel_widget = 1;
             }
+            st.dial_pick = None;
+            if arg == "clock-font" {
+                st.stab = "widgets";
+                st.set.widgets = vec![crate::config::Widget::new(1, "clock")];
+                st.sel_widget = 1;
+                crate::dialfont::mock(st, 1);
+            }
             if arg == "color-apps-scroll" {
                 // низ страницы «программы»: итог своих шаблонов (#27)
-                st.stab = "color";
-                st.sscroll = (400, "color");
+                st.stab = "color-apps";
+                st.sscroll = (400, "color-apps");
                 st.sscroll_h.set(1200);
             }
             if arg == "color-catalog" {
                 // самый низ: готовые шаблоны (#31), helix уже добавлен
-                st.stab = "color";
-                st.sscroll = (960, "color");
-                st.sscroll_h.set(1800);
+                st.stab = "color-apps";
+                st.sscroll = (1160, "color-apps");
+                st.sscroll_h.set(2000);
             }
-            if arg.starts_with("look") {
+            if st.stab == "icons" || arg.starts_with("look-") {
                 // наборы значков и курсоров этой машины (как их соберёт нить), на образце — с прокруткой к ним
-                let (ramp, pixel, tint) = (st.t.icon_ramp(), st.set.icon_pixel, st.set.icon_tint);
-                st.sets = Some(crate::iconsets::build(ramp, pixel, tint));
+                st.sets = Some(crate::iconsets::build(st.set.pix(&st.t), st.set.icon_pixel));
                 st.sets_note = crate::tf!("поставлено: {}", "installed: {}", "instalado: {}", "Bibata-Modern-Ice");
             }
+            // поиск по строкам: что находится по одному слову
+            if arg != "search" {
+                st.set_search.clear();
+                if st.field_focus == Some("set_search") {
+                    st.field_focus = None;
+                }
+            } else {
+                st.set_search.set(match crate::i18n::code() {
+                    "ru" => "размытия", // i18n-ok
+                    "pt-BR" => "ícones",
+                    "de" => "Fenster",
+                    _ => "window",
+                });
+                st.field_focus = Some("set_search");
+            }
             if arg == "look-sets" {
-                st.stab = "look";
-                st.sscroll = (330, "look");
-                st.sscroll_h.set(1400);
+                st.stab = "icons";
+                st.sscroll = (300, "icons");
+                st.sscroll_h.set(1600);
+                st.sets_ask = st.sets.as_ref().and_then(|s| s.icons.iter().find(|c| c.own)).map(|c| c.name.clone());
             }
             if arg == "system-scroll" {
                 // вкладка пролистана: шапка и полоса прокрутки на месте, зоны под шапкой обрезаны
@@ -740,6 +758,11 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if matches!(var, "s" | "l") {
                 w.size = var.into();
             }
+            // widget:clock-stack+Inter — вид циферблата и шрифт
+            if let Some((face, font)) = var.split_once('+').filter(|_| k == "clock") {
+                w.clock_style = face.into();
+                w.clock_font = font.into();
+            }
             if k == "script" {
                 w.source = if var == "none" { String::new() } else { "btc".into() };
                 st.plugins.shown.insert("x:btc".into(), crate::plugins::Plug { text: "BTC 68 420 $\n+2.4 % today\nhigh 69 010 $".into(), icon: "chart".into(), color: "ok".into(), click: String::new() });
@@ -805,7 +828,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             (1280, 720)
         }
         // значки программ во всех видах и размерах: как есть, пиксельные, в тонах палитры
-        "icons" => (16 + 96 + ICON_APPS.len() as i32 * 56, 16 + 9 * 56),
+        "icons" => (16 + 96 + ICON_APPS.len() as i32 * 56, 16 + 10 * 56),
         "pxicons" => {
             let n = yami_px::gfx::ICONS7.len() as i32;
             let rows = (n + 9) / 10;
@@ -843,7 +866,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         let mut tmp = vec![0u32; (w * h) as usize];
         let mut ui = Ui { cv: Canvas::new(&mut tmp, w, h), f: &mut res.fonts, ic: &mut res.icons, t: st.t, zones: vec![], ptr: None, down: false, anim: false, blink: true, tr: crate::i18n::tr };
         crate::settings::draw(&mut ui, st, w, h);
-        st.sscroll = ((st.sscroll_h.get() - crate::settings::view_h()).max(0), st.stab);
+        st.sscroll = ((st.sscroll_h.get() - crate::settings::view_h(st)).max(0), st.stab);
         // надписи первого прохода — не в проверку вёрстки
         let _ = yami_px::gfx::take_text();
     }
@@ -949,7 +972,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 }
             }
             "maskedit" => crate::maskedit::draw(&mut ui, st, w, h),
-            "icons" => icons_grid(&mut ui, st),
+            "icons" => icons_grid(&mut ui, st, arg),
             "pxicons" => pxicons_grid(&mut ui),
             _ => {}
         }
@@ -963,25 +986,37 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
 
 const ICON_APPS: &[&str] = &["librewolf", "firefox", "kitty", "org.telegram.desktop", "steam", "discord", "chromium", "spotify", "obs", "code", "gimp", "vlc", "yami-files", "yami-view", "yami-play", "no-such-app"];
 
-/// сетка `shot icons`: ряды — вид (как есть / пиксельные / в тонах палитры) × размер (48, 40, 24)
-fn icons_grid(ui: &mut Ui, st: &State) {
+/// сетка `shot icons`: ряды — вид (как есть, пиксельные в своих цветах и в окрасках) × размер
+fn icons_grid(ui: &mut Ui, st: &State, set: &str) {
+    use yami_px::pixel::{ramp, Edge, PixStyle};
     let t = ui.t;
+    let own = PixStyle::new(t.icon_ramp());
+    let tint = |tone: &str, mix: f32| PixStyle { ramp: ramp(&t, tone), tint: true, mix, ..own };
+    let rows = [
+        ("smooth", false, own, 48),
+        ("pixel 48", true, own, 48),
+        ("pixel 40", true, own, 40),
+        ("pixel 24", true, own, 24),
+        ("dark edge", true, PixStyle { edge: Edge::Dark, ..own }, 48),
+        ("3 px", true, PixStyle { cell: 3, ..own }, 48),
+        ("accent", true, tint("", 1.0), 48),
+        ("half", true, tint("", 0.55), 48),
+        ("duo", true, tint("duo", 1.0), 48),
+        ("mono", true, tint("mono", 1.0), 48),
+    ];
     let mut y = 16;
-    for (style, pixel, tint) in [("smooth", false, false), ("pixel", true, false), ("tint", true, true)] {
-        let mut ic = crate::icons::Icons::new(&st.set.icon_theme);
-        ic.set_style(t.icon_ramp(), pixel, tint);
-        for size in [48, 40, 24] {
-            ui.cv.text(ui.f, crate::font::PX, 16, y + 20, &format!("{style} {size}"), t.text_dim);
-            for (i, a) in ICON_APPS.iter().enumerate() {
-                if let Some(img) = ic.app(a, size) {
-                    ui.cv.image(&img, 112 + i as i32 * 56 + (48 - size) / 2, y + (48 - size) / 2, 1.0);
-                }
+    for (style, pixel, pix, size) in rows {
+        let mut ic = crate::icons::Icons::new(if set.is_empty() { &st.set.icon_theme } else { set });
+        ic.set_pix(pix, pixel);
+        ui.cv.text(ui.f, crate::font::PX, 16, y + 20, style, t.text_dim);
+        for (i, a) in ICON_APPS.iter().enumerate() {
+            if let Some(img) = ic.app(a, size) {
+                ui.cv.image(&img, 112 + i as i32 * 56 + (48 - size) / 2, y + (48 - size) / 2, 1.0);
             }
-            y += 56;
         }
+        y += 56;
     }
 }
-
 
 /// сетка всех канонических пиксельных значков 7×7 (cell=2 и cell=4) для визуальной проверки чёткости
 fn pxicons_grid(ui: &mut Ui) {
@@ -1041,6 +1076,8 @@ fn mock_desktop(st: &mut State, w: i32, h: i32, arg: &str) {
             f.set("notes.md");
             f.place(0, false);
             st.desk.renaming = Some(("notes.md".into(), f));
+            // появление уже прошло
+            st.desk.rename_w.set(Some((200.0, Instant::now() - std::time::Duration::from_secs(2))));
         }
         _ => {}
     }

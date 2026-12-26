@@ -18,6 +18,8 @@ pub enum MAct {
     WidgetDup(u32),
     WidgetEdit,
     MaskEdit,
+    /// список шрифтов для часов
+    DialFont(u32),
     Dock(String, &'static str),
     /// действие программы из её .desktop: id и команда
     DockRun(String, String),
@@ -326,6 +328,11 @@ impl App {
             MAct::WidgetEdit => {
                 self.close_menu();
                 self.set_editing(!self.st.editing);
+            }
+            MAct::DialFont(id) => {
+                self.st.sel_widget = id;
+                self.open_settings_tab("widgets");
+                self.dial_pick(id);
             }
             MAct::MaskEdit => {
                 self.close_menu();

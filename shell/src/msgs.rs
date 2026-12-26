@@ -278,6 +278,7 @@ impl App {
                     self.dirty(&SKind::Modal);
                 }
             }
+            Msg::Dials(l) => self.dial_list(l),
             Msg::SetAdded(r) => self.sets_added(r),
             Msg::TrashWiped(err) => {
                 if let Some(e) = err {

@@ -1,12 +1,12 @@
 // Наборы значков и курсоров: какие установлены (~/.local/share/icons, ~/.icons, системные), превью
-// для настроек → вид (значки — шесть программ набора в выбранном виде, курсор — его стрелка из
+// для настроек → стиль → значки (значки — шесть программ набора в выбранном виде, курсор — его стрелка из
 // файла Xcursor), свой набор из архива или папки в ~/.local/share/icons; yami icons / yami cursor.
-// Превью строит нить (Msg::Sets), пока открыта вкладка «вид»; настройки закрылись — память
+// Превью строит нить (Msg::Sets), пока открыта вкладка «значки»; настройки закрылись — память
 // отдаётся (sets_free). Применяет выбор yami-shell recolor: --icons (GTK, Qt), --cursor (niri, GTK, X11).
 
 use crate::app::*;
 use crate::font::PX;
-use crate::gfx::{BoxStyle, Img, R};
+use crate::gfx::{BoxStyle, Img, C, R};
 use crate::ui::{Act, Cur, Tone, Ui};
 use std::path::{Path, PathBuf};
 
@@ -17,6 +17,8 @@ pub struct Found {
     pub dir: PathBuf,
     pub icons: bool,
     pub cursors: bool,
+    /// стоит в домашней папке: можно убрать (системные — дело пакетного менеджера)
+    pub own: bool,
 }
 
 /// карточка выбора: имя для настроек, подпись, превью
@@ -24,6 +26,7 @@ pub struct Card {
     pub name: String,
     pub title: String,
     pub imgs: Vec<Img>,
+    pub own: bool,
 }
 
 #[derive(Default)]
@@ -50,9 +53,73 @@ fn generated(n: &str) -> bool {
     hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// корни, где наборы ставит сам пользователь
+fn own_roots() -> [PathBuf; 2] {
+    [yami_px::paths::data_dir().join("icons"), yami_px::paths::home().join(".icons")]
+}
+
+/// кто из установленных наборов берёт недостающие значки у name (Inherits)
+fn heirs(name: &str) -> Vec<String> {
+    let inherits = |f: &Found| {
+        let txt = yami_px::paths::read_capped(&f.dir.join("index.theme"), 1 << 20).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
+        crate::icons::parse_ini(&txt).iter().any(|(_, m)| m.get("Inherits").is_some_and(|v| v.split(',').any(|x| x.trim() == name)))
+    };
+    installed().into_iter().filter(|f| f.name != name && inherits(f)).map(|f| f.name).collect()
+}
+
+/// убрать свой набор: папки — в корзину (вернуть можно оттуда), ссылки на них — удалить. Системный
+/// с тем же именем остаётся. roots — own_roots() (в тестах свои)
+fn remove_from(roots: &[PathBuf], name: &str) -> Result<(), String> {
+    if !good_name(name) {
+        return Err(crate::tf!("нет такого набора: {}", "no such set: {}", "conjunto inexistente: {}", name));
+    }
+    let mut n = 0;
+    // сперва ссылки: после переезда папки они повисли бы
+    let mut dirs = vec![];
+    for p in roots.iter().map(|r| r.join(name)) {
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.is_symlink() => {
+                std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+                n += 1;
+            }
+            Ok(m) if m.is_dir() => dirs.push(p),
+            _ => {}
+        }
+    }
+    for p in dirs {
+        yami_px::trash::put(&p).map_err(|e| match e {
+            yami_px::trash::PutErr::NoTrash => crate::tf!("на этом диске нет корзины: {}", "no trash on this disk: {}", "sem lixeira neste disco: {}", p.display()),
+            yami_px::trash::PutErr::Io(e) => e.to_string(),
+        })?;
+        n += 1;
+    }
+    if n == 0 {
+        return Err(crate::tf!("{} — системный набор: его убирает пакетный менеджер", "{} is a system set: the package manager removes it", "{} é do sistema: quem remove é o gerenciador de pacotes", name));
+    }
+    Ok(())
+}
+
+/// убрать набор и увести с него настройки: true — был выбран (значки или курсор), нужен recolor
+pub fn remove(s: &mut crate::config::Settings, name: &str) -> Result<(bool, bool), String> {
+    // «авто» берёт набор системы: если убирают его, GTK остался бы с именем пропавшей папки
+    let icons = s.icon_theme == name || crate::icons::system_theme() == name;
+    let cursor = s.cursor == name;
+    remove_from(&own_roots(), name)?;
+    let left = installed();
+    if icons && !left.iter().any(|f| f.icons && f.name == name) {
+        s.icon_theme = ["Adwaita", "breeze"].iter().find(|n| left.iter().any(|f| f.icons && f.name == **n)).map(|n| n.to_string()).unwrap_or_default();
+    }
+    if cursor && !left.iter().any(|f| f.cursors && f.name == name) {
+        s.cursor = "yami".into();
+    }
+    Ok((icons, cursor))
+}
+
 pub fn installed() -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
+    let homes = own_roots();
     for root in crate::icons::icon_roots() {
+        let own = homes.contains(&root);
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
         let mut here: Vec<Found> = rd
             .flatten()
@@ -73,7 +140,7 @@ pub fn installed() -> Vec<Found> {
                     return None;
                 }
                 let title = head.and_then(|m| m.get("Name")).map(|s| s.chars().take(40).collect()).filter(|s: &String| !s.is_empty()).unwrap_or_else(|| name.clone());
-                Some(Found { name, title, dir, icons, cursors })
+                Some(Found { name, title, dir, icons, cursors, own })
             })
             .collect();
         here.sort_by(|a, b| yami_px::paths::natural(&a.name.to_lowercase(), &b.name.to_lowercase()));
@@ -82,6 +149,7 @@ pub fn installed() -> Vec<Found> {
                 // тот же набор в другом корне: курсоры могут лежать отдельно от значков
                 old.icons |= f.icons;
                 old.cursors |= f.cursors;
+                old.own |= f.own;
             } else {
                 out.push(f);
             }
@@ -102,19 +170,19 @@ const SAMPLES: &[&[&str]] = &[
 ];
 
 /// превью всех наборов (в нити): значки — в виде из настроек, курсоры — стрелка ≤ 32 px
-pub fn build(ramp: [u32; 5], pixel: bool, tint: bool) -> Sets {
+pub fn build(pix: yami_px::pixel::PixStyle, pixel: bool) -> Sets {
     let all = installed();
     let preview = |theme: &str| {
         let mut ic = crate::icons::Icons::new(theme);
-        ic.set_style(ramp, pixel, tint);
-        SAMPLES.iter().filter_map(|alts| alts.iter().find(|a| ic.find(a, 24).is_some()).and_then(|a| ic.app(a, 24)).map(|i| (*i).clone())).collect::<Vec<Img>>()
+        ic.set_pix(pix, pixel);
+        SAMPLES.iter().filter_map(|alts| alts.iter().find(|a| ic.find(a, 32).is_some()).and_then(|a| ic.app(a, 32)).map(|i| (*i).clone())).collect::<Vec<Img>>()
     };
     let sys = crate::icons::system_theme();
-    let mut icons = vec![Card { name: String::new(), title: crate::tf!("как в системе: {}", "as the system: {}", "como no sistema: {}", sys), imgs: preview("") }];
-    icons.extend(all.iter().filter(|f| f.icons).map(|f| Card { name: f.name.clone(), title: f.title.clone(), imgs: preview(&f.name) }));
-    let mut cursors = vec![Card { name: "yami".into(), title: crate::tf!("пиксельный, в цвет палитры", "pixel, in the palette", "pixel, na paleta"), imgs: vec![] }];
-    cursors.extend(all.iter().filter(|f| f.cursors).map(|f| Card { name: f.name.clone(), title: f.title.clone(), imgs: cursor_img(&f.dir, 32).into_iter().collect() }));
-    cursors.push(Card { name: "system".into(), title: crate::tf!("не трогать", "leave alone", "não mexer"), imgs: vec![] });
+    let mut icons = vec![Card { name: String::new(), title: crate::tf!("как в системе: {}", "as the system: {}", "como no sistema: {}", sys), imgs: preview(""), own: false }];
+    icons.extend(all.iter().filter(|f| f.icons).map(|f| Card { name: f.name.clone(), title: f.title.clone(), imgs: preview(&f.name), own: f.own }));
+    let mut cursors = vec![Card { name: "yami".into(), title: crate::tf!("пиксельный, в цвет палитры", "pixel, in the palette", "pixel, na paleta"), imgs: vec![], own: false }];
+    cursors.extend(all.iter().filter(|f| f.cursors).map(|f| Card { name: f.name.clone(), title: f.title.clone(), imgs: cursor_img(&f.dir, 32).into_iter().collect(), own: f.own }));
+    cursors.push(Card { name: "system".into(), title: crate::tf!("не трогать", "leave alone", "não mexer"), imgs: vec![], own: false });
     Sets { icons, cursors }
 }
 
@@ -364,19 +432,32 @@ fn theme_dirs(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-// ── настройки → вид ─────────────────────────────────────────────────────────
+// ── настройки → стиль → значки ─────────────────────────────────────────────────────────
 
-/// сетка карточек; sel — имя выбранной; act — что делает клик по i-й
-fn cards(ui: &mut Ui, cards: &[Card], sel: &str, b: R, y: i32, act: fn(usize) -> Act, cursor: bool) -> i32 {
+/// сетка карточек; sel — имя выбранной; cursor — курсоры, а не значки
+fn cards(ui: &mut Ui, st: &State, cards: &[Card], sel: &str, b: R, y: i32, cursor: bool) -> i32 {
+    let act = if cursor { Act::SCursorSet } else { Act::SIconSet };
     let t = ui.t;
     let cols = if b.w >= 720 { 3 } else { 2 };
     let gap = 10;
     let cw = (b.w - (cols - 1) * gap) / cols;
-    let ch = 58;
+    // превью значков — 32 px: набор, нарисованный клетками 16×16, ложится ровно
+    let ch = if cursor { 58 } else { 66 };
     for (i, c) in cards.iter().enumerate() {
         let r = R::new(b.x + (i as i32 % cols) * (cw + gap), y + (i as i32 / cols) * (ch + gap), cw, ch);
         let on = c.name == sel;
         let hov = ui.hover(r);
+        // «убрать?» — на месте самой карточки: видно, о каком наборе речь
+        if c.own && st.sets_ask.as_deref() == Some(c.name.as_str()) {
+            ui.cv.pxbox(r, &BoxStyle::new(t.surface, t.warn));
+            ui.cv.icon("trash", r.x + 9, r.y + 7, 2, t.warn);
+            let ask = crate::tf!("убрать {}?", "remove {}?", "remover {}?", c.title);
+            ui.cv.text_in(ui.f, PX, R::new(r.x + 30, r.y + 3, r.w - 36, 22), &ask, t.text);
+            let bw = (r.w - 22) / 2;
+            ui.button(R::new(r.x + 8, r.y + 28, bw, 24), "в корзину", "", Tone::Danger, false, !st.sets_busy, Act::SSetDel(c.name.clone()));
+            ui.button(R::new(r.x + 14 + bw, r.y + 28, bw, 24), "оставить", "", Tone::Plain, false, true, Act::SSetAsk(String::new()));
+            continue;
+        }
         let bg = if on { t.selection.alpha(0.55) } else if hov { t.surface_hi } else { t.surface };
         ui.cv.pxbox(r, &BoxStyle::new(bg, if on { t.red } else { t.border }));
         if cursor {
@@ -394,9 +475,9 @@ fn cards(ui: &mut Ui, cards: &[Card], sel: &str, b: R, y: i32, act: fn(usize) ->
                     }
                 }
             }
-            ui.text_in(PX, R::new(r.x + 58, r.y + 6, cw - 66, ch - 12), &c.title, if on { t.text } else { t.text_dim });
+            ui.text_in(PX, R::new(r.x + 58, r.y + 6, cw - 66 - if c.own { 20 } else { 0 }, ch - 12), &c.title, if on { t.text } else { t.text_dim });
         } else {
-            ui.text_in(PX, R::new(r.x + 8, r.y + 3, cw - 16, 20), &c.title, if on { t.text } else { t.text_dim });
+            ui.text_in(PX, R::new(r.x + 8, r.y + 3, cw - 16 - if c.own { 20 } else { 0 }, 20), &c.title, if on { t.text } else { t.text_dim });
             let mut x = r.x + 8;
             for img in &c.imgs {
                 if x + img.w > r.right() - 6 {
@@ -407,6 +488,11 @@ fn cards(ui: &mut Ui, cards: &[Card], sel: &str, b: R, y: i32, act: fn(usize) ->
             }
         }
         ui.zone(r, act(i), Cur::Pointer);
+        // свой набор можно убрать: крестик в углу, ярче под курсором
+        if c.own {
+            let x = R::new(r.right() - 23, r.y + 3, 20, 20);
+            ui.ghost(x, "close", Act::SSetAsk(c.name.clone()));
+        }
     }
     y + (cards.len() as i32 + cols - 1) / cols * (ch + gap)
 }
@@ -429,17 +515,95 @@ pub fn yami_arrow(ui: &mut Ui, r: R, k: i32) {
     }
 }
 
-/// «значки»: вид (пиксельные, в тонах палитры) и наборы карточками
-pub fn draw_icons(ui: &mut Ui, st: &State, b: R, mut y: i32) -> i32 {
+/// названия окрасок: ключ (iconTone; «own» — без окраски), подпись
+const TONES: [(&str, &str); 4] = [("own", "свои цвета"), ("", "акцент"), ("duo", "два тона"), ("mono", "серые")];
+
+/// программы образца: закреплённые в доке, а не хватило — известные имена
+fn sample_apps(st: &State, n: usize) -> Vec<String> {
+    let known = ["yami-files", "firefox", "kitty", "steam", "org.telegram.desktop", "discord", "spotify", "code", "gimp", "vlc", "obs"];
+    let mut v: Vec<String> = vec![];
+    for a in st.set.dock_pins.iter().map(|p| crate::icons::icon_for(&st.apps, p)).chain(known.map(String::from)) {
+        if !a.is_empty() && !v.contains(&a) {
+            v.push(a);
+        }
+    }
+    v.truncate(n);
+    v
+}
+
+/// вид значков программ: живой образец, окраска, обводка, клетка
+pub fn draw_look(ui: &mut Ui, st: &State, b: R) -> i32 {
+    let t = ui.t;
     let s = &st.set;
     let half = (b.w - 20) / 2;
-    ui.toggle(R::new(b.x, y, half, 40), "пиксельные", "чистая сетка, свои цвета", s.icon_pixel, Act::SBool("icon_pixel"));
-    if s.icon_pixel {
-        ui.toggle(R::new(b.x + half + 20, y, half, 40), "в тонах палитры", "четыре тона акцента", s.icon_tint, Act::SBool("icon_tint"));
+    let mut y = crate::settings::title(ui, b.x, b.y, b.w, "вид значков");
+    let r = R::new(b.x, y, b.w, 68);
+    ui.cv.pxbox(r, &BoxStyle::new(t.code_bg, t.border));
+    let n = ((r.w - 24) / 60).max(1);
+    let x0 = r.x + (r.w - (n * 60 - 12)) / 2;
+    for (i, a) in sample_apps(st, n as usize).iter().enumerate() {
+        ui.app_icon(a, x0 + i as i32 * 60, r.y + 10, 48, 1.0);
     }
+    y += 80;
+    ui.toggle(R::new(b.x, y, half, 40), "пиксельные", "рисунок по сетке, как в старой игре", s.icon_pixel, Act::SBool("icon_pixel"));
+    if !s.icon_pixel {
+        return y + 50;
+    }
+    ui.toggle(R::new(b.x + half + 20, y, half, 40), "свет и тень", "сверху светлее, снизу темнее", s.icon_shade, Act::SBool("icon_shade"));
+    y += 48;
+    ui.text_in(PX, R::new(b.x, y, b.w, 20), "окраска", t.text);
+    y += 24;
+    let bw = (b.w - 3 * 8) / 4;
+    for (i, (id, name)) in TONES.iter().enumerate() {
+        let on = if *id == "own" { !s.icon_tint } else { s.icon_tint && s.icon_tone == *id };
+        let r = R::new(b.x + i as i32 * (bw + 8), y, bw, 46);
+        let hov = ui.hover(r);
+        ui.cv.pxbox(r, &BoxStyle::new(if on { t.selection.alpha(0.55) } else if hov { t.surface_hi } else { t.surface }, if on || hov { t.red } else { t.border }).bevel(true));
+        // из чего выйдет значок: четыре тона, у своих цветов — вся радуга
+        let sw = if *id == "own" { [C(0xffe0_5a47), C(0xffe8_b04a), C(0xff5c_b86a), C(0xff4a_90d8)] } else { yami_px::pixel::swatch(&yami_px::pixel::ramp(&t, id)) };
+        let cw = (r.w - 16) / 4;
+        for (j, c) in sw.iter().enumerate() {
+            ui.cv.fill(R::new(r.x + 8 + j as i32 * cw, r.y + 8, cw, 10), *c);
+        }
+        ui.text_center(PX, R::new(r.x, r.y + 22, r.w, 20), name, if on { t.text_hi } else { t.text_dim });
+        ui.zone(r, Act::SIconTone(id.to_string()), Cur::Pointer);
+    }
+    y += 54;
+    // любой другой цвет: акценты палитр yami, не меняя саму палитру
+    let presets = crate::theme::PRESETS;
+    let cw = (b.w - (presets.len() as i32 - 1) * 6) / presets.len() as i32;
+    for (i, p) in presets.iter().enumerate() {
+        let hex = format!("#{:06x}", p.accent & 0xff_ffff);
+        let r = R::new(b.x + i as i32 * (cw + 6), y, cw, 18);
+        let on = s.icon_tint && s.icon_tone == hex;
+        let c = C(0xff00_0000 | p.accent);
+        ui.cv.pxbox(r, &BoxStyle::new(c, if on { t.text_hi } else if ui.hover(r) { t.ember } else { t.border }).bevel(true));
+        ui.zone(r, Act::SIconTone(hex), Cur::Pointer);
+    }
+    y += 30;
+    if s.icon_tint {
+        ui.slider(R::new(b.x, y, half, 40), "сила окраски", s.icon_mix, &format!("{:.0}%", s.icon_mix * 100.0), 10, Act::SSlider("icon_mix", 0.0, 1.0, 10));
+    } else {
+        ui.slider(R::new(b.x, y, half, 40), "сочность", s.icon_vivid / 2.0, &format!("{:.0}%", s.icon_vivid * 100.0), 10, Act::SSlider("icon_vivid", 0.0, 2.0, 20));
+    }
+    let edge = match s.icon_edge.as_str() {
+        "dark" => "тёмная",
+        "none" => "нет",
+        _ => "в тон значку",
+    };
+    crate::settings::opt_btn(ui, R::new(b.x + half + 20, y + 8, half, 26), "обводка", edge, Act::SCycle("icon_edge"));
     y += 50;
+    let cell = if s.icon_cell == 0 { "по размеру значка".to_string() } else { format!("{} px", s.icon_cell) };
+    crate::settings::opt_btn(ui, R::new(b.x, y, half, 26), "клетка", &cell, Act::SCycle("icon_cell"));
+    ui.text_in(PX, R::new(b.x + half + 28, y, half - 8, 26), "крупнее клетка — проще рисунок", t.text_faint);
+    y + 40
+}
+
+/// наборы значков карточками
+pub fn draw_icons(ui: &mut Ui, st: &State, b: R, mut y: i32) -> i32 {
+    let s = &st.set;
     match &st.sets {
-        Some(sets) => y = cards(ui, &sets.icons, &s.icon_theme, b, y, Act::SIconSet, false),
+        Some(sets) => y = cards(ui, st, &sets.icons, &s.icon_theme, b, y, false),
         None => {
             ui.text_in(PX, R::new(b.x, y, b.w, 20), "собираю наборы…", ui.t.text_faint);
             y += 28;
@@ -455,7 +619,7 @@ pub fn draw_cursors(ui: &mut Ui, st: &State, b: R, mut y: i32) -> i32 {
     y += 36;
     if let Some(sets) = &st.sets {
         let sel = if s.cursor.is_empty() { "yami" } else { s.cursor.as_str() };
-        y = cards(ui, &sets.cursors, sel, b, y, Act::SCursorSet, true);
+        y = cards(ui, st, &sets.cursors, sel, b, y, true);
     }
     add_row(ui, st, b, y)
 }
@@ -477,20 +641,28 @@ impl App {
             return;
         }
         self.st.sets_busy = true;
-        let (ramp, pixel, tint) = (self.st.t.icon_ramp(), self.st.set.icon_pixel, self.st.set.icon_tint);
+        let (pix, pixel) = (self.st.set.pix(&self.st.t), self.st.set.icon_pixel);
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Sets(Box::new(build(ramp, pixel, tint))));
+            let _ = tx.send(Msg::Sets(Box::new(build(pix, pixel))));
         });
+    }
+
+    /// вид значков сменился: превью заново, но старые видны, пока новые не готовы
+    pub fn sets_redraw(&mut self) {
+        if self.st.sets.is_some() {
+            self.sets_load();
+        }
     }
 
     pub fn sets_free(&mut self) {
         self.st.sets = None;
+        self.st.sets_ask = None;
         self.st.sets_note.clear();
     }
 
     /// свой набор: окно выбора yami-files (настройки на это время закрыты — они слой поверх
-    /// окон), потом установка в нити и снова «вид»
+    /// окон), потом установка в нити и снова «значки»
     pub fn sets_add(&mut self) {
         self.close_modal();
         let tx = self.tx.clone();
@@ -513,7 +685,40 @@ impl App {
         };
         self.st.sets = None;
         self.st.sets_busy = false;
-        self.open_settings_tab("look");
+        self.open_settings_tab("icons");
+    }
+
+    /// убрать свой набор (подтверждено на карточке): папка в корзину, выбранный сменяется, GTK и Qt — следом
+    pub fn sets_del(&mut self, name: &str) {
+        self.st.sets_ask = None;
+        self.st.sets_note = match remove(&mut self.st.set, name) {
+            Ok((icons, cursor)) => {
+                if icons || cursor {
+                    self.settings_changed();
+                    self.save_now();
+                    std::thread::spawn(move || {
+                        let mut a: Vec<&std::ffi::OsStr> = vec![];
+                        if icons {
+                            a.push("--icons".as_ref());
+                        }
+                        if cursor {
+                            a.push("--cursor".as_ref());
+                        }
+                        crate::proc::recolor_run(&a);
+                    });
+                }
+                let orphans = heirs(name);
+                if orphans.is_empty() {
+                    crate::tf!("в корзине: {}", "in the trash: {}", "na lixeira: {}", name)
+                } else {
+                    crate::tf!("в корзине: {}; без него хуже будет {}", "in the trash: {}; {} relied on it", "na lixeira: {}; {} dependia dele", name, orphans.join(", "))
+                }
+            }
+            Err(e) => e,
+        };
+        self.st.sets = None;
+        self.sets_load();
+        self.dirty(&SKind::Modal);
     }
 
     /// набор значков выбран: шелл сразу, GTK и Qt — recolor --icons
@@ -530,7 +735,7 @@ impl App {
 
 // ── yami icons / yami cursor ────────────────────────────────────────────────
 
-/// yami icons [ИМЯ|auto|add ПУТЬ] и yami cursor [ИМЯ|yami|system|size N|add ПУТЬ]
+/// yami icons [ИМЯ|auto|add ПУТЬ|remove ИМЯ] и yami cursor [ИМЯ|yami|system|size N|add ПУТЬ|remove ИМЯ]
 pub fn cli(y: &crate::cmd::Sty, cursor: bool, args: &[&str]) -> i32 {
     let mut s = crate::config::Settings::load();
     let all = installed();
@@ -552,7 +757,7 @@ pub fn cli(y: &crate::cmd::Sty, cursor: bool, args: &[&str]) -> i32 {
                     row(&f.name, &f.dir.display().to_string());
                 }
                 row("system", &crate::tf!("не трогать", "leave alone", "não mexer"));
-                println!("\n   {}\n", y.dim(&crate::tf!("сменить: yami cursor ИМЯ  ·  размер: yami cursor size 32  ·  свой: yami cursor add АРХИВ", "switch: yami cursor NAME  ·  size: yami cursor size 32  ·  your own: yami cursor add ARCHIVE", "trocar: yami cursor NOME  ·  tamanho: yami cursor size 32  ·  o seu: yami cursor add ARQUIVO")));
+                println!("\n   {}\n", y.dim(&crate::tf!("сменить: yami cursor ИМЯ  ·  размер: yami cursor size 32  ·  свой: yami cursor add АРХИВ  ·  убрать: yami cursor remove ИМЯ", "switch: yami cursor NAME  ·  size: yami cursor size 32  ·  your own: yami cursor add ARCHIVE  ·  remove: yami cursor remove NAME", "trocar: yami cursor NOME  ·  tamanho: yami cursor size 32  ·  o seu: yami cursor add ARQUIVO  ·  remover: yami cursor remove NOME")));
             } else {
                 y.section(&crate::tf!("наборы значков", "icon sets", "conjuntos de ícones"));
                 let row = |name: &str, shown: &str, note: &str| println!("   {} {}  {}", if name == s.icon_theme { y.acc("●") } else { " ".into() }, y.bold(&format!("{shown:<24}")), y.dim(note));
@@ -560,7 +765,7 @@ pub fn cli(y: &crate::cmd::Sty, cursor: bool, args: &[&str]) -> i32 {
                 for f in all.iter().filter(|f| f.icons) {
                     row(&f.name, &f.name, &f.dir.display().to_string());
                 }
-                println!("\n   {}\n", y.dim(&crate::tf!("сменить: yami icons ИМЯ  ·  как в системе: yami icons auto  ·  свой: yami icons add АРХИВ", "switch: yami icons NAME  ·  as the system: yami icons auto  ·  your own: yami icons add ARCHIVE", "trocar: yami icons NOME  ·  como no sistema: yami icons auto  ·  o seu: yami icons add ARQUIVO")));
+                println!("\n   {}\n", y.dim(&crate::tf!("сменить: yami icons ИМЯ  ·  как в системе: yami icons auto  ·  свой: yami icons add АРХИВ  ·  убрать: yami icons remove ИМЯ", "switch: yami icons NAME  ·  as the system: yami icons auto  ·  your own: yami icons add ARCHIVE  ·  remove: yami icons remove NAME", "trocar: yami icons NOME  ·  como no sistema: yami icons auto  ·  o seu: yami icons add ARQUIVO  ·  remover: yami icons remove NOME")));
             }
             0
         }
@@ -574,6 +779,26 @@ pub fn cli(y: &crate::cmd::Sty, cursor: bool, args: &[&str]) -> i32 {
                 1
             }
         },
+        ["remove" | "rm", name @ ..] if !name.is_empty() => {
+            let name = name.join(" ");
+            match remove(&mut s, &name) {
+                Ok((icons, cur)) => {
+                    println!(" {} {}", y.ok("✓"), crate::tf!("в корзине: {}", "in the trash: {}", "na lixeira: {}", name));
+                    let mut code = 0;
+                    if icons {
+                        code |= save(&s, "--icons");
+                    }
+                    if cur {
+                        code |= save(&s, "--cursor");
+                    }
+                    code
+                }
+                Err(e) => {
+                    eprintln!(" {} {e}", y.bad("✕"));
+                    1
+                }
+            }
+        }
         ["size", n] if cursor => match n.parse::<i32>() {
             Ok(v) if (16..=96).contains(&v) => {
                 s.cursor_size = v;
@@ -600,7 +825,7 @@ pub fn cli(y: &crate::cmd::Sty, cursor: bool, args: &[&str]) -> i32 {
             }
         }
         _ => {
-            eprintln!(" {} yami {} [{}]", y.bad("✕"), if cursor { "cursor" } else { "icons" }, if cursor { "NAME | yami | system | size N | add PATH" } else { "NAME | auto | add PATH" });
+            eprintln!(" {} yami {} [{}]", y.bad("✕"), if cursor { "cursor" } else { "icons" }, if cursor { "NAME | yami | system | size N | add PATH | remove NAME" } else { "NAME | auto | add PATH | remove NAME" });
             2
         }
     }

@@ -326,7 +326,7 @@ pub(crate) fn build_install_with(set: &Settings, i: &Info, opts: &ApplyOpts) -> 
         crate::tf!("сборка и установка (несколько минут)", "build and install (a few minutes)", "compilar e instalar (alguns minutos)")
     });
     let mut cmd = Command::new("bash");
-    cmd.arg(dir.join("install.sh")).arg("--update").env("YAMI_UPDATE", "1");
+    cmd.arg(dir.join("install.sh")).arg("--update").env("YAMI_UPDATE", "1").env("YAMI_BUILD_POWER", &crate::config::Settings::load().update_power);
     if opts.from_source {
         cmd.arg("--from-source");
     } else if opts.prebuilt_only {

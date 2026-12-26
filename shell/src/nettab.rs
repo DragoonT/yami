@@ -78,7 +78,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
                 y += 38;
                 if st.wifi_target == n.ssid {
                     let focused = st.field_focus == Some("wifi");
-                    ui.field(R::new(b.x + 34, y, b.w - 142, 30), &st.wifi_pass, "пароль", focused, true, Act::SField("wifi"));
+                    ui.secret(R::new(b.x + 34, y, b.w - 142, 30), &st.wifi_pass, "пароль", focused, st.caps, &st.niri.kb_hint(), Act::SField("wifi"));
                     ui.button(R::new(b.right() - 100, y + 2, 100, 26), "войти", "check", Tone::Primary, false, !st.net.busy, Act::WifiNet(n.ssid.clone()));
                     y += 42;
                 }

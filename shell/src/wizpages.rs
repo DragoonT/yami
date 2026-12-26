@@ -453,10 +453,27 @@ fn install_row(ui: &mut Ui, st: &State, w: &Welcome, b: R, mut y: i32, half: i32
     let go = if inst.failed.is_some() { "ещё раз" } else { "применить" };
     if inst.pass && w.needs_root() {
         let f = st.field_focus == Some("w_pass");
-        ui.field(R::new(b.x, y, half, 30), &w.pass, if inst.wrong { "неверный пароль, ещё раз" } else { "пароль sudo — для пакетов" }, f, true, Act::SField("w_pass"));
-        ui.button(R::new(b.x + half + 20, y, half, 30), go, "down", Tone::Primary, false, !w.pass.text.is_empty(), Act::WInstall);
+        ui.secret(R::new(b.x, y, half, 30), &w.pass, if inst.wrong { "неверный пароль, ещё раз" } else { "пароль sudo — для пакетов" }, f, st.caps, &st.niri.kb_hint(), Act::SField("w_pass"));
+        // заперто системой: верный пароль она сейчас тоже отклонит, пробовать незачем
+        let wait = match inst.locked {
+            Some(Some(at)) => at.checked_duration_since(std::time::Instant::now()).map(|d| d.as_secs() / 60 + 1),
+            Some(None) => Some(0),
+            None => None,
+        };
+        ui.button(R::new(b.x + half + 20, y, half, 30), go, "down", Tone::Primary, false, !w.pass.text.is_empty() && wait.is_none(), Act::WInstall);
         y += 38;
-        ui.wrap(PX, R::new(b.x, y, b.w, 40), "пароль уходит только sudo и нигде не сохраняется", t.text_faint, 2);
+        match wait {
+            Some(0) => ui.wrap(PX, R::new(b.x, y, b.w, 60), "система заперла вход после неверных паролей и сама не отопрёт: нужен root — faillock --user ИМЯ --reset", t.warn, 3),
+            Some(m) => ui.wrap(
+                PX,
+                R::new(b.x, y, b.w, 60),
+                &crate::tf!("было несколько неверных паролей подряд, и система не принимает сейчас даже верный: подожди {} мин", "after several wrong passwords in a row the system refuses even the right one for now: wait {} min", "após várias senhas erradas seguidas o sistema recusa até a certa por enquanto: aguarde {} min", m),
+                t.warn,
+                3,
+            ),
+            None if inst.wrong => ui.wrap(PX, R::new(b.x, y, b.w, 40), "справа в поле видно раскладку и Caps Lock: проверь их и набери ещё раз", t.warn, 2),
+            None => ui.wrap(PX, R::new(b.x, y, b.w, 40), "пароль уходит только sudo и нигде не сохраняется", t.text_faint, 2),
+        };
     } else {
         ui.button(R::new(b.x, y, half, 30), go, "down", Tone::Primary, false, true, Act::WInstall);
         if !inst.sudo && w.needs_root() {

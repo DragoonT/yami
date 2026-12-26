@@ -327,13 +327,16 @@ impl Niri {
     }
     pub fn kb_short(&self) -> String {
         let n = self.kb_names.get(self.kb_idx).map(|s| s.to_lowercase()).unwrap_or_default();
-        if n.starts_with("rus") {
-            "RU".into()
-        } else if n.starts_with("eng") {
-            "EN".into()
-        } else {
-            n.chars().take(2).collect::<String>().to_uppercase()
-        }
+        // первые две буквы английского названия — не код языка: German — не GE, Ukrainian — не UK
+        const CODES: &[(&str, &str)] = &[
+            ("rus", "RU"), ("eng", "EN"), ("ukr", "UA"), ("bela", "BY"), ("germ", "DE"), ("span", "ES"), ("port", "PT"), ("pol", "PL"), ("swed", "SV"), ("czech", "CZ"), ("turk", "TR"),
+            ("kaz", "KZ"), ("latv", "LV"), ("lith", "LT"), ("est", "ET"), ("dut", "NL"), ("dan", "DK"), ("jap", "JP"), ("chin", "CN"), ("greek", "GR"), ("croat", "HR"), ("serb", "RS"),
+        ];
+        CODES.iter().find(|(p, _)| n.starts_with(p)).map_or_else(|| n.chars().take(2).collect::<String>().to_uppercase(), |(_, c)| c.to_string())
+    }
+    /// раскладка для поля пароля; одна на всю систему — показывать нечего
+    pub fn kb_hint(&self) -> String {
+        if self.kb_names.len() > 1 { self.kb_short() } else { String::new() }
     }
     /// столы монитора для бара: занятые и активный; спрятанные (только свёрнутые) — нет
     /// стол «занят» для бара: активный, с окнами (не свёрнутыми) или именованный, если он не

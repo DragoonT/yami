@@ -276,10 +276,7 @@ impl App {
             Act::CastPick => self.cast_pick(),
             Act::OpenTab(tab) => {
                 self.close_popup();
-                if tab == "bar" {
-                    self.st.bar_ed.page = 1;
-                }
-                self.open_settings_tab(tab);
+                self.open_settings_tab(if tab == "bar" { "bar-look" } else { tab });
             }
             a @ (Act::BakSave | Act::BakAuto | Act::BakKeep | Act::BakSure(_) | Act::BakRestore(_) | Act::BakExport(_) | Act::BakDelete(_) | Act::BakImport) => self.bak_click(a),
             a @ (Act::Phone(_)

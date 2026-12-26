@@ -6,6 +6,11 @@
 use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont};
 use std::collections::HashMap;
 use std::process::Command;
+use std::sync::Arc;
+
+/// байты файла шрифта: живут, пока на них смотрит хоть одно лицо
+pub(crate) type Bytes = Arc<[u8]>;
+type Shared = Arc<crate::ft::Face>;
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq, Debug)]
 pub enum Kind {
@@ -41,13 +46,13 @@ pub struct Glyph {
 }
 
 struct Src {
-    font: Option<FontRef<'static>>,
+    font: Option<Outline>,
     /// ленивый запасной шрифт (Monocraft/CJK/emoji): читается только при первом промахе
     lazy: Option<(String, u32)>,
     /// только для CJK-знаков: эмодзи или редкий символ не должны подгружать 17 МБ CJK-коллекцию
     cjk_only: bool,
     /// тот же шрифт во FreeType с хинтингом (ft.rs): только у своего обычного шрифта
-    ft: Option<&'static crate::ft::Face>,
+    ft: Option<Shared>,
     pixel: bool,
     /// множитель кегля: свой (не пиксельный) шрифт подгоняется по высоте прописных к Tiny5,
     /// чтобы вёрстка панелей не поехала
@@ -107,6 +112,10 @@ fn has_outlines(file: &str, idx: u32) -> bool {
 const STREAM_FONT_BYTES: u64 = 512 * 1024;
 
 impl Src {
+    fn outline(&self) -> Option<&FontRef<'static>> {
+        self.font.as_ref().map(|o| &o.font)
+    }
+
     /// гарантирует готовность шрифта (либо потоковый FreeType, либо ab_glyph в памяти)
     fn activate(&mut self) {
         if self.ft.is_some() || self.font.is_some() {
@@ -128,7 +137,7 @@ impl Src {
 
     fn ensure(&mut self) -> Option<&FontRef<'static>> {
         self.activate();
-        self.font.as_ref()
+        self.outline()
     }
 }
 
@@ -159,7 +168,7 @@ fn cap(font: &FontRef<'static>) -> Option<f32> {
 #[cfg(feature = "tiny5")]
 fn embedded(srcs: &mut Vec<Src>) -> Option<usize> {
     static TINY5: &[u8] = include_bytes!("../fonts/Tiny5.ttf");
-    let font = FontRef::try_from_slice(TINY5).ok()?;
+    let font = Outline { font: FontRef::try_from_slice(TINY5).ok()?, _data: None };
     srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0, kx: 1.0 });
     Some(srcs.len() - 1)
 }
@@ -181,7 +190,7 @@ pub struct Fonts {
     chain_jp: Vec<usize>,
     /// ленивый цветной шрифт эмодзи (Noto Color Emoji и т.п.): открывается во FreeType только при первом эмодзи
     color_emoji: Option<(String, u32)>,
-    color_emoji_ft: Option<Option<&'static crate::ft::Face>>,
+    color_emoji_ft: Option<Option<Shared>>,
     cache: HashMap<(Face, char), Option<Glyph>>,
     adv_cache: HashMap<(Face, char), i32>,
     pub ellipsis: &'static str,
@@ -262,22 +271,40 @@ fn fontconfig_pattern(pattern: &str) -> String {
     }
 }
 
-/// Загруженные файлы живут до конца процесса. Смена шрифта повторно использует те же байты.
-static LOADED: std::sync::Mutex<Vec<(String, &'static [u8])>> = std::sync::Mutex::new(Vec::new());
+/// забыть найденное fc-match: шрифт поставили или убрали, старые пути могут вести в никуда
+pub fn forget() {
+    FOUND.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
 
-fn load(file: &str, idx: u32) -> Option<FontRef<'static>> {
+/// Прочитанные файлы: пока шрифтом кто-то рисует, второй раз он не читается; сменили — память свободна
+static LOADED: std::sync::Mutex<Vec<(String, std::sync::Weak<[u8]>)>> = std::sync::Mutex::new(Vec::new());
+
+/// шрифт ab_glyph вместе со своими байтами
+struct Outline {
+    font: FontRef<'static>,
+    /// держит память, на которую смотрит font; None — байты в самом бинаре
+    _data: Option<Bytes>,
+}
+
+fn load(file: &str, idx: u32) -> Option<Outline> {
     if !has_outlines(file, idx) {
         return None;
     }
+    let data = font_bytes(file)?;
+    // SAFETY: байты Arc не двигаются и не меняются, а живут не меньше шрифта: лежат рядом с ним в
+    // Outline, и ссылка с 'static наружу из этого модуля не выходит
+    let long: &'static [u8] = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
     // у fontconfig в старших 16 битах — именованный вариант переменного шрифта: ab_glyph его не знает
-    FontRef::try_from_slice_and_index(font_bytes(file)?, idx & 0xffff).ok()
+    let font = FontRef::try_from_slice_and_index(long, idx & 0xffff).ok()?;
+    Some(Outline { font, _data: Some(data) })
 }
 
 /// ab_glyph и FreeType получают одни и те же неизменяемые байты. Файл на диске может измениться.
-fn font_bytes(file: &str) -> Option<&'static [u8]> {
+fn font_bytes(file: &str) -> Option<Bytes> {
     const MAX_FONT: u64 = 128 << 20;
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, data)) = loaded.iter().find(|(f, _)| f == file) {
+    loaded.retain(|(_, d)| d.strong_count() > 0);
+    if let Some(data) = loaded.iter().find(|(f, _)| f == file).and_then(|(_, d)| d.upgrade()) {
         return Some(data);
     }
     // Дополнительный байт обнаруживает файл, выросший после проверки метаданных.
@@ -285,8 +312,8 @@ fn font_bytes(file: &str) -> Option<&'static [u8]> {
     if bytes.is_empty() || bytes.len() as u64 > MAX_FONT {
         return None;
     }
-    let data = Box::leak(bytes.into_boxed_slice());
-    loaded.push((file.to_string(), data));
+    let data: Bytes = bytes.into();
+    loaded.push((file.to_string(), Arc::downgrade(&data)));
     Some(data)
 }
 
@@ -332,9 +359,9 @@ impl Fonts {
         };
         let tiny = add("Tiny5", Some("tiny5"), true, &mut srcs).or_else(|| embedded(&mut srcs));
         if let Some(c) = custom {
-            let base = tiny.and_then(|t| srcs[t].font.as_ref());
+            let base = tiny.and_then(|t| srcs[t].outline());
             let (a, aw) = (base.and_then(cap).unwrap_or(TINY_CAP), base.and_then(mean).unwrap_or(TINY_MEAN));
-            if let Some((b, bw)) = srcs[c].font.as_ref().and_then(|f| Some((cap(f)?, mean(f)?))) {
+            if let Some((b, bw)) = srcs[c].outline().and_then(|f| Some((cap(f)?, mean(f)?))) {
                 // пиксельный с пропорциями Tiny5 (Silkscreen) остаётся на своей сетке; крупнее или шире
                 // в вёрстку не влез бы: он становится обычным шрифтом с подгонкой
                 if srcs[c].pixel && (b > a * 1.12 || bw > aw * WIDE) {
@@ -347,7 +374,7 @@ impl Fonts {
                     let k = (a / b).clamp(0.5, 1.5);
                     let kx = (aw * WIDE / (bw * k)).clamp(0.72, 1.0);
                     (srcs[c].k, srcs[c].kx) = (k, kx);
-                    if let Some(f) = srcs[c].ft {
+                    if let Some(f) = &srcs[c].ft {
                         f.squeeze(kx);
                     }
                 }
@@ -380,7 +407,7 @@ impl Fonts {
         let smooth = custom.filter(|&c| !srcs[c].pixel);
         if let (Some(c), Some(s)) = (smooth, sans) {
             srcs[s].activate();
-            if let (Some(a), Some(b)) = (srcs[c].font.as_ref().and_then(cap).map(|x| x * srcs[c].k), srcs[s].font.as_ref().and_then(cap)) {
+            if let (Some(a), Some(b)) = (srcs[c].outline().and_then(cap).map(|x| x * srcs[c].k), srcs[s].outline().and_then(cap)) {
                 srcs[s].k = (a / b).clamp(0.5, 1.5);
             }
             if srcs[s].ft.is_none() {
@@ -415,7 +442,7 @@ impl Fonts {
     pub fn bundled(dir: &std::path::Path) -> Fonts {
         let file = |n: &str| load(&dir.join(n).to_string_lossy(), 0);
         let Some(tiny) = file("Tiny5.ttf") else { return Fonts::new() };
-        let ellipsis = if tiny.glyph_id('…').0 == 0 { ".." } else { "…" };
+        let ellipsis = if tiny.font.glyph_id('…').0 == 0 { ".." } else { "…" };
         let mut srcs = vec![Src { font: Some(tiny), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0, kx: 1.0 }];
         if let Some(d) = file("DotGothic16-Regular.ttf") {
             srcs.push(Src { font: Some(d), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0, kx: 1.0 });
@@ -448,15 +475,15 @@ impl Fonts {
 
     pub fn ascent(&self, face: Face) -> i32 {
         match self.primary(face) {
-            Some(src) if src.ft.is_some() => src.ft.and_then(|f| f.metrics(self.em(face) * src.k)).map_or(face.px as i32, |m| m.0),
-            Some(src) => src.font.as_ref().map_or(face.px as i32, |f| f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx)).ascent().round() as i32),
+            Some(src) if src.ft.is_some() => src.ft.as_ref().and_then(|f| f.metrics(self.em(face) * src.k)).map_or(face.px as i32, |m| m.0),
+            Some(src) => src.outline().map_or(face.px as i32, |f| f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx)).ascent().round() as i32),
             None => face.px as i32,
         }
     }
     pub fn line(&self, face: Face) -> i32 {
         match self.primary(face) {
-            Some(src) if src.ft.is_some() => src.ft.and_then(|f| f.metrics(self.em(face) * src.k)).map_or(face.px as i32 + 4, |m| m.0 + m.1),
-            Some(src) => src.font.as_ref().map_or(face.px as i32 + 4, |f| {
+            Some(src) if src.ft.is_some() => src.ft.as_ref().and_then(|f| f.metrics(self.em(face) * src.k)).map_or(face.px as i32 + 4, |m| m.0 + m.1),
+            Some(src) => src.outline().map_or(face.px as i32 + 4, |f| {
                 let s = f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx));
                 (s.ascent() - s.descent()).round() as i32
             }),
@@ -472,12 +499,12 @@ impl Fonts {
                 continue;
             }
             self.srcs[i].activate();
-            if let Some(f) = self.srcs[i].font.as_ref() {
+            if let Some(f) = self.srcs[i].outline() {
                 let g = f.glyph_id(ch);
                 if g.0 != 0 {
                     return Some((i, g));
                 }
-            } else if let Some(ft) = self.srcs[i].ft {
+            } else if let Some(ft) = &self.srcs[i].ft {
                 if ft.has_char(ch) {
                     return Some((i, GlyphId(1)));
                 }
@@ -486,13 +513,13 @@ impl Fonts {
         None
     }
 
-    fn color_ft(&mut self) -> Option<&'static crate::ft::Face> {
-        if let Some(ft) = self.color_emoji_ft {
-            return ft;
+    fn color_ft(&mut self) -> Option<Shared> {
+        if let Some(ft) = &self.color_emoji_ft {
+            return ft.clone();
         }
         // потоковое FT_New_Face экономит ~10 МБ на NotoColorEmoji.ttf
         let ft = self.color_emoji.clone().and_then(|(f, i)| crate::ft::face_file(&f, i).or_else(|| font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i))));
-        self.color_emoji_ft = Some(ft);
+        self.color_emoji_ft = Some(ft.clone());
         ft
     }
 
@@ -527,9 +554,9 @@ impl Fonts {
             match self.pick(face, ch) {
                 Some((i, g)) => {
                     let src = &self.srcs[i];
-                    if let Some(a) = src.ft.and_then(|f| f.advance(self.em(face) * src.k, ch)) {
+                    if let Some(a) = src.ft.as_ref().and_then(|f| f.advance(self.em(face) * src.k, ch)) {
                         a
-                    } else if let Some(f) = src.font.as_ref() {
+                    } else if let Some(f) = src.outline() {
                         f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx)).h_advance(g).round() as i32
                     } else {
                         (face.px / 2) as i32
@@ -585,10 +612,10 @@ impl Fonts {
         // узкая цифра — по середине общего шага
         let dx = if ch.is_ascii_digit() && self.smooth(face, ch) { (adv - self.own_advance(face, ch)) / 2 } else { 0 };
         let src = &self.srcs[i];
-        if let Some(g) = src.ft.and_then(|f| f.glyph_mode(self.em(face) * src.k, ch, src.pixel)) {
+        if let Some(g) = src.ft.as_ref().and_then(|f| f.glyph_mode(self.em(face) * src.k, ch, src.pixel)) {
             return Some(Glyph { adv, left: g.left + dx, ..g });
         }
-        let Some(font) = src.font.as_ref() else {
+        let Some(font) = src.outline() else {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
         };
         let scale = Self::scale(font, self.em(face) * src.k, src.kx);
@@ -811,5 +838,25 @@ mod tests {
         assert_eq!(split_font_style("Inter:style=SemiBold"), ("Inter".into(), String::new()));
         assert_eq!(fontconfig_pattern("Inter SemiBold"), "Inter:style=SemiBold");
         assert_eq!(fontconfig_pattern("Inter:style=SemiBold"), "Inter:style=SemiBold");
+    }
+
+    #[test]
+    fn a_font_no_longer_drawn_with_leaves_memory() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/Tiny5.ttf");
+        let dir = std::env::temp_dir().join(format!("yami-font-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let own = dir.join("Once.ttf");
+        std::fs::copy(file, &own).unwrap();
+        let own = own.to_string_lossy().into_owned();
+        let held = || LOADED.lock().unwrap().iter().any(|(f, d)| *f == own && d.strong_count() > 0);
+        let a = load(&own, 0).unwrap();
+        let b = load(&own, 0).unwrap();
+        // второй раз файл не читается, а последний уходящий освобождает байты
+        assert!(Arc::ptr_eq(a._data.as_ref().unwrap(), b._data.as_ref().unwrap()));
+        drop(a);
+        assert!(held() && b.font.glyph_id('a').0 != 0);
+        drop(b);
+        assert!(!held());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

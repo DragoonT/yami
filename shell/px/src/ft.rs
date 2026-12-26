@@ -7,7 +7,7 @@
 
 use crate::font::Glyph;
 use std::ffi::{c_char, c_int, c_long, c_short, c_uint, c_ulong, c_ushort, c_void};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 type P = *mut c_void;
 
@@ -171,39 +171,40 @@ fn lib() -> Option<&'static Lib> {
     .as_ref()
 }
 
-/// лицо шрифта во FreeType; данные — отображённый файл, живущий до конца процесса (font.rs `load`)
+/// лицо шрифта во FreeType; байты, если лицо открыто из памяти, держит само
 pub struct Face {
     face: *mut FaceRec,
     /// текущий кегль в 1/64 px: ставится заново, только когда меняется
     size: std::sync::atomic::AtomicI64,
     /// ширина знаков в долях обычной (биты f32)
     kx: std::sync::atomic::AtomicU32,
+    _data: Option<crate::font::Bytes>,
 }
 
-/// лица на всю жизнь процесса, по файлу и номеру: смена шрифта туда-обратно не плодит новых
-static FACES: Mutex<Vec<(String, u32, &'static Face)>> = Mutex::new(Vec::new());
+/// лица, которыми сейчас рисуют, по файлу и номеру: общий шрифт открывается один раз и закрывается,
+/// когда от него ушёл последний
+static FACES: Mutex<Vec<(String, u32, Weak<Face>)>> = Mutex::new(Vec::new());
 
-/// лицо файла (уже отображённого в память); None — FreeType нет или файл ему не по зубам
-pub fn face(file: &str, data: &'static [u8], index: u32) -> Option<&'static Face> {
+fn shared(file: &str, index: u32, open: impl FnOnce() -> Option<Face>) -> Option<Arc<Face>> {
     let mut faces = FACES.lock().ok()?;
-    if let Some(f) = faces.iter().find(|(f, i, _)| f == file && *i == index) {
-        return Some(f.2);
+    faces.retain(|(.., f)| f.strong_count() > 0);
+    if let Some(f) = faces.iter().find(|(f, i, _)| f == file && *i == index).and_then(|x| x.2.upgrade()) {
+        return Some(f);
     }
-    let f: &'static Face = Box::leak(Box::new(Face::new(data, index)?));
-    faces.push((file.to_string(), index, f));
+    let f = Arc::new(open()?);
+    faces.push((file.to_string(), index, Arc::downgrade(&f)));
     Some(f)
+}
+
+/// лицо уже прочитанного файла; None — FreeType нет или файл ему не по зубам
+pub(crate) fn face(file: &str, data: crate::font::Bytes, index: u32) -> Option<Arc<Face>> {
+    shared(file, index, || Face::new(data, index))
 }
 
 /// лицо шрифта напрямую из файла (FT_New_Face): FreeType потоково читает только нужные таблицы
 /// и глифы с диска, не загружая целиком 10–30 МБ CJK/эмодзи-коллекцию в RAM
-pub fn face_file(file: &str, index: u32) -> Option<&'static Face> {
-    let mut faces = FACES.lock().ok()?;
-    if let Some(f) = faces.iter().find(|(f, i, _)| f == file && *i == index) {
-        return Some(f.2);
-    }
-    let f: &'static Face = Box::leak(Box::new(Face::from_file(file, index)?));
-    faces.push((file.to_string(), index, f));
-    Some(f)
+pub(crate) fn face_file(file: &str, index: u32) -> Option<Arc<Face>> {
+    shared(file, index, || Face::from_file(file, index))
 }
 
 /// FT_Bitmap_Size: готовый размер растрового шрифта
@@ -218,7 +219,6 @@ struct Strike {
 
 impl Drop for Face {
     fn drop(&mut self) {
-        // лица из FACES живут всегда, сюда доходят только свои (Face::open)
         let Some(done) = lib().and_then(|l| l.done_face) else { return };
         let _g = LOCK.lock();
         // SAFETY: лицо открыто этой библиотекой и больше никем не держится
@@ -232,15 +232,15 @@ unsafe impl Sync for Face {}
 
 impl Face {
     /// index — как у fontconfig: номер в коллекции и, в старших 16 битах, именованный вариант
-    fn new(data: &'static [u8], index: u32) -> Option<Face> {
+    fn new(data: crate::font::Bytes, index: u32) -> Option<Face> {
         let len = c_long::try_from(data.len()).ok()?;
         let idx = (u64::from(index) <= c_long::MAX as u64).then_some(index as c_long)?;
         let l = lib()?;
         let _g = LOCK.lock().ok()?;
         let mut f: *mut FaceRec = std::ptr::null_mut();
-        // SAFETY: данные живут до конца процесса и не меняются; f заполняет FreeType
+        // SAFETY: данные не меняются и живут дольше лица (_data закрывается после done_face); f заполняет FreeType
         let e = unsafe { (l.new_memory_face)(l.lib, data.as_ptr(), len, idx, &mut f) };
-        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()) })
+        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()), _data: Some(data) })
     }
 
     fn from_file(file: &str, index: u32) -> Option<Face> {
@@ -252,7 +252,7 @@ impl Face {
         let mut f: *mut FaceRec = std::ptr::null_mut();
         // SAFETY: cpath — нуль-терминированный путь; FreeType сам управляет FILE*-потоком
         let e = unsafe { open(l.lib, cpath.as_ptr(), idx, &mut f) };
-        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()) })
+        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()), _data: None })
     }
 
     /// своё лицо, не общее: закрывается вместе со значением (digits.rs)

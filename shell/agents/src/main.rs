@@ -128,7 +128,7 @@ fn shot(args: &[String]) -> i32 {
         let mut buf = vec![0u32; (w * h) as usize];
         let mut ui = yami_px::ui::Ui { cv: gfx::Canvas::new(&mut buf, w, h), f: &mut fonts, ic: &mut ic, t: look.theme, zones: vec![], ptr: None, down: false, anim: false, blink: false, tr: i18n::tr };
         if name == "auth" {
-            polkit::draw(&mut ui, &reqs, w, h);
+            polkit::draw(&mut ui, &reqs, false, w, h);
         } else {
             screen::draw(&mut ui, &pick, w, h);
         }

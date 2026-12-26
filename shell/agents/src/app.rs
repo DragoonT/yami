@@ -233,7 +233,7 @@ pub fn run(look: Look, cfg: crate::cfg::Cfg, lock: Option<std::fs::File>) -> i32
         reload_wanted: false,
         _lock: lock,
     };
-    app.icons.set_style(app.look.theme.icon_ramp(), app.look.icon_pixel, app.look.icon_tint);
+    app.icons.set_pix(app.look.pix, app.look.icon_pixel);
     if queue.roundtrip(&mut app).is_err() {
         return 1;
     }
@@ -341,7 +341,7 @@ impl App {
         if look.icon_theme != self.look.icon_theme {
             self.icons = Icons::new(&look.icon_theme);
         }
-        self.icons.set_style(look.theme.icon_ramp(), look.icon_pixel, look.icon_tint);
+        self.icons.set_pix(look.pix, look.icon_pixel);
         self.look = look;
     }
 
@@ -420,7 +420,7 @@ impl App {
             {
                 let mut ui: Ui = yami_px::ui::Ui { cv: Canvas::new(&mut scratch, w, h), f: &mut self.fonts, ic: &mut self.icons, t: self.look.theme, zones: vec![], ptr, down, anim: false, blink: true, tr: crate::i18n::tr };
                 if !self.auth.is_empty() {
-                    polkit::draw(&mut ui, &self.auth, w, h - 12);
+                    polkit::draw(&mut ui, &self.auth, self.mods.caps_lock, w, h - 12);
                 } else if let Some(p) = &self.pick {
                     screen::draw(&mut ui, p, w, h - 12);
                 }
@@ -646,6 +646,10 @@ impl KeyboardHandler for App {
     }
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, m: Modifiers, _: RawModifiers, _: u32) {
+        // поле пароля показывает Caps Lock
+        if self.mods.caps_lock != m.caps_lock {
+            self.dirty();
+        }
         self.mods = m;
     }
 }

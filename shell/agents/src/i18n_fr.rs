@@ -28,4 +28,5 @@ const FR: &[(&str, &str)] = &[
     ("wrong ×{}", "faux ×{}"),
     ("{} more", "{} de plus"),
     ("{} — scroll for more", "{} — fais défiler pour voir plus"),
+    ("invalid device", "appareil non valide"),
 ];

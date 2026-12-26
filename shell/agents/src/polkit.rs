@@ -397,7 +397,7 @@ pub fn spawn(tx: Sender<Msg>) {
         .ok();
 }
 
-pub fn draw(ui: &mut Ui, auth: &[Req], w: i32, h: i32) {
+pub fn draw(ui: &mut Ui, auth: &[Req], caps: bool, w: i32, h: i32) {
     let t = ui.t;
     let Some(r) = auth.first() else { return };
     let mut fr = R::new(0, 0, w - 6, h - 6);
@@ -421,7 +421,12 @@ pub fn draw(ui: &mut Ui, auth: &[Req], w: i32, h: i32) {
     let fl = R::new(x, 134, iw, 32);
     ui.cv.pxbox(R::new(fl.x - 4, fl.y - 4, fl.w + 8, fl.h + 8), &BoxStyle::new(t.glass_panel(), t.border));
     let ph = if r.prompt.is_empty() || r.prompt.to_lowercase().starts_with("password") { "пароль" } else { r.prompt.as_str() };
-    ui.field(fl, &r.field, ph, !r.busy, !r.echo, Act::AuthField);
+    if r.echo {
+        ui.field(fl, &r.field, ph, !r.busy, false, Act::AuthField);
+    } else {
+        // названий раскладок агент не знает: о нелатинских буквах поле скажет само
+        ui.secret(fl, &r.field, ph, !r.busy, caps, "", Act::AuthField);
+    }
     let (status, sc) = if r.busy {
         ("проверяю…".to_string(), t.text_faint)
     } else if !r.info.is_empty() {

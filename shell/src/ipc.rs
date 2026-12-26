@@ -184,6 +184,8 @@ impl crate::app::App {
                 self.sync_titles();
                 self.dirty_all();
             }
+            // Mod+левая кнопка на «столе» (keys::kdl)
+            "win-drag" => self.win_drag_start(),
             "minimize" => {
                 if self.st.locked {
                     return;

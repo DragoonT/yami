@@ -96,6 +96,8 @@ pub enum SKind {
     DockDrag,
     /// подсказка, куда встанет окно у края экрана (titles.rs)
     Snap,
+    /// прозрачный слой, пока окно тащат за Mod (windrag.rs)
+    Hold,
 }
 
 pub struct Surf {
@@ -527,6 +529,9 @@ pub struct App {
     pub(crate) fx_mgr: Option<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1>,
     /// запись сочетаний во вкладке «клавиши»: niri отдаёт шеллу все клавиши
     pub(crate) ksi_mgr: Option<ksi_mgr::ZwpKeyboardShortcutsInhibitManagerV1>,
+    /// виртуальная мышь: одно отпускание кнопки, чтобы вести окно за Mod (windrag.rs)
+    pub(crate) vptr: Option<wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1>,
+    pub(crate) hold: Option<crate::windrag::Hold>,
     pub(crate) ksi: Option<ksi::ZwpKeyboardShortcutsInhibitorV1>,
     pub(crate) frac_mgr: Option<frac_mgr::WpFractionalScaleManagerV1>,
     /// логический холст перед увеличением (HiDPI); большой — освобождается сразу
@@ -825,6 +830,11 @@ pub fn run() {
     let fx_mgr: Option<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let idle: Option<ext_idle_notifier_v1::ExtIdleNotifierV1> = globals.bind(&qh, 1..=1, ()).ok();
     let ksi_mgr: Option<ksi_mgr::ZwpKeyboardShortcutsInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let vptr = globals
+        .bind::<wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1, _, _>(&qh, 1..=1, ())
+        .ok()
+        .filter(|_| crate::comp::niri())
+        .map(|m| m.create_virtual_pointer(None, &qh, ()));
     let frac_mgr: Option<frac_mgr::WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
 
     let fresh_cfg = !config::settings_path().exists();
@@ -862,6 +872,8 @@ pub fn run() {
         viewporter,
         fx_mgr,
         ksi_mgr,
+        vptr,
+        hold: None,
         ksi: None,
         frac_mgr,
         scratch: vec![],
@@ -1055,6 +1067,10 @@ impl App {
             .find(|i| i.name.as_deref() == Some(name))
             .and_then(|i| i.logical_size)
             .unwrap_or((1920, 1080))
+    }
+    /// левый верхний угол монитора в общей системе координат
+    pub fn output_pos(&self, name: &str) -> (i32, i32) {
+        self.outputs.outputs().filter_map(|o| self.outputs.info(&o)).find(|i| i.name.as_deref() == Some(name)).and_then(|i| i.logical_position).unwrap_or((0, 0))
     }
     /// монитор, на котором сейчас работает человек
     pub fn focus_out(&self) -> String {

@@ -63,7 +63,7 @@ impl App {
             return;
         }
         // Dim/Catcher рисуются 1×1 только при наличии wp_viewporter
-        let scaled = matches!(s.kind, SKind::Dim | SKind::Catcher) && s.viewport.is_some();
+        let scaled = matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Hold) && s.viewport.is_some();
         // обои и объект на них — картинка под физические пиксели: рисуется прямо в буфер, без
         // логического холста (уменьшение и увеличение обратно давали «пиксельную» картинку, #83)
         let native = matches!(s.kind, SKind::Wall | SKind::WallObj) && s.viewport.is_some();
@@ -181,7 +181,7 @@ impl App {
                     ui.cv.oy = 0;
                     ui.cv.clear(st.t.bg.alpha(a * k));
                 }
-                SKind::Catcher => {}
+                SKind::Catcher | SKind::Hold => {}
                 SKind::Modal => match st.modal {
                     Some(Modal::Launcher) => crate::launcher::draw(&mut ui, st, w, h),
                     Some(Modal::Power) => crate::power::draw(&mut ui, st, w, h),
@@ -215,7 +215,7 @@ impl App {
                 SKind::CurtainBadge => crate::curtain::draw_badge(&mut ui, w, h),
             }
             // развёртка — только панели: не обои, не оверлей скриншота, не шторка
-            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Wall | SKind::WallObj | SKind::Desktop | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::DockDrag | SKind::Snap | SKind::Title(_) | SKind::Grip(_)) {
+            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Hold | SKind::Wall | SKind::WallObj | SKind::Desktop | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::DockDrag | SKind::Snap | SKind::Title(_) | SKind::Grip(_)) {
                 ui.cv.scanlines(if st.t.light { 0.06 } else { 0.22 });
             }
             if k < 1.0 && !matches!(s.kind, SKind::Dim | SKind::Catcher) {

@@ -35,6 +35,14 @@ fn tile(w: &Win) -> R {
     R::new(x.round() as i32, y.round() as i32, w.layout.size.0.round() as i32, w.layout.size.1.round() as i32)
 }
 
+/// верхнее плавающее окно под точкой монитора вместе с его шапкой; под полноэкранным никого не берём
+pub fn window_at(st: &State, (ow, oh): (i32, i32), top: i32, out: &str, (x, y): (i32, i32)) -> Option<u64> {
+    let th = if st.set.titlebars { title_h(st) } else { 0 };
+    let hit = |r: R| r.contains(x as f64, y as f64);
+    let w = stack(st, out).into_iter().rev().find(|w| hit(tile(w)) || (th > 0 && clamp_bar(tile(w), th, ow, oh, top).is_some_and(hit)))?;
+    (w.floating && !w.fullscreen).then_some(w.id)
+}
+
 /// высота полосы заголовка с учётом выбранного стиля
 pub fn title_h(st: &State) -> i32 {
     if st.set.title_style == "compact" { 22 } else { TITLE_H }
@@ -235,6 +243,15 @@ fn snap_zone(a: R, (ow, oh): (i32, i32), (x, y): (i32, i32)) -> Option<R> {
     (y <= a.y + EDGE).then_some(a)
 }
 
+/// окно размером `was` станет `now`: на сколько сдвинуть его начало, чтобы точка `at` (от начала) осталась на
+/// той же доле. Точка выше окна (шапка) — не сдвигать
+fn keep_under(at: i32, was: i32, now: i32) -> i32 {
+    if at <= 0 || was <= 0 {
+        return 0;
+    }
+    at - (at.min(was) as i64 * now as i64 / was as i64) as i32
+}
+
 /// подсказка у края: сюда встанет окно
 pub fn draw_snap(ui: &mut Ui, w: i32, h: i32) {
     let (t, r) = (ui.t, R::new(6, 6, w - 12, h - 12));
@@ -292,7 +309,8 @@ impl App {
     /// «развернуть» ещё раз, а размер — и просто оттащив окно
     fn de_place(&mut self, id: u64, area: R, work: R) {
         let Some(tr) = self.st.niri.win(id).map(tile) else { return };
-        let th = title_h(&self.st);
+        // шапки выключены — места под них не оставлять
+        let th = if self.st.set.titlebars { title_h(&self.st) } else { 0 };
         if tr.w > 0 && tr.h > 0 {
             self.st.saved_max.entry(id).or_insert((tr.x, tr.y, tr.w, tr.h));
         }
@@ -489,8 +507,15 @@ impl App {
     }
 
     /// тащим заголовок: если окно было развёрнуто — сначала мягко восстанавливаем его прежний размер
-    pub fn title_drag(&mut self, win: u64, sid: u32, start: (i32, i32), dx: f64, dy: f64) {
+    pub fn title_drag(&mut self, win: u64, sid: u32, mut start: (i32, i32), dx: f64, dy: f64) {
         if let Some((_, _, ow, oh)) = self.st.saved_max.remove(&win) {
+            // окно сожмётся к своему левому верхнему углу: сдвинуть, чтобы курсор остался на той же его доле
+            if let (Some(tr), Some(p)) = (self.st.niri.win(win).map(tile), self.press.as_mut()) {
+                let (sx, sy) = (keep_under(p.ax as i32 - tr.x, tr.w, ow.max(MIN_W)), keep_under(p.ay as i32 - tr.y, tr.h, oh.max(MIN_H)));
+                start = (start.0 + sx, start.1 + sy);
+                p.start = start;
+                self.st.niri.act(json!({"MoveFloatingWindow": {"id": win, "x": {"AdjustFixed": sx as f64}, "y": {"AdjustFixed": sy as f64}}}));
+            }
             self.st.niri.act(json!({"SetWindowWidth": {"id": win, "change": {"SetFixed": ow.max(MIN_W)}}}));
             self.st.niri.act(json!({"SetWindowHeight": {"id": win, "change": {"SetFixed": oh.max(MIN_H)}}}));
             if let Some(s) = self.surfs.get_mut(&sid) {
@@ -519,7 +544,7 @@ impl App {
 
     /// окно тащат, курсор в (x, y) экрана: у края — показать, куда оно встанет
     pub fn title_snap(&mut self, sid: u32, x: f64, y: f64) {
-        let Some(out) = self.surfs.get(&sid).map(|s| s.output.clone()).filter(|_| self.st.set.title_snap) else { return };
+        let Some(out) = self.surfs.get(&sid).map(|s| s.output.clone()).or_else(|| self.hold_out()).filter(|_| self.st.set.title_snap) else { return };
         let to = snap_zone(self.work_area(&out), self.output_size(&out), (x as i32, y as i32));
         if to == self.st.snap {
             return;
@@ -597,6 +622,18 @@ mod tests {
         assert_eq!(at(1919, 500), Some(R::new(960, 32, 960, 1000)));
         assert_eq!(at(2, 40), Some(R::new(0, 32, 960, 500)));
         assert_eq!(at(1919, 1070), Some(R::new(960, 532, 960, 500)));
+    }
+
+    #[test]
+    fn restored_window_stays_under_the_cursor() {
+        assert_eq!(keep_under(1100, 1280, 640), 550);
+        assert_eq!(keep_under(100, 1280, 1280), 0);
+        // за шапку по высоте не сдвигаем
+        assert_eq!(keep_under(-13, 700, 300), 0);
+        for at in [1, 400, 1279] {
+            let s = keep_under(at, 1280, 616);
+            assert!((0..616).contains(&(at - s)));
+        }
     }
 
     #[test]

@@ -132,6 +132,7 @@ mod themetab;
 mod weather;
 mod welcome;
 mod widgets;
+mod windrag;
 mod wizinst;
 mod wizpages;
 mod wlr;

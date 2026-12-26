@@ -470,6 +470,10 @@ pub fn kdl(set: &crate::config::Settings) -> String {
         line += &format!(" {{ {} }}", e.act);
         l.push(line);
     }
+    // на «столе» перенос окна за Mod ведёт шелл: с шапкой и прилипанием к краям (windrag.rs)
+    if set.stacking && !entries(set).iter().any(|e| same_key(&e.key, "Mod+MouseLeft")) {
+        l.push(r#"    Mod+MouseLeft { spawn "yami-shell" "msg" "win-drag"; }"#.into());
+    }
     l.push("}".into());
     // раскладки (settings → keys → layout); input сливается с config.kdl, user.kdl — позже и главнее
     l.push(String::new());
@@ -907,6 +911,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    /// перенос окна за Mod забираем у niri только на «столе»
+    #[test]
+    fn mod_drag_is_ours_only_on_the_desk() {
+        let desk = |stacking| crate::config::Settings { stacking, ..Default::default() };
+        assert!(!super::kdl(&desk(false)).contains("MouseLeft"));
+        assert_eq!(super::kdl(&desk(true)).matches("Mod+MouseLeft {").count(), 1);
+    }
+
     /// Ctrl+буква: QWERTY и русская — по положению, AZERTY и Dvorak — по подписи на клавише
     #[test]
     fn latin_letters_in_any_layout() {

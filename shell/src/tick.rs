@@ -115,6 +115,7 @@ impl App {
             }
             self.check_settings_file();
             self.need_tick();
+            self.win_drag_tick();
             self.welcome_tick();
             self.skwd_tick();
             self.caffeine_tick();

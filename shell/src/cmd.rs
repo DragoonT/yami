@@ -187,7 +187,7 @@ pub fn msg_ok(cmd: &str) -> bool {
     match head {
         // лаунчер с набранным текстом: любые слова
         "launcher" => true,
-        "clipboard" | "emoji" | "power" | "lock" | "bar" | "stacking" | "minimize" | "restore" | "edit" | "reload" | "quit" | "ping" | "restart" | "profile" | "night" | "autorotate" | "walls" | "cast-hide" | "control" => one(&mut w),
+        "clipboard" | "emoji" | "power" | "lock" | "bar" | "stacking" | "win-drag" | "minimize" | "restore" | "edit" | "reload" | "quit" | "ping" | "restart" | "profile" | "night" | "autorotate" | "walls" | "cast-hide" | "control" => one(&mut w),
         "touchpad" => w.next().is_some_and(|a| matches!(a, "on" | "off" | "1" | "0" | "true" | "false")) && one(&mut w),
         // яркость: up, down, +N, -N, N (проценты, «%» можно)
         "bright" => w.next().is_some_and(|a| matches!(a, "up" | "down") || a.trim_end_matches('%').trim_start_matches(['+', '-']).parse::<u32>().is_ok_and(|n| n <= 100)) && one(&mut w),

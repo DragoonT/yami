@@ -67,6 +67,10 @@ impl App {
 
     pub(crate) fn on_pointer(&mut self, e: &PointerEvent) {
         let Some(sid) = self.surf_of(&e.surface) else { return };
+        if self.surf_kind(sid) == Some(SKind::Hold) {
+            self.win_drag_pointer(sid, e);
+            return;
+        }
         let (x, y) = e.position;
         match e.kind {
             PointerEventKind::Enter { serial } => {

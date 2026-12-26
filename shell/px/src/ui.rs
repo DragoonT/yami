@@ -454,7 +454,9 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         if on {
             self.cv.fill(R::new(b.x + 4, b.y + 4, 8, 8), t.ember);
         }
-        self.text_in(font::PX, R::new(r.x + 26, r.y + 2, r.w - 26, 20), text, if hov { t.text_hi } else { t.text });
+        if !text.is_empty() {
+            self.text_in(font::PX, R::new(r.x + 26, r.y + 2, r.w - 26, 20), text, if hov { t.text_hi } else { t.text });
+        }
         if !hint.is_empty() {
             self.text_in(font::PX, R::new(r.x + 26, r.y + 22, r.w - 26, 16), hint, t.text_faint);
         }

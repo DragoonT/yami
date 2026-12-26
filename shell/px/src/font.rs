@@ -52,6 +52,8 @@ struct Src {
     /// множитель кегля: свой (не пиксельный) шрифт подгоняется по высоте прописных к Tiny5,
     /// чтобы вёрстка панелей не поехала
     k: f32,
+    /// и по ширине: широкий (Monocraft и другие моноширинные) сжимается, иначе подписи не влезали (#85)
+    kx: f32,
 }
 
 /// иероглифы, кана, хангыль и CJK-пунктуация: ради них и стоит грузить тяжёлый CJK-шрифт
@@ -136,6 +138,17 @@ pub fn is_pixel_family(f: &str) -> bool {
     ["pixel", "tiny5", "monocraft", "terminess", "dotgothic", "silkscreen", "press start", "unifont", "bitmap", "tamzen", "cozette", "zpix", "wenquanyi"].iter().any(|p| f.contains(p))
 }
 
+/// средняя ширина знака на кегль: обычные слова латиницей (кириллица есть не у всех)
+fn mean(font: &FontRef<'static>) -> Option<f32> {
+    const S: &str = "network settings animation wallpaper 100";
+    let upem = font.units_per_em()?;
+    let w: f32 = S.chars().map(|c| font.h_advance_unscaled(font.glyph_id(c))).sum();
+    (w > 0.0 && upem > 0.0).then(|| w / upem / S.len() as f32)
+}
+
+/// во сколько раз свой шрифт может быть шире Tiny5: запас на столько в вёрстке есть
+const WIDE: f32 = 1.12;
+
 /// высота прописной H в долях кегля
 fn cap(font: &FontRef<'static>) -> Option<f32> {
     let o = font.outline(font.glyph_id('H'))?;
@@ -147,7 +160,7 @@ fn cap(font: &FontRef<'static>) -> Option<f32> {
 fn embedded(srcs: &mut Vec<Src>) -> Option<usize> {
     static TINY5: &[u8] = include_bytes!("../fonts/Tiny5.ttf");
     let font = FontRef::try_from_slice(TINY5).ok()?;
-    srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0 });
+    srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0, kx: 1.0 });
     Some(srcs.len() - 1)
 }
 #[cfg(not(feature = "tiny5"))]
@@ -158,6 +171,8 @@ fn embedded(_: &mut Vec<Src>) -> Option<usize> {
 /// высота прописной у Tiny5: по ней вёрстана разметка всех панелей. Модуль в чужой системе может
 /// жить вовсе без Tiny5, а размеры должны совпасть
 const TINY_CAP: f32 = 0.625;
+/// и её средняя ширина знака (см. mean)
+const TINY_MEAN: f32 = 0.444;
 
 pub struct Fonts {
     srcs: Vec<Src>,
@@ -294,12 +309,12 @@ impl Fonts {
         let add = |pat: &str, want: Option<&str>, pixel: bool, srcs: &mut Vec<Src>| -> Option<usize> {
             let (f, i) = fc_find(pat, want)?;
             let font = load(&f, i)?;
-            srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel, k: 1.0 });
+            srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel, k: 1.0, kx: 1.0 });
             Some(srcs.len() - 1)
         };
         let add_lazy = |pat: &str, want: Option<&str>, pixel: bool, cjk_only: bool, srcs: &mut Vec<Src>| -> Option<usize> {
             let (f, i) = fc_find(pat, want)?;
-            srcs.push(Src { font: None, lazy: Some((f, i)), cjk_only, ft: None, pixel, k: 1.0 });
+            srcs.push(Src { font: None, lazy: Some((f, i)), cjk_only, ft: None, pixel, k: 1.0, kx: 1.0 });
             Some(srcs.len() - 1)
         };
         // общее семейство (sans, serif) — что fontconfig даст; имя найденного может быть любым
@@ -317,10 +332,24 @@ impl Fonts {
         };
         let tiny = add("Tiny5", Some("tiny5"), true, &mut srcs).or_else(|| embedded(&mut srcs));
         if let Some(c) = custom {
-            if !srcs[c].pixel {
-                let a = tiny.and_then(|t| srcs[t].font.as_ref().and_then(cap)).unwrap_or(TINY_CAP);
-                if let Some(b) = srcs[c].font.as_ref().and_then(cap) {
-                    srcs[c].k = (a / b).clamp(0.5, 1.5);
+            let base = tiny.and_then(|t| srcs[t].font.as_ref());
+            let (a, aw) = (base.and_then(cap).unwrap_or(TINY_CAP), base.and_then(mean).unwrap_or(TINY_MEAN));
+            if let Some((b, bw)) = srcs[c].font.as_ref().and_then(|f| Some((cap(f)?, mean(f)?))) {
+                // пиксельный с пропорциями Tiny5 (Silkscreen) остаётся на своей сетке; крупнее или шире
+                // в вёрстку не влез бы: он становится обычным шрифтом с подгонкой
+                if srcs[c].pixel && (b > a * 1.12 || bw > aw * WIDE) {
+                    srcs[c].pixel = false;
+                    if let Some((f, i)) = fc_find(family, (!generic).then_some(family)) {
+                        srcs[c].ft = font_bytes(&f).and_then(|d| crate::ft::face(&f, d, i));
+                    }
+                }
+                if !srcs[c].pixel {
+                    let k = (a / b).clamp(0.5, 1.5);
+                    let kx = (aw * WIDE / (bw * k)).clamp(0.72, 1.0);
+                    (srcs[c].k, srcs[c].kx) = (k, kx);
+                    if let Some(f) = srcs[c].ft {
+                        f.squeeze(kx);
+                    }
                 }
             }
         }
@@ -387,9 +416,9 @@ impl Fonts {
         let file = |n: &str| load(&dir.join(n).to_string_lossy(), 0);
         let Some(tiny) = file("Tiny5.ttf") else { return Fonts::new() };
         let ellipsis = if tiny.glyph_id('…').0 == 0 { ".." } else { "…" };
-        let mut srcs = vec![Src { font: Some(tiny), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0 }];
+        let mut srcs = vec![Src { font: Some(tiny), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0, kx: 1.0 }];
         if let Some(d) = file("DotGothic16-Regular.ttf") {
-            srcs.push(Src { font: Some(d), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0 });
+            srcs.push(Src { font: Some(d), lazy: None, cjk_only: false, ft: None, pixel: true, k: 1.0, kx: 1.0 });
         }
         let chain_px: Vec<usize> = (0..srcs.len()).collect();
         let chain_jp: Vec<usize> = chain_px.iter().rev().copied().collect();
@@ -403,9 +432,9 @@ impl Fonts {
         }
     }
 
-    fn scale(font: &FontRef<'static>, em: f32) -> PxScale {
-        let upem = font.units_per_em().unwrap_or(1000.0);
-        PxScale::from(em * font.height_unscaled() / upem)
+    fn scale(font: &FontRef<'static>, em: f32, kx: f32) -> PxScale {
+        let y = em * font.height_unscaled() / font.units_per_em().unwrap_or(1000.0);
+        PxScale { x: y * kx, y }
     }
 
     /// размер кегля для вида: Monocraft чёток, когда его пиксель — целый
@@ -420,7 +449,7 @@ impl Fonts {
     pub fn ascent(&self, face: Face) -> i32 {
         match self.primary(face) {
             Some(src) if src.ft.is_some() => src.ft.and_then(|f| f.metrics(self.em(face) * src.k)).map_or(face.px as i32, |m| m.0),
-            Some(src) => src.font.as_ref().map_or(face.px as i32, |f| f.as_scaled(Self::scale(f, self.em(face) * src.k)).ascent().round() as i32),
+            Some(src) => src.font.as_ref().map_or(face.px as i32, |f| f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx)).ascent().round() as i32),
             None => face.px as i32,
         }
     }
@@ -428,7 +457,7 @@ impl Fonts {
         match self.primary(face) {
             Some(src) if src.ft.is_some() => src.ft.and_then(|f| f.metrics(self.em(face) * src.k)).map_or(face.px as i32 + 4, |m| m.0 + m.1),
             Some(src) => src.font.as_ref().map_or(face.px as i32 + 4, |f| {
-                let s = f.as_scaled(Self::scale(f, self.em(face) * src.k));
+                let s = f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx));
                 (s.ascent() - s.descent()).round() as i32
             }),
             None => face.px as i32 + 4,
@@ -483,7 +512,7 @@ impl Fonts {
                     if let Some(a) = src.ft.and_then(|f| f.advance(self.em(face) * src.k, ch)) {
                         a
                     } else if let Some(f) = src.font.as_ref() {
-                        f.as_scaled(Self::scale(f, self.em(face) * src.k)).h_advance(g).round() as i32
+                        f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx)).h_advance(g).round() as i32
                     } else {
                         (face.px / 2) as i32
                     }
@@ -550,7 +579,7 @@ impl Fonts {
         let Some(font) = src.font.as_ref() else {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
         };
-        let scale = Self::scale(font, self.em(face) * src.k);
+        let scale = Self::scale(font, self.em(face) * src.k, src.kx);
         let glyph = gid.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
         let Some(og) = font.outline_glyph(glyph) else {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });

@@ -172,6 +172,8 @@ pub struct Face {
     face: *mut FaceRec,
     /// текущий кегль в 1/64 px: ставится заново, только когда меняется
     size: std::sync::atomic::AtomicI64,
+    /// ширина знаков в долях обычной (биты f32)
+    kx: std::sync::atomic::AtomicU32,
 }
 
 /// лица на всю жизнь процесса, по файлу и номеру: смена шрифта туда-обратно не плодит новых
@@ -214,7 +216,7 @@ impl Face {
         let mut f: *mut FaceRec = std::ptr::null_mut();
         // SAFETY: данные живут до конца процесса и не меняются; f заполняет FreeType
         let e = unsafe { (l.new_memory_face)(l.lib, data.as_ptr(), len, idx, &mut f) };
-        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0) })
+        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()) })
     }
 
     fn from_file(file: &str, index: u32) -> Option<Face> {
@@ -226,21 +228,29 @@ impl Face {
         let mut f: *mut FaceRec = std::ptr::null_mut();
         // SAFETY: cpath — нуль-терминированный путь; FreeType сам управляет FILE*-потоком
         let e = unsafe { open(l.lib, cpath.as_ptr(), idx, &mut f) };
-        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0) })
+        (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()) })
     }
 
     /// кегль em в пикселях; вызывается под замком
     fn set(&self, l: &Lib, em: f32) -> bool {
         let s = (em * 64.0).round().max(64.0) as c_long;
-        if self.size.load(std::sync::atomic::Ordering::Relaxed) == s as i64 {
+        // широкий шрифт сжат по горизонтали (squeeze): кегль по x свой
+        let sx = (s as f32 * f32::from_bits(self.kx.load(std::sync::atomic::Ordering::Relaxed))).round().max(64.0) as c_long;
+        let key = (sx as i64) << 32 | s as i64;
+        if self.size.load(std::sync::atomic::Ordering::Relaxed) == key {
             return true;
         }
         // SAFETY: лицо живое, под замком
-        let ok = unsafe { (l.set_char_size)(self.face, 0, s, 72, 72) } == 0;
+        let ok = unsafe { (l.set_char_size)(self.face, sx, s, 72, 72) } == 0;
         if ok {
-            self.size.store(s as i64, std::sync::atomic::Ordering::Relaxed);
+            self.size.store(key, std::sync::atomic::Ordering::Relaxed);
         }
         ok
+    }
+
+    /// ширина знаков в долях обычной (1 — как есть)
+    pub fn squeeze(&self, k: f32) {
+        self.kx.store(k.to_bits(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// подъём и спуск строки (px, уже прижатые к сетке) для кегля em

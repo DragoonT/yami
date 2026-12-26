@@ -18,6 +18,8 @@ pub const PRESETS: &[Preset] = &[
     Preset { id: "venom", name: "яд", accent: 0x5fae34 },
     Preset { id: "ice", name: "лёд", accent: 0x3a9fd0 },
     Preset { id: "dusk", name: "сумрак", accent: 0x8a5cf0 },
+    Preset { id: "pine", name: "хвоя", accent: 0x2f9e62 },
+    Preset { id: "frost", name: "иней", accent: 0x8fc7dd },
 ];
 
 #[derive(Clone, Copy, Debug)]

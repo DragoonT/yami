@@ -817,7 +817,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if arg == "curtain" {
                 st.curtain = Some(Default::default());
             }
-            (308, 60)
+            crate::notif::OSD
         }
         "curtain" if arg == "badge" => (crate::curtain::badge_w(&mut res.fonts), 34),
         "curtain" => {

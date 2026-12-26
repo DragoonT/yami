@@ -123,6 +123,15 @@ fn serve(w: u32, h: u32) -> Result<(), Box<dyn std::error::Error>> {
                     None => eprintln!("yami-dev input: no key {name}"),
                 }
             }
+            // модификатор держат, пока двигают мышь: keydown alt … keyup alt
+            "keydown" | "keyup" => match MODS.iter().find(|m| m.0 == rest.trim()) {
+                Some(m) => {
+                    let on = cmd == "keydown";
+                    kb.key(now(), m.1, on as u32);
+                    kb.modifiers(if on { m.2 } else { 0 }, 0, 0, 0);
+                }
+                None => eprintln!("yami-dev input: no modifier {rest}"),
+            },
             "text" => {
                 for c in rest.chars() {
                     let mods: Vec<_> = MODS.iter().filter(|m| c.is_ascii_uppercase() && m.0 == "shift").collect();

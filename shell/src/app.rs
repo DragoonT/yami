@@ -554,6 +554,8 @@ pub struct App {
     /// виртуальная мышь: одно отпускание кнопки, чтобы вести окно за Mod (windrag.rs)
     pub(crate) vptr: Option<wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1>,
     pub(crate) hold: Option<crate::windrag::Hold>,
+    /// шапки сейчас под окнами: одно из них ведёт сам niri (titles.rs)
+    pub(crate) titles_low: bool,
     pub(crate) ksi: Option<ksi::ZwpKeyboardShortcutsInhibitorV1>,
     pub(crate) frac_mgr: Option<frac_mgr::WpFractionalScaleManagerV1>,
     /// логический холст перед увеличением (HiDPI); большой — освобождается сразу
@@ -912,6 +914,7 @@ pub fn run() {
         ksi_mgr,
         vptr,
         hold: None,
+        titles_low: false,
         ksi: None,
         frac_mgr,
         scratch: vec![],
@@ -1029,7 +1032,7 @@ pub fn run() {
     // обои: при старте палитра обычно та же, recolor не запускается — готовим картинку сами
     app.sync_wall();
     app.write_fx();
-    crate::keys::write(&app.st.set);
+    crate::keys::write(&app.st.set, false);
     app.setup_idle();
     app.caffeine_init();
     app.sync_gyro();

@@ -59,6 +59,9 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- **Carrying a window to another desk in desk mode**: with Win held it works in the overview again, a window in hand comes along when you switch the desk, and one dropped on a desk in the bar goes there.
+- **Title bars no longer lie over a window you drag by its own header** (Discord, browsers).
+- **Volume, brightness and layout panels are no longer cut at the bottom**: the key of the layout sits in the middle.
 - **Picking a window to hide from screen sharing** no longer gives up after two seconds.
 - **File dialogs of yami-files open right after the switch is turned on**: the portal service used to read its config only at login, so the old dialog kept coming. One switch now turns everything on, «check» opens a real dialog, and `yami doctor` names a service that works by an old config.
 - **Desk-mode title bars are part of the window**: one frame around both, no double lines, and the bar goes past the screen edge and under the shell bar together with its window. Apps with a header of their own (Discord, Steam, GNOME) get none (`titleOff`). Maximize, snap and restore keep the exact size and place, and sway draws its title bars in the theme colours.

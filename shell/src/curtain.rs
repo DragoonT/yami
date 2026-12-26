@@ -138,7 +138,7 @@ impl App {
         let out = self.focus_out();
         let (bw, bh) = (badge_w(&mut self.res.fonts), 34);
         let top = self.bar_bottom(&out) + 8;
-        self.mk(SKind::CurtainBadge, &out, Layer::Overlay, BADGE_NS, Anchor::TOP, (bw, bh), (top, 0, 0, 0), -1, KeyboardInteractivity::None);
+        self.mk(SKind::CurtainBadge, &out, Layer::Overlay, BADGE_NS, Anchor::TOP, (bw, bh + crate::notif::OSD_RISE), (top, 0, 0, 0), -1, KeyboardInteractivity::None);
         if !self.st.niri.cast_only {
             return;
         }

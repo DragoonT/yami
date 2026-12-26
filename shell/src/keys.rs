@@ -452,8 +452,8 @@ pub fn entries(set: &crate::config::Settings) -> Vec<Entry> {
     out
 }
 
-/// binds.kdl целиком
-pub fn kdl(set: &crate::config::Settings) -> String {
+/// binds.kdl целиком. overview — открыт обзор столов: окна между столами там носит сам niri
+pub fn kdl(set: &crate::config::Settings, overview: bool) -> String {
     let mut l = vec![
         "// yami: keybindings and keyboard layouts, written by the shell (settings → keys). Rewritten on every change:".to_string(),
         "// add your own in your niri config.kdl, after yami's include line: its keys win.".to_string(),
@@ -471,7 +471,7 @@ pub fn kdl(set: &crate::config::Settings) -> String {
         l.push(line);
     }
     // на «столе» перенос окна за Mod ведёт шелл: с шапкой и прилипанием к краям (windrag.rs)
-    if set.stacking && !entries(set).iter().any(|e| same_key(&e.key, "Mod+MouseLeft")) {
+    if set.stacking && !overview && !entries(set).iter().any(|e| same_key(&e.key, "Mod+MouseLeft")) {
         l.push(r#"    Mod+MouseLeft { spawn "yami-shell" "msg" "win-drag"; }"#.into());
     }
     l.push("}".into());
@@ -504,14 +504,13 @@ pub fn kdl(set: &crate::config::Settings) -> String {
     l.join("\n") + "\n"
 }
 
-pub fn write(set: &crate::config::Settings) {
+/// true — файл изменился
+pub fn write(set: &crate::config::Settings, overview: bool) -> bool {
     // у Hyprland — только его часть с клавишами: остальные части (правила со шторкой) пишет write_fx
     crate::hyprcfg::write_binds(set);
     let path = crate::dirs::niri_dir().join("binds.kdl");
-    let text = kdl(set);
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        let _ = crate::config::write_atomic(&path, &text);
-    }
+    let text = kdl(set, overview);
+    std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) && crate::config::write_atomic(&path, &text).is_ok()
 }
 
 // ── запись сочетания ────────────────────────────────────────────────────────
@@ -915,8 +914,9 @@ mod tests {
     #[test]
     fn mod_drag_is_ours_only_on_the_desk() {
         let desk = |stacking| crate::config::Settings { stacking, ..Default::default() };
-        assert!(!super::kdl(&desk(false)).contains("MouseLeft"));
-        assert_eq!(super::kdl(&desk(true)).matches("Mod+MouseLeft {").count(), 1);
+        assert!(!super::kdl(&desk(false), false).contains("MouseLeft"));
+        assert_eq!(super::kdl(&desk(true), false).matches("Mod+MouseLeft {").count(), 1);
+        assert!(!super::kdl(&desk(true), true).contains("MouseLeft"), "in the overview niri moves windows between desks");
     }
 
     /// Ctrl+буква: QWERTY и русская — по положению, AZERTY и Dvorak — по подписи на клавише
@@ -994,7 +994,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing wheel bind {key}"));
             assert_eq!(b.act, act, "wrong action for {key}");
         }
-        let k = super::kdl(&crate::config::Settings::default());
+        let k = super::kdl(&crate::config::Settings::default(), false);
         for bind in super::BINDS.iter().filter(|b| b.key.contains("WheelScroll")) {
             let line = if bind.opts.is_empty() {
                 format!("    {} {{ {} }}", bind.key, bind.act)
@@ -1012,7 +1012,7 @@ mod tests {
         let mut s = crate::config::Settings::default();
         s.binds.insert(super::BINDS[0].id.into(), "Mod+X { spawn \"evil\"; }".into());
         s.custom_binds.push(super::Custom { key: "Mod+Q\"".into(), cmd: "evil".into() });
-        let k = super::kdl(&s);
+        let k = super::kdl(&s, false);
         assert!(!k.contains("evil"));
     }
 }

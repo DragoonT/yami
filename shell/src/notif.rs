@@ -266,6 +266,10 @@ pub fn draw_card(ui: &mut Ui, n: &Note, r: R, close: bool) {
     }
 }
 
+/// панель OSD с тенью; поверхность выше на OSD_RISE — на столько панель всплывает при появлении (render.rs)
+pub const OSD: (i32, i32) = (308, 60);
+pub const OSD_RISE: i32 = 8;
+
 pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let t = ui.t;
     let Some((kind, _)) = st.osd else { return };
@@ -555,7 +559,7 @@ impl App {
                 mr = br + 12;
             }
             let margin = (mt, mr, mb, ml);
-            let id = self.mk(SKind::Osd, &out, Layer::Overlay, "yami-osd", anchor, (308, 60), margin, -1, KeyboardInteractivity::None);
+            let id = self.mk(SKind::Osd, &out, Layer::Overlay, "yami-osd", anchor, (OSD.0, OSD.1 + OSD_RISE), margin, -1, KeyboardInteractivity::None);
             if let Some(s) = self.surfs.get(&id) {
                 if let Ok(r) = smithay_client_toolkit::compositor::Region::new(&self.compositor) {
                     s.layer.wl_surface().set_input_region(Some(r.wl_region()));

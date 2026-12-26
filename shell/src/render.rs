@@ -151,7 +151,8 @@ impl App {
             let rise = match s.kind {
                 SKind::Modal | SKind::Popup => 12,
                 SKind::Widget(_) => crate::widgets::RISE,
-                SKind::Osd | SKind::EditBar | SKind::CurtainBadge => 8,
+                SKind::Osd => crate::notif::OSD_RISE,
+                SKind::EditBar | SKind::CurtainBadge => 8,
                 SKind::Menu => 4,
                 _ => 0,
             };

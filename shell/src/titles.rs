@@ -459,12 +459,46 @@ impl App {
         }
         self.place(true, titles, by_title);
         self.place(false, grips, by_grip);
+        self.titles_layer();
         let live: Vec<u64> = self
             .surfs
             .values()
             .filter_map(|s| if let SKind::Title(id) | SKind::Grip(id) = s.kind { Some(id) } else { None })
             .collect();
         self.st.titles.retain(|id, _| live.contains(id));
+    }
+
+    /// Окно тащат за собственную шапку программы: это ведёт сам niri и, пока не отпустят, не говорит, где оно (ни
+    /// места, ни стола). Вырезать его из чужих шапок не по чему — на это время они уходят под окна
+    fn titles_layer(&mut self) {
+        let low = self.st.niri.wins.iter().any(|w| w.floating && w.ws.is_none() && w.layout.pos.is_none());
+        if !low && !self.titles_low {
+            return;
+        }
+        self.titles_low = low;
+        for s in self.surfs.values().filter(|s| matches!(s.kind, SKind::Title(_) | SKind::Grip(_))) {
+            s.layer.set_layer(if low { Layer::Bottom } else { Layer::Top });
+            s.layer.commit();
+        }
+    }
+
+    /// стол сменили, пока окно в руке: оно едет на новый вместе с курсором
+    pub fn title_carry(&mut self) {
+        let Some(Act::TDrag(id)) = self.press.as_ref().filter(|p| p.moved).map(|p| p.act.clone()) else { return };
+        let Some(w) = self.st.niri.win(id) else { return };
+        let Some(to) = self.st.niri.active_ws(&self.out_of(w)).map(|x| x.id).filter(|t| Some(*t) != w.ws) else { return };
+        self.st.niri.act(json!({"MoveWindowToWorkspace": {"window_id": id, "reference": {"Id": to}, "focus": true}}));
+    }
+
+    /// кубик стола в баре под точкой монитора: бросить на него окно — отправить на этот стол
+    fn desk_at(&self, out: &str, (x, y): (i32, i32)) -> Option<serde_json::Value> {
+        let r = self.bar_rect(out).filter(|r| r.contains(x as f64, y as f64))?;
+        let bar = self.surfs.values().find(|s| s.kind == SKind::Bar && s.output == out)?;
+        bar.zones.iter().rev().filter(|z| z.r.contains((x - r.x) as f64, (y - r.y) as f64)).find_map(|z| match z.act {
+            Act::Ws(id) => Some(json!({"Id": id})),
+            Act::WsAt(idx) => Some(json!({"Index": idx})),
+            _ => None,
+        })
     }
 
     /// поставить поверхности одного вида (заголовки или ручки): никогда не рушим удерживаемую при drag
@@ -624,7 +658,7 @@ impl App {
     pub fn title_snap(&mut self, sid: u32, x: f64, y: f64) {
         self.tdrag_at = (x as i32, y as i32);
         let Some(out) = self.surfs.get(&sid).map(|s| s.output.clone()).or_else(|| self.hold_out()).filter(|_| self.st.set.title_snap) else { return };
-        let to = snap_zone(self.work_area(&out), self.output_size(&out), (x as i32, y as i32));
+        let to = snap_zone(self.work_area(&out), self.output_size(&out), self.tdrag_at).filter(|_| self.desk_at(&out, self.tdrag_at).is_none());
         if to == self.st.snap {
             return;
         }
@@ -645,7 +679,12 @@ impl App {
         }
         // где окно на деле: событие о последнем сдвиге могло ещё не прийти
         let from = self.tdrag_from.take();
-        if let (Some(r), Some(f), Some(d)) = (snap, from, sent) {
+        let desk = sent.and_then(|_| self.desk_at(&self.out_of(self.st.niri.win(win)?), self.tdrag_at));
+        if let (Some(to), Some(d)) = (desk, sent) {
+            // на другом столе — там же, где его взяли, а не под баром, куда его дотащили
+            self.de_shift(win, -d.0, -d.1);
+            self.st.niri.act(json!({"MoveWindowToWorkspace": {"window_id": win, "reference": to, "focus": false}}));
+        } else if let (Some(r), Some(f), Some(d)) = (snap, from, sent) {
             self.de_place(win, r, (f.0 + d.0 as i32, f.1 + d.1 as i32), f);
         } else if sent.is_some() {
             self.title_cross(win);

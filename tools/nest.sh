@@ -3,16 +3,17 @@
 # a throwaway HOME, runtime dir and D-Bus. The live session is never touched, so it is safe at any time.
 # Usage:
 #   tools/nest.sh [--sway] [--size WxH] [--set JSON] [--bin PATH] [--keep DIR] SCRIPT
-# SCRIPT is a bash file sourced once the shell answers. It gets these helpers:
+# SCRIPT is a bash file sourced once the shell answers; its «# set: {…}» line is the default for --set. Helpers:
 #   shot NAME            screenshot of the whole output → $OUT/NAME.png
 #   app [ARGS…]          open a terminal window (foot, kitty or alacritty)
 #   move X Y | click X Y [left|right|middle] | down | up | drag X1 Y1 X2 Y2 | wheel N
 #   key [ctrl+shift+…]NAME… | text STR    a virtual keyboard: enter, esc, tab, f2, arrows, letters
+#   keydown MOD | keyup MOD   hold a modifier while the mouse moves (alt is Mod in the nested niri)
 #   ipc ARGS…            yami-shell msg …     wm ARGS…   niri msg … or swaymsg …
 #   check NAME CMD…      print ✓ or ✗ and remember the failure for the exit code
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMP=niri SIZE=1280x720 SET='{}' BIN="" KEEP=""
+COMP=niri SIZE=1280x720 SET='' BIN="" KEEP=""
 while (($#)); do
   case $1 in
     --sway) COMP=sway ;;
@@ -20,7 +21,7 @@ while (($#)); do
     --set) SET=$2; shift ;;
     --bin) BIN=$2; shift ;;
     --keep) KEEP=$2; shift ;;
-    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "nest: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -28,6 +29,9 @@ while (($#)); do
 done
 SCRIPT=${1:?usage: tools/nest.sh [options] SCRIPT}
 SCRIPT="$(realpath "$SCRIPT")"
+# settings the scenario needs: its own «# set: {…}» line, --set replaces it
+[[ -n $SET ]] || SET="$(sed -n 's/^# set: //p' "$SCRIPT" | head -1)"
+SET="${SET:-{\}}"
 for c in sway swaymsg grim dbus-run-session; do command -v $c >/dev/null || { echo "nest: no $c" >&2; exit 2; }; done
 [[ $COMP == niri ]] && ! command -v niri >/dev/null && { echo "nest: no niri" >&2; exit 2; }
 if [[ -z $BIN ]]; then
@@ -120,6 +124,8 @@ drag() {
 }
 key() { local k; for k in "$@"; do say key "$k"; done; }
 text() { say text "$1"; }
+keydown() { say keydown "$1"; sleep 0.02; }
+keyup() { say keyup "$1"; sleep 0.02; }
 app() {
   local t
   for t in foot kitty alacritty; do

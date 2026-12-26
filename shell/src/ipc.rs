@@ -182,7 +182,7 @@ impl crate::app::App {
                 self.st.niri.set_stacking(on);
                 self.st.set.stacking = on;
                 // фокус за мышью есть только в ленте (keys::kdl), углы под шапку и анимации — в rules.kdl
-                crate::keys::write(&self.st.set);
+                crate::keys::write(&self.st.set, self.st.niri.overview);
                 self.write_fx();
                 self.sync_titles();
                 self.dirty_all();

@@ -96,7 +96,7 @@ impl App {
         self.portals_sync();
         self.sync_wall();
         self.fx_sync();
-        crate::keys::write(&self.st.set);
+        crate::keys::write(&self.st.set, self.st.niri.overview);
         crate::login::publish(&self.st.set);
         self.setup_idle();
         self.sync_gyro();

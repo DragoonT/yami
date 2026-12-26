@@ -11,6 +11,7 @@ impl App {
         match m {
             Msg::Niri(v) => {
                 let layout_only = v.get("WindowLayoutsChanged").is_some();
+                let (desk, overview) = (v.get("WorkspaceActivated").is_some(), v.get("OverviewOpenedOrClosed").is_some());
                 let had_windows = !self.st.niri.wins.is_empty();
                 // первый полный список окон: только теперь видно, что уже открыто
                 let full_list = v.get("WindowsChanged").is_some();
@@ -47,6 +48,12 @@ impl App {
                 if full_list && !had_windows && !self.st.niri.wins.is_empty() && self.st.niri.stacking {
                     let on = self.st.niri.stacking;
                     self.st.niri.set_stacking(on);
+                }
+                if overview {
+                    self.win_drag_overview();
+                }
+                if desk {
+                    self.title_carry();
                 }
                 self.game_sync();
                 self.sync_titles();

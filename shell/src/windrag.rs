@@ -46,6 +46,20 @@ impl App {
         }
     }
 
+    /// обзор столов открыли или закрыли: в нём окна между столами носит сам niri, и Mod+левую кнопку отдаём ему
+    pub fn win_drag_overview(&mut self) {
+        if !crate::comp::niri() || !self.st.niri.stacking {
+            return;
+        }
+        if self.st.niri.overview {
+            self.win_drag_end();
+        }
+        // файл niri заметил бы и сам, но через полсекунды: за окно к тому времени уже взялись
+        if crate::keys::write(&self.st.set, self.st.niri.overview) {
+            self.st.niri.act(serde_json::json!({"LoadConfigFile": {}}));
+        }
+    }
+
     pub fn win_drag_stop(&mut self) {
         if self.hold.take().is_none() {
             return;

@@ -399,8 +399,10 @@ pub fn binds(args: &[String]) -> i32 {
                 println!("{:<16} {:<28} {}", "custom", c.key, c.cmd);
             }
         }
-        Some("print") => print!("{}", crate::keys::kdl(&s)),
-        None | Some("write") => crate::keys::write(&s),
+        Some("print") => print!("{}", crate::keys::kdl(&s, false)),
+        None | Some("write") => {
+                    crate::keys::write(&s, false);
+                }
         _ => {
             println!("{HELP}");
             return 2;

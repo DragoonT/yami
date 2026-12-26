@@ -401,7 +401,7 @@ pub fn write_all() {
     crate::dirs::migrate();
     let set = Settings::load();
     write_yami(&set);
-    crate::keys::write(&set);
+    crate::keys::write(&set, false);
     let lvl = crate::niri::config_level(crate::niri::fork_level());
     let p = niri_dir().join("rules.kdl");
     put(&p, &set.fx_kdl(lvl, false));

@@ -547,7 +547,7 @@ impl Fonts {
         if let Some(a) = self.adv_cache.get(&(face, ch)) {
             return *a;
         }
-        // у сглаженного шрифта «1» бывает уже «8»: шаг у всех цифр общий, иначе часы дёргаются (из Hikari)
+        // у сглаженного шрифта «1» бывает уже «8»: шаг у всех цифр общий, иначе часы дёргаются
         let a = if ch.is_ascii_digit() && self.smooth(face, ch) { ('0'..='9').map(|d| self.own_advance(face, d)).max().unwrap_or(0) } else { self.own_advance(face, ch) };
         if self.adv_cache.len() >= 4096 {
             self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);

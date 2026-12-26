@@ -391,7 +391,7 @@ pub(crate) fn preview(ui: &mut Ui, st: &State, pv: R) {
     ui.cv.pop_clip();
 }
 
-/// мониторов больше одного: каждому можно дать свою картинку (идея — из Hikari)
+/// мониторов больше одного: каждому можно дать свою картинку
 fn tab_outputs(ui: &mut Ui, st: &State, b: R, y: i32) -> i32 {
     let outs = outputs(st);
     if outs.len() < 2 || st.set.wall_skwd {
@@ -525,7 +525,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         y += 48;
     }
 
-    // ── часы за объектом + объекты на обоях (нейросеть из Hikari) ───────────
+    // ── часы за объектом + объекты на обоях ────────────────────────────────
     y = title(ui, b.x, y + 6, b.w, "часы за объектом");
     let depth_on = crate::wallobj::has_depth_clock(st);
     let dpv = R::new(b.x, y, 256, 144);

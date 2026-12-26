@@ -2,7 +2,7 @@
 // поверхностью на Layer::Background над виджетом часов с depth_behind=true — как вторые обои с
 // прозрачным фоном. Картинка слоя — пиксели тех же обоев (уже с тоном и пикселизацией) с альфой
 // маски (ScreenMap + билинейная mask_at), растягивается тем же cover: совпадает с обоями точка в
-// точку. Ввод проходит сквозь него к столу и часам. Перенесено из Hikari (wallobj.rs + wallclock::place).
+// точку. Ввод проходит сквозь него к столу и часам.
 
 use crate::app::{App, SKind, State};
 use crate::gfx::{Img, C};
@@ -93,7 +93,7 @@ pub fn preview_layer(st: &State, pw: i32, ph: i32, view: u8) -> Option<Img> {
     Some(Img { w: pw, h: ph, px })
 }
 
-/// автоместо часов w×h на мониторе ow×oh (из Hikari wallclock::place): по карте объекта
+/// автоместо часов w×h на мониторе ow×oh: по карте объекта
 /// (cutout::occlusion, уровень 2) — где он закрывает около трети низа цифр, верх свободен,
 /// и ни одна цифра не скрыта больше чем наполовину. Верх — не выше бара
 pub fn place(st: &State, ow: i32, oh: i32, w: i32, h: i32, top: i32) -> (i32, i32) {
@@ -225,7 +225,7 @@ impl App {
         }
     }
 
-    /// поставить часы за объектом в лучшее место по маске (из Hikari wallclock::place)
+    /// поставить часы за объектом в лучшее место по маске
     pub fn place_depth_clock(&mut self) {
         let out = self.focus_out();
         if out.is_empty() {

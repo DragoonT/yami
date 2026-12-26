@@ -475,7 +475,7 @@ pub struct Settings {
     pub wall_fit: String,
     /// окраска своих обоев: "" — как есть, "tint" — оттенок акцента, "palette" — тона палитры с дизерингом
     pub wall_tone: String,
-    /// вырезка объектов на обоях (cutout.rs, из Hikari): искать ли и каким уровнем моделей (potato | normal | quality)
+    /// вырезка объектов на обоях (cutout.rs): искать ли и каким уровнем моделей (potato | normal | quality)
     pub cut_on: bool,
     /// сам отключать неудачную вырезку (cutout::quality): узор, пусто, нейросеть не уверена
     pub cut_auto: bool,

@@ -73,6 +73,8 @@ pub struct Niri {
     pub kb_names: Vec<String>,
     pub kb_idx: usize,
     pub overview: bool,
+    /// сколько раз niri перечитал конфиг
+    pub loads: u64,
     /// yami-niri: понимает наши правила (allow-tearing)
     pub yami: bool,
     /// форк умеет `show-only-in` (шторка для трансляций): уровень ≥ 4
@@ -619,6 +621,7 @@ impl Niri {
                     }
                 }
             }
+            "ConfigLoaded" => self.loads += 1,
             "OverviewOpenedOrClosed" => {
                 self.overview = d["is_open"].as_bool().unwrap_or(false);
             }

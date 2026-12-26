@@ -674,7 +674,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, owner: bool, painted: &[Zon
                     marks(&mut ui.cv, &t, s, p, mid.round() as i32, n, f, urgent, dim);
                 }
                 if let Some(b) = badge.filter(|_| s.dock_badges) {
-                    draw_badge(ui, b, ic);
+                    draw_badge(ui, s, b, ic);
                 }
                 if hov && s.dock_labels {
                     let one = it.wins.len() == 1 && !it.wins[0].title.is_empty();
@@ -772,8 +772,24 @@ pub fn label(ui: &mut Ui, style: &str, tr: R, s: &str) {
     ui.text_in(PX, inner, s, t.text);
 }
 
+/// цифры счётчика клетками 3×5: крупность — как у пиксельных значков, от шрифта шелла не зависит
+const GLYPHS: [[u8; 5]; 11] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b001, 0b010, 0b010],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+    // плюс: «99+»
+    [0b000, 0b010, 0b111, 0b010, 0b000],
+];
+
 /// счётчик в углу значка и шкала хода дела по его низу
-fn draw_badge(ui: &mut Ui, b: &Badge, ic: R) {
+fn draw_badge(ui: &mut Ui, s: &Settings, b: &Badge, ic: R) {
     let t = ui.t;
     if let Some(v) = b.progress {
         let r = R::new(ic.x + 2, ic.bottom() - 8, ic.w - 4, 6);
@@ -784,12 +800,37 @@ fn draw_badge(ui: &mut Ui, b: &Badge, ic: R) {
             ui.cv.fill(R::new(r.x + 1 + i * 4, r.y + 1, 3, 4), if i < on { t.ember } else { t.surface_hi });
         }
     }
-    if let Some(n) = b.count.filter(|n| *n > 0) {
-        let s = if n > 99 { "99+".to_string() } else { n.to_string() };
-        let w = (ui.w(PX, &s) + 8).max(16);
+    let Some(n) = b.count.filter(|n| *n > 0) else { return };
+    let txt = if n > 99 { "99+".to_string() } else { n.to_string() };
+    if ui.cv.style.smooth {
+        let w = (ui.w(PX, &txt) + 8).max(16);
         let r = R::new(ic.right() - w + 5, ic.y - 4, w, 16);
         ui.cv.pxbox(r, &BoxStyle::new(t.red, t.bg));
-        ui.text_center(PX, r, &s, crate::theme::contrast_fg(t.red));
+        ui.text_center(PX, r, &txt, crate::theme::contrast_fg(t.red));
+        return;
+    }
+    let q = if ic.w >= 56 { 3 } else { 2 };
+    let (w, h) = ((txt.len() as i32 * 4 + 3) * q, 7 * q);
+    let r = R::new(ic.right() - w + q, ic.y - q, w, h);
+    // вырез в клетку вокруг: счётчик лежит отдельно от значка, а не сливается с ним
+    for g in [R::new(r.x - q, r.y, w + 2 * q, h), R::new(r.x, r.y - q, w, h + 2 * q)] {
+        ui.cv.erase(g);
+        if s.dock_bg != "none" {
+            ui.cv.fill(g, if s.dock_bg == "solid" { t.panel } else { t.glass_bg() }.fade(s.dock_opacity));
+        }
+    }
+    // углы срезаны на клетку, нижний ряд темнее — как у клеток значка
+    ui.cv.fill(R::new(r.x + q, r.y, w - 2 * q, q), t.ember);
+    ui.cv.fill(R::new(r.x, r.y + q, w, h - 2 * q), t.ember);
+    ui.cv.fill(R::new(r.x + q, r.bottom() - q, w - 2 * q, q), t.ember.lerp(t.blood, 0.6));
+    let ink = crate::theme::contrast_fg(t.ember);
+    for (i, c) in txt.bytes().enumerate() {
+        let g = GLYPHS[if c.is_ascii_digit() { (c - b'0') as usize } else { 10 }];
+        for (j, row) in g.iter().enumerate() {
+            for k in (0..3).filter(|k| row >> (2 - k) & 1 == 1) {
+                ui.cv.fill(R::new(r.x + (2 + i as i32 * 4 + k) * q, r.y + (1 + j as i32) * q, q, q), ink);
+            }
+        }
     }
 }
 
@@ -1194,7 +1235,7 @@ impl App {
     }
 
     /// где поверхность дока на мониторе: она прибита к середине края, а не к углу
-    fn dock_origin(&self, sid: u32) -> (String, i32, i32, R) {
+    pub(crate) fn dock_origin(&self, sid: u32) -> (String, i32, i32, R) {
         let Some(s) = self.surfs.get(&sid) else { return (self.focus_out(), 0, 0, R::default()) };
         let (ow, oh) = self.output_size(&s.output);
         let (bt, br, bb, bl) = self.bar_reserve(&s.output);

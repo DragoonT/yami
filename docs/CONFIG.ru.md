@@ -170,6 +170,7 @@ yami hypr status | connect [--replace] | disconnect | write    # то же дл�
 | `reveal` | `"dither"` | как появляются панели: `dither` (Байер 4×4), `scan` (через строку), `noise`, `wipe` (диагональ с размытым краем), `blocks` (Байер, двойные клетки) |
 | `revealGrain` | `1` | размер клетки проявления, 1–4 |
 | `animClose` | `true` | панели закрываются обратным проявлением; выключено — исчезают сразу |
+| `themeWave` | `false` | новая палитра или обои расходятся от курсора по всему экрану пиксельными клетками: обои, бар, док и окна. Нужен `grim`; поверх игры и замка — никогда |
 | `anims` | `{}` | своя анимация у каждой группы панелей (настройки → анимации): ключи `windows`, `popups`, `menus`, `notifs`, `widgets`, `dock`, у каждого `{"open": "", "close": "", "speed": 1.0, "motion": true}`; `open`/`close` — узор `reveal` или `none`, пусто — как везде |
 | `scanlines` | `false` | каждая вторая строка панелей шелла чуть темнее, как на старом мониторе |
 | `wallpaper` | `""` | путь к своей картинке (PNG, JPEG, WebP); пусто — сгенерированные пиксельные обои |
@@ -494,7 +495,7 @@ printf '{"text":"%s","icon":"temp","color":"accent","click":"xdg-open https://wt
 
 `widgets` — список `{"id", "kind", "on", "x", "y", "w", "h", "source", "style", "anim", "size",
 "color", "frame", "label", "seconds", "date", "align", "clockStyle", "clockFont", "plateShape", "plateTone",
-"plateShadow", "opacity", "depthBehind", "text"}`: `kind` — `clock` `graph` `net` `media`
+"plateShadow", "opacity", "depthBehind", "text"}`: `kind` — `clock` `graph` `net` `media` `scene`
 `cal` `weather` `bt` `script` `note` (`bt` — подключённые устройства Bluetooth с зарядом, щелчок открывает настройки → bluetooth); графики берут `source` `cpu` `ram` `temp` `gpu` `swap` и
 `style` `bars` `line` `blocks` `wave` `dots`; часы поддерживают `clockStyle` `digits` `stack` `outline` `day` `analog` `arc`, `clockFont` (любой установленный шрифт, `"Семейство"` или `"Семейство:style=Bold"`; все они видны в «настройки → окна и стол → виджеты → шрифт») и `depthBehind` (ставит часы за объектом на обоях); `w`/`h` равные `0` берут размер из `size`, иначе задают свой размер в пикселях (также тянется за правый нижний угол в режиме расстановки); виджет `script` берёт имя файла скрипта в `source`. `x`/`y` равные -1 — место по умолчанию. Расставлять проще мышью:
 настройки → виджеты, режим правки.

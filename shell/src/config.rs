@@ -376,6 +376,8 @@ pub struct Settings {
     pub reveal_grain: i32,
     /// закрывать панели с анимацией (иначе — сразу)
     pub anim_close: bool,
+    /// новая тема и обои расходятся волной от курсора (wave.rs)
+    pub theme_wave: bool,
     /// свои анимации групп панелей (ANIM_GROUPS); нет ключа — как везде
     pub anims: std::collections::BTreeMap<String, Anim>,
     /// строки развёртки поверх панелей шелла
@@ -965,6 +967,7 @@ impl Default for Settings {
             shadow: String::new(),
             colors: Default::default(),
             anim_close: true,
+            theme_wave: false,
             anims: Default::default(),
             scanlines: false,
             lite: false,
@@ -1215,6 +1218,11 @@ impl Default for Settings {
         }
     }
 }
+
+/// пружина окон на «столе»: критическое затухание, жёсткость — GLIDE
+pub const GLIDE: f32 = 900.0;
+pub const GLIDE_KDL: &str = "animations {\n    window-movement { spring damping-ratio=1.0 stiffness=900 epsilon=0.001; }\n    window-resize { spring damping-ratio=1.0 stiffness=900 epsilon=0.001; }\n}";
+pub const STILL_KDL: &str = "animations {\n    window-movement { off; }\n    window-resize { off; }\n}";
 
 impl Settings {
     pub fn theme_enabled(&self, app: &str) -> bool {
@@ -1712,12 +1720,12 @@ impl Settings {
 
     /// плеер виден и без всплывашки звука: модуль `media` в баре или виджет музыки
     pub fn media_placed(&self) -> bool {
-        self.on_bar("media") || self.widgets.iter().any(|w| w.on && w.kind == "media")
+        self.on_bar("media") || self.widgets.iter().any(|w| w.on && matches!(w.kind.as_str(), "media" | "scene"))
     }
 
     /// эквалайзер рисуется вне всплывашек: в модуле `media` (если не выключен) или в виджете музыки
     pub fn viz_placed(&self) -> bool {
-        (self.on_bar("media") && self.media_viz != "off") || self.widgets.iter().any(|w| w.on && w.kind == "media")
+        (self.on_bar("media") && self.media_viz != "off") || self.widgets.iter().any(|w| w.on && matches!(w.kind.as_str(), "media" | "scene"))
     }
 
     /// модули стороны бара: 0 — слева, 1 — по центру, 2 — справа
@@ -1985,9 +1993,9 @@ impl Settings {
         self.layout_kdl(&mut l);
         self.corners_kdl(&mut l);
         if self.stacking {
-            // окно и шапка (поверхность шелла) едут за мышью вместе: пружина niri оставляла бы окно позади
-            l.push("// desk mode: windows follow the pointer at once, together with their title bars".into());
-            l.push("animations {\n    window-movement { off; }\n    window-resize { off; }\n}".into());
+            // окна едут той же пружиной, что и шапки шелла (titles.rs); пока окно в руке — без неё (App::hold_still)
+            l.push("// desk mode: one spring for windows and their title bars; off while a window is dragged".into());
+            l.push(if self.anim() { GLIDE_KDL } else { STILL_KDL }.into());
             l.push(String::new());
         }
         crate::games::kdl(self, lvl > 0, &mut l);

@@ -214,7 +214,7 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
             row(ui, &mut y, "вид графика", name_of(STYLES, &w.style), "style");
             row(ui, &mut y, "анимация", name_of(ANIMS, &w.anim), "anim");
         }
-        "media" => row(ui, &mut y, "эквалайзер", name_of(STYLES, &w.style), "style"),
+        "media" | "scene" => row(ui, &mut y, "эквалайзер", name_of(STYLES, &w.style), "style"),
         "clock" => {
             row(ui, &mut y, "циферблат", name_of(CLOCK_STYLES, &w.clock_style), "clock_style");
             // у стрелок цифр нет

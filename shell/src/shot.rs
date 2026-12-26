@@ -107,6 +107,10 @@ const TARGETS: &[&str] = &[
     "widget:graph",
     "widget:net",
     "widget:media",
+    "widget:scene",
+    "widget:scene-s",
+    "widget:scene-l",
+    "widget:scene-none",
     "widget:cal",
     "widget:weather",
     "widget:weather-s",
@@ -150,6 +154,7 @@ const TARGETS: &[&str] = &[
     "fx:sakura",
     "fx:fireflies",
     "fx:fireworks",
+    "fx:wave",
     "settings:fonts",
     "settings:terminal",
     "settings:keys-rec",
@@ -186,6 +191,7 @@ const TARGETS: &[&str] = &[
     "dock:hover",
     "dock:hover+round+line",
     "dock:notch+badge",
+    "dock:none+badge",
     "dock:left+hover",
     "dock:none+hover+plain+dot",
     "dock:many",
@@ -767,6 +773,16 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if matches!(var, "s" | "l") {
                 w.size = var.into();
             }
+            if k == "scene" {
+                w.style = "bars".into();
+                let at = std::time::Instant::now();
+                st.media = crate::media::MediaState { inst: "mpv".into(), player: "mpv".into(), status: "Playing".into(), artist: "Ash Field".into(), title: "Pixel Rain".into(), length: 245.0, pos: 83.0, at, ..Default::default() };
+                st.viz = (0..24).map(|i| ((i * 7 % 11) as f32 / 11.0) * 0.8 + 0.1).collect();
+                // -none — ни обложки, ни текста: сцену держат название и значок
+                let (lines, synced) = crate::lyrics::parse(if var == "none" { "" } else { MOCK_LYRICS });
+                st.lyrics = crate::lyrics::Lyrics { key: crate::lyrics::key(&st.media), lines, synced, done: true, shown: None };
+                st.scene = if var == "none" { Default::default() } else { crate::scene::Scene::mock(mock_cover()) };
+            }
             // widget:clock-stack+Inter — вид циферблата и шрифт
             if let Some((face, font)) = var.split_once('+').filter(|_| k == "clock") {
                 w.clock_style = face.into();
@@ -977,7 +993,9 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             }
             "fx" => {
                 crate::wall::draw(&mut ui, st, "", w, h, 1.0);
-                if arg == "fireworks" {
+                if arg == "wave" {
+                    crate::wave::sample(ui.cv.buf, w, h, [st.t.red, st.t.ember]);
+                } else if arg == "fireworks" {
                     let mut s = crate::festive::Show::new(w, h);
                     (0..90).for_each(|_| s.step());
                     s.paint(&mut ui);
@@ -1304,6 +1322,17 @@ fn mock_apps() -> Vec<crate::icons::App> {
             ..Default::default()
         })
         .collect()
+}
+
+/// обложка для снимков сцены: закат над водой
+fn mock_cover() -> crate::gfx::Img {
+    crate::icons::from_rgba(&image::RgbaImage::from_fn(64, 64, |x, y| {
+        let (x, y) = (x as f32 / 2.0, y as f32 / 2.0);
+        let sun = (x - 16.0).hypot(y - 14.0) < 7.5 && y < 19.0;
+        let glint = y >= 19.0 && (x - 16.0).abs() < 9.0 - (y - 19.0) * 0.4 && (y as i32) % 3 == 1;
+        let sky = y / 19.0;
+        image::Rgba(if sun || glint { [255, 196, 92, 255] } else if y < 19.0 { [(70.0 + 150.0 * sky) as u8, (38.0 + 52.0 * sky) as u8, (110.0 - 20.0 * sky) as u8, 255] } else { [44, 36, (104.0 - y) as u8, 255] })
+    }))
 }
 
 fn mock_note() -> crate::notif::Note {

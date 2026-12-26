@@ -425,6 +425,7 @@ fn forecast(old: &Weather, key: &str, city: &str, fahrenheit: bool) -> Result<We
 
 impl App {
     /// погода нужна: модуль в баре, виджет на столе или открыта всплывашка погоды
+    /// (город не выбран — запросов нет)
     pub fn weather_wanted(&self) -> bool {
         let s = &self.st.set;
         s.on_bar("weather") || s.widgets.iter().any(|w| w.on && w.kind == "weather") || self.st.popup_is("weather")

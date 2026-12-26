@@ -150,6 +150,7 @@ impl App {
                     "animations" => s.animations = !s.animations,
                     "lite" => s.lite = !s.lite,
                     "anim_close" => s.anim_close = !s.anim_close,
+                    "theme_wave" => s.theme_wave = !s.theme_wave,
                     "scanlines" => s.scanlines = !s.scanlines,
                     "lock_sleep" => s.lock_sleep = !s.lock_sleep,
                     "finger_lock" => s.finger_lock = !s.finger_lock,
@@ -729,7 +730,7 @@ impl App {
                 if *k == "net" {
                     w.style = "line".into();
                 }
-                if *k == "media" {
+                if matches!(*k, "media" | "scene") {
                     w.style = "bars".into();
                 }
                 // скрипт — первый из папки модулей

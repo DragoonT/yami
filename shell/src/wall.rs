@@ -700,6 +700,12 @@ impl App {
         if n != self.wall_job {
             return;
         }
+        self.wall_got = n;
+        // сменили сами обои (а не размер экрана и не палитру под ними) — тоже волной
+        let src = format!("{:?}{:?}{}", source(&self.st), self.st.set.wall_outputs, self.st.set.wall_tone);
+        if src != self.wall_src && !std::mem::replace(&mut self.wall_src, src).is_empty() {
+            self.wave_begin(false);
+        }
         self.st.wall_by.clear();
         for (outs, i) in by {
             let i = std::rc::Rc::new(i);

@@ -22,9 +22,10 @@ impl App {
         Duration::from_millis(next.map_or(ms, |n| n.clamp(40, ms)))
     }
 
-    /// всплывашка показывает текст песни с метками времени, и трек играет
+    /// всплывашка или сцена на столе показывает текст песни с метками времени, и трек играет
     fn lyrics_live(&self) -> bool {
-        self.st.lyrics.synced && self.st.media.playing() && matches!(crate::popups::media_view(&self.st), "lyrics" | "both") && self.st.popup_is("media")
+        let popup = matches!(crate::popups::media_view(&self.st), "lyrics" | "both") && self.st.popup_is("media");
+        self.st.lyrics.synced && self.st.media.playing() && (popup || crate::scene::placed(&self.st))
     }
 
     /// батарея садится: одно уведомление на 10% и одно на 5%, пока не поставят на зарядку
@@ -63,6 +64,7 @@ impl App {
             if at != self.st.lyrics.shown {
                 self.st.lyrics.shown = at;
                 self.dirty(&SKind::Popup);
+                self.scene_dirty();
             }
         }
         // мигание курсора ввода — раз в полсекунды
@@ -103,6 +105,10 @@ impl App {
             if crate::popups::shows_player(&self.st) && self.st.media.playing() && !crate::popups::shows_viz(&self.st) {
                 self.dirty(&SKind::Popup);
             }
+            // звук не захвачен — кадров эквалайзера нет: сцену двигает секунда
+            if self.st.media.playing() && self.st.viz.is_empty() {
+                self.scene_dirty();
+            }
             let lt = local_now();
             let sec_needed = self.st.set.clock_seconds || self.st.set.widgets.iter().any(|w| w.on && (w.kind == "clock" || w.kind == "graph" || w.kind == "net"));
             if sec_needed || lt.min != self.last_min {
@@ -119,6 +125,10 @@ impl App {
             self.check_settings_file();
             self.need_tick();
             self.win_drag_tick();
+            // шапок на экране нет — кадров, что вернули бы пружину окнам, тоже
+            if self.still.is_some() && self.press.is_none() {
+                self.sync_titles();
+            }
             self.welcome_tick();
             self.skwd_tick();
             self.caffeine_tick();

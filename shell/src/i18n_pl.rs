@@ -2346,4 +2346,7 @@ const PL: &[(&str, &str)] = &[
     ("timer", "minutnik"),
     ("timer {}", "minutnik {}"),
     ("{} left · Enter drops it", "zostało {} · Enter usuwa"),
+    ("a new colour or wallpaper spreads from the pointer over the whole screen", "nowy kolor lub tapeta rozchodzi się od kursora po całym ekranie"),
+    ("scene", "scena"),
+    ("theme wave", "fala motywu"),
 ];

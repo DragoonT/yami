@@ -16,7 +16,7 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 use smithay_client_toolkit::shell::WaylandSurface;
 
-pub const KINDS: &[(&str, &str)] = &[("clock", "часы"), ("graph", "график"), ("net", "сеть"), ("media", "музыка"), ("cal", "календарь"), ("weather", "погода"), ("bt", "bluetooth"), ("phone", "телефон"), ("script", "скрипт")];
+pub const KINDS: &[(&str, &str)] = &[("clock", "часы"), ("graph", "график"), ("net", "сеть"), ("media", "музыка"), ("scene", "сцена"), ("cal", "календарь"), ("weather", "погода"), ("bt", "bluetooth"), ("phone", "телефон"), ("script", "скрипт")];
 pub const SOURCES: &[(&str, &str)] = &[("cpu", "процессор"), ("ram", "память"), ("swap", "подкачка"), ("temp", "температура"), ("gpu", "видеокарта")];
 pub const STYLES: &[(&str, &str)] = &[("bars", "столбики"), ("line", "линия"), ("blocks", "клетки"), ("wave", "волна"), ("dots", "точки")];
 pub const ANIMS: &[(&str, &str)] = &[("scroll", "бегущий"), ("rise", "рост"), ("flicker", "мерцание"), ("none", "без анимации")];
@@ -72,7 +72,7 @@ pub fn color(t: &Theme, c: &str) -> C {
 }
 
 /// быстрый акцентный цвет текущих обоев (самый насыщенный тон на сетке 24×16, 0 аллокаций)
-fn wall_dominant(img: &crate::gfx::Img) -> Option<u32> {
+pub(crate) fn wall_dominant(img: &crate::gfx::Img) -> Option<u32> {
     if img.w <= 0 || img.h <= 0 || img.px.is_empty() {
         return None;
     }
@@ -116,6 +116,7 @@ pub fn min_size(kind: &str) -> (i32, i32) {
         "clock" => (152, 72),
         "cal" => (216, 200),
         "media" => (240, 112),
+        "scene" => (320, 112),
         "weather" => (192, 84),
         "graph" | "net" => (160, 72),
         _ => (160, 64),
@@ -132,6 +133,7 @@ pub fn preset_size(w: &Widget) -> (i32, i32) {
         "clock" => ((260, 100), (360, 128), (540, 190)),
         "graph" | "net" => ((220, 96), (300, 124), (440, 180)),
         "media" => ((320, 112), (400, 136), (500, 170)),
+        "scene" => ((420, 124), (620, 188), (860, 252)),
         "cal" => ((236, 220), (280, 252), (350, 316)),
         "weather" => ((230, 96), (300, 150), (390, 176)),
         "bt" => ((230, 76), (300, 120), (380, 164)),
@@ -225,7 +227,7 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
             items.push(MItem::sub(&crate::tf!("вид: {}", "style: {}", "estilo: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "grid", pick("style", STYLES, &w.style)));
             items.push(MItem::sub(&crate::tf!("анимация: {}", "animation: {}", "animação: {}", crate::i18n::tr(name_of(ANIMS, &w.anim))), "eye", pick("anim", ANIMS, &w.anim)));
         }
-        "media" => {
+        "media" | "scene" => {
             items.push(MItem::head("музыка"));
             items.push(MItem::sub(&crate::tf!("эквалайзер: {}", "equalizer: {}", "equalizador: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "music", pick("style", STYLES, &w.style)));
         }
@@ -872,6 +874,11 @@ pub fn draw(ui: &mut Ui, st: &State, id: u32, sw: i32, sh: i32) {
         }
         ui.cv.text_shade = Some(if light { C(0xffffffff).alpha(0.55) } else { C(0xff000000).alpha(0.6) });
     }
+    // сцена живёт в цветах обложки: та же тема, но от её тона
+    if w.kind == "scene" {
+        let s = &st.set;
+        ui.t = Theme::new(st.scene.accent(st).0 & 0xff_ffff, s.tint, s.glass, s.lift, s.inner, ui.t.light);
+    }
     draw_widget(ui, st, w, sw, sh);
     ui.t = saved;
     ui.cv.text_shade = None;
@@ -962,6 +969,7 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
         "media" => {
             media_card(ui, st, R::new(10, 10, (r.w - 20).max(16), (r.h - 20).max(16)), &w.style, c, w.label, true);
         }
+        "scene" => crate::scene::draw(ui, st, w, r, c),
         "cal" => {
             let pad = if w.frame { 12 } else { 2 };
             calendar(ui, st, R::new(pad, pad, (r.w - 2 * pad).max(16), (r.h - 2 * pad).max(16)), 0, c, false);
@@ -1284,6 +1292,7 @@ impl App {
             return;
         }
         let want: Vec<Widget> = self.st.set.widgets.iter().filter(|w| w.on && !self.st.locked).cloned().collect();
+        let want_scene = crate::scene::placed(&self.st);
         // лишние — закрыть
         let have: Vec<(u32, u32)> = self.surfs.iter().filter_map(|(sid, s)| if let SKind::Widget(id) = s.kind { if s.closing { None } else { Some((*sid, id)) } } else { None }).collect();
         for (sid, id) in &have {
@@ -1338,6 +1347,13 @@ impl App {
                     }
                 }
             }
+        }
+        if want_scene != self.st.scene_on {
+            // сцену поставили или убрали: ей нужны обложка, текст и звук
+            self.st.scene_on = want_scene;
+            self.scene_sync(false);
+            self.lyrics_want();
+            self.viz_sync();
         }
         self.widget_contrast();
         self.sync_cut();

@@ -2346,4 +2346,7 @@ const DE: &[(&str, &str)] = &[
     ("timer", "Timer"),
     ("timer {}", "Timer {}"),
     ("{} left · Enter drops it", "noch {} · Enter löscht ihn"),
+    ("a new colour or wallpaper spreads from the pointer over the whole screen", "neue Farbe oder neues Bild breitet sich vom Zeiger über den Bildschirm aus"),
+    ("scene", "Szene"),
+    ("theme wave", "Themenwelle"),
 ];

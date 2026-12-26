@@ -385,6 +385,7 @@ impl App {
         }
         self.st.media = cur;
         self.lyrics_want();
+        self.scene_sync(false);
         self.viz_sync();
         self.dirty_where(|k| matches!(k, SKind::Bar | SKind::Popup | SKind::Widget(_)));
     }
@@ -413,9 +414,11 @@ impl App {
         self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Bar));
     }
 
-    /// текст песни нужен (всплывашка музыки открыта в виде с текстом) и ещё не искался для этого трека
+    /// текст песни нужен (всплывашка музыки открыта в виде с текстом или сцена на столе) и ещё не искался
+    /// для этого трека
     pub fn lyrics_want(&mut self) {
-        if !self.st.popup_is("media") || !matches!(self.st.set.media_view.as_str(), "lyrics" | "both") || self.st.media.title.is_empty() {
+        let popup = self.st.popup_is("media") && matches!(self.st.set.media_view.as_str(), "lyrics" | "both");
+        if !(popup || crate::scene::placed(&self.st)) || self.st.media.title.is_empty() {
             return;
         }
         let k = crate::lyrics::key(&self.st.media);

@@ -1940,4 +1940,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("ttf, otf, ttc, pcf, bdf; they come first in every list", "ttf, otf, ttc, pcf, bdf; vêm primeiro em cada lista"),
     ("the logo spins", "o logo gira"),
     ("in kitty; off: it stands still", "no kitty; desligado: fica parado"),
+    ("theme wave", "onda do tema"),
+    ("a new colour or wallpaper spreads from the pointer over the whole screen", "uma nova cor ou papel de parede se espalha do ponteiro por toda a tela"),
+    ("scene", "cena"),
 ];

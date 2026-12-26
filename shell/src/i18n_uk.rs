@@ -2346,4 +2346,7 @@ const UK: &[(&str, &str)] = &[
     ("timer", "таймер"),
     ("timer {}", "таймер {}"),
     ("{} left · Enter drops it", "лишилось {} · Enter — зняти"),
+    ("a new colour or wallpaper spreads from the pointer over the whole screen", "новий колір і шпалери розходяться від курсора по всьому екрану"),
+    ("scene", "сцена"),
+    ("theme wave", "хвиля теми"),
 ];

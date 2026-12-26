@@ -71,6 +71,10 @@ impl App {
             self.win_drag_pointer(sid, e);
             return;
         }
+        if self.surf_kind(sid) == Some(SKind::Wave) {
+            self.wave_pointer(sid, e);
+            return;
+        }
         let (x, y) = e.position;
         match e.kind {
             PointerEventKind::Enter { serial } => {
@@ -371,6 +375,7 @@ impl App {
             }
             Act::TDrag(win) => {
                 if p.moved {
+                    self.held_at = Some((x, y));
                     self.title_drag(win, sid, start, dx, dy);
                     self.title_snap(sid, ax, ay);
                 }
@@ -378,6 +383,7 @@ impl App {
             }
             Act::TSize(win) => {
                 if p.moved {
+                    self.held_at = Some((x, y));
                     self.grip_drag(win, sid, start, dx, dy);
                 }
                 return;
@@ -527,7 +533,7 @@ impl App {
         }
         match p.act {
             Act::TDrag(win) => self.title_drag_end(win),
-            Act::TSize(_) => self.grip_drag_end(),
+            Act::TSize(win) => self.grip_drag_end(win),
             _ => {}
         }
         if let Act::MDrag = p.act {

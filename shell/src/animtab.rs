@@ -123,6 +123,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(b.x, y, half, 26), "анимации", "", s.animations, Act::SBool("animations"));
     ui.toggle(R::new(x2, y, half, 26), "анимация закрытия", "", s.anim_close, Act::SBool("anim_close"));
     y += 34;
+    if s.anim() {
+        ui.toggle(R::new(b.x, y, b.w, 40), "волна темы", "новый цвет и обои расходятся от курсора по всему экрану", s.theme_wave, Act::SBool("theme_wave"));
+        y += 48;
+    }
     // анимаций нет — их ручкам не на что влиять: вместо них причина и выключатель (#86)
     if !s.anim() {
         if s.lite {

@@ -47,6 +47,7 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 
 pub const BAR_H: i32 = 32;
 pub const TITLE_H: i32 = 26;
+/// наблюдатели простоя (wayland.rs): 0 — замок, 1 — гашение экрана
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Modal {
@@ -92,6 +93,8 @@ pub enum SKind {
     /// шторка для трансляций и значок «скрыто» (curtain.rs)
     Curtain,
     CurtainBadge,
+    /// снимок прежнего экрана, который стирает волна темы (wave.rs)
+    Wave,
     Dock,
     DockEdge,
     /// значок дока, который тащат мышью (dock.rs)
@@ -252,6 +255,8 @@ pub enum Msg {
     SetAdded(Option<Result<Vec<String>, String>>),
     /// кадры шторки готовы: номер включения, картинки по мониторам
     Curtain(u64, HashMap<String, crate::gfx::Img>),
+    /// прежний экран снят для волны темы (wave.rs): номер волны, картинки по мониторам
+    Wave(u64, HashMap<String, crate::gfx::Img>),
     /// обои готовы (wall.rs): номер задания, картинка, акцент из неё
     /// и картинки мониторов, которым общая не подходит (другой размер, масштаб или своя картинка)
     Wall(u64, Option<crate::gfx::Img>, Option<u32>, Vec<(Vec<String>, crate::gfx::Img)>),
@@ -362,6 +367,9 @@ pub struct State {
     pub art: HashMap<String, Option<std::rc::Rc<crate::gfx::Img>>>,
     /// текст песни текущего трека (#13): ищется, только когда всплывашка его показывает
     pub lyrics: crate::lyrics::Lyrics,
+    /// музыкальная сцена на столе (scene.rs)
+    pub scene: crate::scene::Scene,
+    pub scene_on: bool,
     /// погода (weather.rs): последний ответ, идёт ли запрос, когда спрашивали, поле города, поиск
     pub weather: crate::weather::Weather,
     pub weather_busy: bool,
@@ -642,6 +650,12 @@ pub struct App {
     pub wall_kanji: bool,
     /// номер последнего включения шторки (поздний кадр от прошлого — мимо)
     pub curtain_wanted: u64,
+    /// волна темы идёт (wave.rs) и номер последней
+    pub(crate) wave: Option<crate::wave::Wave>,
+    pub(crate) wave_n: u64,
+    /// номер задания обоев, ответ на которое пришёл, и из чего обои на экране (волне: сменились ли)
+    pub(crate) wall_got: u64,
+    pub(crate) wall_src: String,
     pub quit: bool,
     /// выйти и запустить себя заново (тот же путь: после обновления — новый бинарь)
     pub restart: bool,
@@ -649,6 +663,14 @@ pub struct App {
     pub tray_anchor: Option<(String, i32, i32)>,
     /// окно, которое тянут за заголовок или угол, и сколько сдвига (размера) niri уже отправлено
     pub tdrag: Option<(u64, (f64, f64))>,
+    /// окна, что едут, и куда бросили последнее (glide.rs)
+    pub(crate) glides: HashMap<u64, crate::glide::Glide>,
+    pub(crate) glide_on: bool,
+    /// где мышь держит окно, пока niri не ответил (glide.rs)
+    pub(crate) held_at: Option<(f64, f64)>,
+    /// пружина окон выключена: с какого мига и сколько конфигов niri прочёл до того
+    pub(crate) still: Option<(std::time::Instant, u64)>,
+    pub(crate) drop_at: Option<(u64, (i32, i32), std::time::Instant)>,
     /// где окно стояло в начале переноса и где курсор сейчас (в координатах монитора, на котором его взяли)
     pub tdrag_from: Option<(i32, i32)>,
     pub tdrag_at: (i32, i32),
@@ -716,6 +738,8 @@ impl State {
             media_pick: String::new(),
             art: HashMap::new(),
             lyrics: Default::default(),
+            scene: Default::default(),
+            scene_on: false,
             weather: crate::weather::cached(),
             weather_busy: false,
             weather_try: None,
@@ -979,10 +1003,19 @@ pub fn run() {
         wall_reload: false,
         wall_kanji: true,
         curtain_wanted: 0,
+        wave: None,
+        wave_n: 0,
+        wall_got: 0,
+        wall_src: String::new(),
         quit: false,
         restart: false,
         tray_anchor: None,
         tdrag: None,
+        glides: HashMap::new(),
+        glide_on: false,
+        held_at: None,
+        still: None,
+        drop_at: None,
         tdrag_from: None,
         tdrag_at: (0, 0),
         portals_late: false,

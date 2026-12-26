@@ -11,6 +11,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### New
 
+- **Theme wave** (settings → animations, `themeWave`, off by default): a new colour or wallpaper spreads from the pointer over the whole screen in pixel cells — wallpaper, bar, dock and windows together.
+- **Music scene** (settings → widgets): the cover builds itself out of cubes, the widget takes its colours, and the lyrics light up in time over the equalizer, right on the desktop.
 - **Timers**: type «10m tea» in the launcher or run `yami msg timer 10m tea`. The time left is in the clock popup, and a timer survives a restart and sleep.
 - **Colour picker** (`yami msg pick-color`, «colour picker» in the launcher): click a point on the screen, its hex is in the clipboard.
 - **What eats the machine**: the system popup lists the five heaviest programs with their processor and memory, and can end one.
@@ -44,6 +46,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Changed
 
+- **Unread badge on the dock redrawn in pixels**: its own digits on the icon's grid, cut corners and a clear gap around it, so it no longer smears over the icon.
 - Desktop icon labels stand right on the wallpaper with a pixel outline; the plate (settings → desktop) is now a rounded tag in the panel colour.
 - Regular fonts are crisper in the shell: vertical stems sit on whole pixels, without the grey column beside them.
 - Building from source is more than twice as fast on a many-core processor (from 223 to 91 seconds on 12 threads); the ready binaries of a release are still built the slow and thorough way.
@@ -59,6 +62,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- **Desk mode: maximize (`Mod+F`, a double click on the title) jumped instead of gliding.** Windows move and grow on a spring now, however fast you press, and the title bar rides along. Dragging still follows the pointer at once.
+- `yami-shell recolor` with an unknown option (even `--help`) repainted every app in the stock red. It changes nothing now.
 - **Settings tabs under the pointer** stay where they are and only get lighter.
 - **Carrying a window to another desk in desk mode**: with Win held it works in the overview again, a window in hand comes along when you switch the desk, and one dropped on a desk in the bar goes there.
 - **Title bars no longer lie over a window you drag by its own header** (Discord, browsers).

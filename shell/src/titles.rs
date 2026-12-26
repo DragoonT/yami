@@ -380,7 +380,7 @@ impl App {
 
     /// сдвинуть плавающее окно. Всегда на разницу: начало отсчёта у niri — его рабочая область с отступами из
     /// настроек, и места «от края экрана» в неё не переводятся
-    fn de_shift(&mut self, id: u64, dx: f64, dy: f64) {
+    pub(crate) fn de_shift(&mut self, id: u64, dx: f64, dy: f64) {
         if dx != 0.0 || dy != 0.0 {
             self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"AdjustFixed": dx}, "y": {"AdjustFixed": dy}}}));
         }
@@ -410,6 +410,14 @@ impl App {
             Some(Act::TDrag(id) | Act::TSize(id)) => Some(*id),
             _ => None,
         };
+        if held.is_none() {
+            self.let_go();
+        } else {
+            self.held_go();
+        }
+        // чего на экране нет, то и не едет
+        let n = &self.st.niri;
+        self.glides.retain(|id, _| on && n.win(*id).is_some_and(|w| n.ws.iter().any(|x| x.active && Some(x.id) == w.ws)));
         let (mut titles, mut grips): (Vec<Want>, Vec<Want>) = (vec![], vec![]);
         let mut low: Vec<(u64, i32, i32)> = vec![];
         if on {
@@ -418,7 +426,9 @@ impl App {
                 let screen = R::new(0, 0, ow, oh);
                 let top = self.work_area(&out).y;
                 let shell_bar = self.bar_rect(&out);
-                let wins = stack(&self.st, &out);
+                let mut wins = stack(&self.st, &out);
+                // шапки — там, где окна видны сейчас, а не куда едут
+                self.glide_wins(&out, &mut wins, held);
                 for (i, w) in wins.iter().enumerate() {
                     let tr = tile(w);
                     // настоящий полный экран (игра, видео) — без декора; развёрнутое на «столе» — с ним
@@ -433,7 +443,7 @@ impl App {
                     if titled(&self.st, w) {
                         let bar = bar_of(&self.st, w);
                         titles.extend(piece(w.id, &out, bar, screen, &above));
-                        if bar.y < top && held != Some(w.id) {
+                        if bar.y < top && held != Some(w.id) && !self.gliding(w.id) {
                             low.push((w.id, tr.y, top - bar.y));
                         }
                     }
@@ -460,6 +470,7 @@ impl App {
         self.place(true, titles, by_title);
         self.place(false, grips, by_grip);
         self.titles_layer();
+        self.glide_on = true;
         let live: Vec<u64> = self
             .surfs
             .values()
@@ -570,6 +581,9 @@ impl App {
         let Some((x0, y0)) = self.st.niri.win(win).and_then(|w| w.layout.pos) else { return };
         let dx = dx.round().max((x0.round() as i32 + MIN_W - GRIP_IN - start.0) as f64);
         let dy = dy.round().max((y0.round() as i32 + MIN_H - GRIP_IN - start.1) as f64);
+        if !self.hold_still() {
+            return;
+        }
         let Some((mx, my)) = self.drag_step(win, dx, dy) else { return };
         if mx != 0.0 {
             self.st.niri.act(json!({"SetWindowWidth": {"id": win, "change": {"AdjustFixed": mx.round() as i32}}}));
@@ -610,6 +624,9 @@ impl App {
 
     /// тащим заголовок: если окно было развёрнуто — сначала мягко восстанавливаем его прежний размер
     pub fn title_drag(&mut self, win: u64, sid: u32, mut start: (i32, i32), dx: f64, dy: f64) {
+        if !self.hold_still() {
+            return;
+        }
         if let Some((_, _, ow, oh)) = self.st.saved_max.remove(&win) {
             // окно сожмётся к своему левому верхнему углу: сдвинуть, чтобы курсор остался на той же его доле
             if let (Some(tr), Some(p)) = (self.st.niri.win(win).map(tile), self.press.as_mut()) {
@@ -679,20 +696,29 @@ impl App {
         }
         // где окно на деле: событие о последнем сдвиге могло ещё не прийти
         let from = self.tdrag_from.take();
+        if let (Some(f), Some(d)) = (from, sent) {
+            self.glide_drop(win, (f.0 + d.0 as i32, f.1 + d.1 as i32));
+        }
         let desk = sent.and_then(|_| self.desk_at(&self.out_of(self.st.niri.win(win)?), self.tdrag_at));
         if let (Some(to), Some(d)) = (desk, sent) {
             // на другом столе — там же, где его взяли, а не под баром, куда его дотащили
+            self.drop_at = None;
             self.de_shift(win, -d.0, -d.1);
             self.st.niri.act(json!({"MoveWindowToWorkspace": {"window_id": win, "reference": to, "focus": false}}));
         } else if let (Some(r), Some(f), Some(d)) = (snap, from, sent) {
             self.de_place(win, r, (f.0 + d.0 as i32, f.1 + d.1 as i32), f);
+            let th = self.st.niri.win(win).map_or(0, |w| head(&self.st, w));
+            self.drop_at = Some((win, (r.x, r.y + th), std::time::Instant::now()));
         } else if sent.is_some() {
             self.title_cross(win);
         }
         self.sync_titles();
     }
 
-    pub fn grip_drag_end(&mut self) {
+    pub fn grip_drag_end(&mut self, win: u64) {
+        if let Some(at) = self.st.niri.win(win).map(|w| (tile(w).x, tile(w).y)).filter(|_| self.tdrag.is_some()) {
+            self.glide_drop(win, at);
+        }
         (self.tdrag, self.tdrag_from) = (None, None);
         self.sync_titles();
     }

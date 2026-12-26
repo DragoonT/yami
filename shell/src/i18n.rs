@@ -1840,4 +1840,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("ttf, otf, ttc, pcf, bdf; появятся первыми в каждом списке", "ttf, otf, ttc, pcf, bdf; they come first in every list"),
     ("логотип крутится", "the logo spins"),
     ("в kitty; выключить — будет стоять", "in kitty; off: it stands still"),
+    ("волна темы", "theme wave"),
+    ("новый цвет и обои расходятся от курсора по всему экрану", "a new colour or wallpaper spreads from the pointer over the whole screen"),
+    ("сцена", "scene"),
 ];

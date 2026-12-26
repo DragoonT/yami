@@ -33,6 +33,8 @@ if [[ $COMP == niri ]]; then
   IFS=, read -r x y <<<"$(pos)"
   drag $((x + 200)) $((y - 10)) 40 $((y + 150)); sleep 0.3; shot desk-left
   check "dragged past the left edge, one to one" is pos "-160,$((y + 160))"
+  # the spring is off only while the window is in the hand (glide.rs)
+  check "windows glide again after a drag" wait_for "grep -q 'window-movement { spring' '$HOME/.config/yami/niri/rules.kdl'"
   IFS=, read -r x y <<<"$(pos)"
   # far above the bar and back a little: window and title bar stop at the bar, then follow at once
   move 60 $((y - 10)); down; move 60 $((y - 200)); move 60 2; move 60 60; sleep 0.1; shot desk-top; up; sleep 0.3

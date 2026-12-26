@@ -82,7 +82,7 @@ impl App {
                 self.st.viz = v;
                 let (s, pop) = (&self.st.set, crate::popups::shows_viz(&self.st));
                 let bar = s.on_bar("media") && s.media_viz != "off";
-                let ws: Vec<u32> = s.widgets.iter().filter(|w| w.on && w.kind == "media").map(|w| w.id).collect();
+                let ws: Vec<u32> = s.widgets.iter().filter(|w| w.on && matches!(w.kind.as_str(), "media" | "scene")).map(|w| w.id).collect();
                 self.dirty_where(|k| match k {
                     SKind::Popup => pop,
                     SKind::Bar => bar,
@@ -107,6 +107,7 @@ impl App {
                     // текста нет — всплывашка показывает обложку, и эквалайзеру нужен звук
                     self.viz_sync();
                     self.dirty(&SKind::Popup);
+                    self.scene_dirty();
                 }
             }
             Msg::Art(url, img) => {
@@ -114,7 +115,9 @@ impl App {
                     let keep = self.st.media.art.clone();
                     self.st.art.retain(|k, _| *k == keep);
                 }
+                let failed = img.is_none() && url == self.st.media.art;
                 self.st.art.insert(url, img.map(std::rc::Rc::new));
+                self.scene_sync(failed);
                 self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Widget(_)));
             }
             Msg::Notif(n) => self.on_notif(n),
@@ -259,8 +262,10 @@ impl App {
             Msg::WallDir(got) => self.wall_dir_picked(got),
             Msg::SkwdLayers(drawn) => self.skwd_layers(drawn),
             Msg::Curtain(n, imgs) => self.curtain_ready(n, imgs),
+            Msg::Wave(n, imgs) => self.wave_shot(n, imgs),
             Msg::Theme => {
                 self.sync_wall();
+                self.wave_recolored();
                 self.res.icons.drop_cache();
                 self.st.restyle = crate::restyle::load();
                 self.dirty(&SKind::Modal);

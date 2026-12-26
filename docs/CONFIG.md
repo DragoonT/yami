@@ -170,6 +170,7 @@ file for one run. The files are reread when they change.
 | `reveal` | `"dither"` | how panels appear: `dither` (Bayer 4×4), `scan` (interlaced lines), `noise`, `wipe` (diagonal with a dithered edge), `blocks` (Bayer, double cells) |
 | `revealGrain` | `1` | cell size of the reveal, 1–4 |
 | `animClose` | `true` | panels close with the reveal backwards; off: they vanish at once |
+| `themeWave` | `false` | a new palette or wallpaper spreads from the pointer over the whole screen in pixel cells: wallpaper, bar, dock and windows. Needs `grim`; never over a game or a locked screen |
 | `anims` | `{}` | each group of panels its own animation (settings → animations): keys `windows`, `popups`, `menus`, `notifs`, `widgets`, `dock`, each `{"open": "", "close": "", "speed": 1.0, "motion": true}`; `open`/`close` = a `reveal` pattern or `none`, empty = as everywhere |
 | `scanlines` | `false` | every second line of the shell's panels a little darker, like an old monitor |
 | `wallpaper` | `""` | path to your own image (PNG, JPEG, WebP); empty: the generated pixel wallpaper |
@@ -492,7 +493,7 @@ new wallpaper, a move, or a settings change.
 
 `widgets` is a list of `{"id", "kind", "on", "x", "y", "w", "h", "source", "style", "anim", "size",
 "color", "frame", "label", "seconds", "date", "align", "clockStyle", "clockFont", "plateShape", "plateTone",
-"plateShadow", "opacity", "depthBehind", "text"}`: `kind` is `clock` `graph` `net` `media`
+"plateShadow", "opacity", "depthBehind", "text"}`: `kind` is `clock` `graph` `net` `media` `scene`
 `cal` `weather` `bt` `script` `note` (`bt`: the connected Bluetooth devices with their battery, a click opens settings → bluetooth); graphs take `source` `cpu` `ram` `temp` `gpu` `swap` and
 `style` `bars` `line` `blocks` `wave` `dots`; clocks take `clockStyle` `digits` `stack` `outline` `day` `analog` `arc`, `clockFont` (any installed font, `"Family"` or `"Family:style=Bold"`; settings → windows, desktop → widgets → font shows them all) and `depthBehind` (places the clock behind the wallpaper subject); `w`/`h` of `0` uses the `size` preset, otherwise sets custom pixel dimensions (also resizable by dragging the bottom-right corner in edit mode); a `script` widget takes the script's file name as
 `source`. `x`/`y` of -1 means the default place. Easier to arrange with the

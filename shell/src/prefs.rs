@@ -15,6 +15,8 @@ fn spawn_recolor_serialized(p: std::path::PathBuf, tx: calloop::channel::Sender<
         return;
     }
     std::thread::spawn(move || {
+        // волне темы нужен прежний экран: программы перекрашиваются после снимка
+        crate::wave::settle();
         loop {
             PENDING.store(false, Ordering::Release);
             crate::proc::recolor_run(&[p.as_os_str()]);
@@ -182,6 +184,9 @@ impl App {
         let p = config::state_dir().join("palette.json");
         let changed = std::fs::read_to_string(&p).map(|t| t != j).unwrap_or(true);
         let _ = config::write_atomic(&p, &j);
+        if changed {
+            self.wave_begin(true);
+        }
         if changed || !config::state_dir().join("wallpaper.png").exists() {
             spawn_recolor_serialized(p, self.tx.clone());
         }

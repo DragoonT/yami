@@ -17,6 +17,15 @@ impl App {
         if self.st.niri.comp == crate::comp::Comp::Other {
             self.wlr_apply();
         }
+        // волна темы: пока прежний экран снимается, новое не рисуем (wave.rs)
+        if self.wave.is_some() {
+            self.wave_flush();
+            if self.wave_holds() {
+                let _ = self.conn.flush();
+                return;
+            }
+        }
+        self.glide_step();
         // окно на весь экран (игра): что под ним, не рисуем — останется грязным до выхода из него
         let covered = if self.st.game.fullscreen { Some(self.focus_out()) } else { None };
         let under = |s: &Surf| covered.as_deref() == Some(s.output.as_str()) && matches!(s.kind, SKind::Bar | SKind::Widget(_) | SKind::Desktop | SKind::Dock | SKind::Wall | SKind::WallObj | SKind::Title(_) | SKind::Grip(_));
@@ -25,7 +34,7 @@ impl App {
         if self.surfs.values().any(|s| s.kind == SKind::Popup && s.dirty && !s.closing) {
             self.resize_popup();
         }
-        let mut ids: Vec<u32> = self.surfs.iter().filter(|(_, s)| s.dirty && s.configured && s.pending_size.is_none() && !s.frame_pending && !under(s) && !matches!(s.kind, SKind::WallFx | SKind::Fireworks)).map(|(i, _)| *i).collect();
+        let mut ids: Vec<u32> = self.surfs.iter().filter(|(_, s)| s.dirty && s.configured && s.pending_size.is_none() && !s.frame_pending && !under(s) && !matches!(s.kind, SKind::WallFx | SKind::Fireworks | SKind::Wave)).map(|(i, _)| *i).collect();
         // обои отложены в копии (wall_park): поверхность обоев ждёт полную картинку, шторка
         // рисуется сразу (её видят зрители) и станет чёткой, когда та придёт
         if self.st.wall_parked && ids.iter().any(|i| matches!(self.surfs[i].kind, SKind::Wall | SKind::Curtain)) {
@@ -40,6 +49,7 @@ impl App {
                 self.draw_lock(i);
             }
         }
+        self.glide_frame();
         self.save_settings_if_changed();
         let _ = self.conn.flush();
     }
@@ -213,7 +223,7 @@ impl App {
                 }
                 SKind::DockDrag => crate::dock::draw_drag(&mut ui, st, w, h),
                 SKind::Snap => crate::titles::draw_snap(&mut ui, w, h),
-                SKind::DockEdge | SKind::WallFx | SKind::Fireworks => {}
+                SKind::DockEdge | SKind::WallFx | SKind::Fireworks | SKind::Wave => {}
                 SKind::Curtain => crate::curtain::draw(&mut ui, st, &s.output, w, h),
                 SKind::CurtainBadge => crate::curtain::draw_badge(&mut ui, w, h),
             }
@@ -287,7 +297,8 @@ impl App {
             }
             s.blur_set = blur;
         }
-        let wants_frame = s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain);
+        // виджеты просят кадр всегда: закрытые окнами они ждут его и не рисуют эквалайзер впустую
+        let wants_frame = s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain | SKind::Widget(_));
         if wants_frame {
             surf.frame(&self.qh, surf.clone());
             s.frame_pending = true;
@@ -318,7 +329,7 @@ impl App {
         for s in self.surfs.values_mut() {
             let idle = s.configured && !s.dirty && !s.anim && !s.frame_pending && s.used.elapsed() > IDLE;
             // частицы (festive.rs) дописывают свой кадр, им буфер нужен целым
-            if idle && !matches!(s.kind, SKind::WallFx | SKind::Fireworks) && s.pool.as_ref().is_some_and(|p| p.len() > IDLE_POOL) {
+            if idle && !matches!(s.kind, SKind::WallFx | SKind::Fireworks | SKind::Wave) && s.pool.as_ref().is_some_and(|p| p.len() > IDLE_POOL) {
                 s.pool = None;
             }
         }

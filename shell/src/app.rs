@@ -616,6 +616,8 @@ pub struct App {
     pub fx_key: (Option<crate::festive::Kind>, i32),
     pub fx_timer: bool,
     pub fx_year: i32,
+    /// композитор возвращает буфер, не дожидаясь следующего кадра (festive.rs)
+    pub fx_gives: bool,
     /// правила автоматизации, которые сейчас держатся (flow.rs); прочитаны ли с прошлого запуска
     pub flow_held: Vec<crate::flow::Held>,
     pub flow_loaded: bool,
@@ -944,6 +946,7 @@ pub fn run() {
         fx_key: (None, 0),
         fx_timer: false,
         fx_year: 0,
+        fx_gives: false,
         flow_held: vec![],
         flow_loaded: false,
         wall_obj_key: String::new(),

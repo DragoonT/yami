@@ -429,13 +429,17 @@ fn greeting(d: &Tm) -> Option<(String, &'static str)> {
 }
 
 /// живая поверхность: буферы, у каждого — что на нём нарисовано. Обычно хватает одного: композитор
-/// забирает кадр в текстуру и сразу возвращает буфер; держит — заводится второй
+/// забирает кадр в текстуру и сразу возвращает буфер (App::fx_gives). Второй — для тех, кто держит
+/// буфер до следующего кадра
 pub struct Live {
     field: Option<Field>,
     show: Option<Show>,
     bufs: Vec<Frame>,
     /// частицы на экране сейчас: их место композитор пересоберёт
     last: Vec<R>,
+    /// буфер, отданный последним, и сколько раз подряд свободного не нашлось
+    sent: usize,
+    busy: u8,
 }
 
 struct Frame {
@@ -493,7 +497,7 @@ impl App {
         if let Some(s) = self.surfs.get_mut(&id) {
             s.input = Some(vec![]);
         }
-        self.fx.insert(id, Live { field: None, show: None, bufs: vec![], last: vec![] });
+        self.fx.insert(id, Live { field: None, show: None, bufs: vec![], last: vec![], sent: 0, busy: 0 });
         if self.fx_timer {
             return;
         }
@@ -546,20 +550,38 @@ impl App {
             (_, Some(f)) => (f.w, f.h) == (w, h),
             _ => false,
         };
-        if !same || s.pool.is_none() {
+        if let Some(pool) = s.pool.as_mut().filter(|_| same) {
+            // отданный буфер вернулся раньше следующего кадра — второй лишний, его память обратно
+            self.fx_gives |= live.bufs.get(live.sent).is_some_and(|b| pool.canvas(&b.buf).is_some());
+            if self.fx_gives && live.bufs.len() > 1 && live.bufs.iter().all(|b| pool.canvas(&b.buf).is_some()) {
+                live.bufs.clear();
+                s.pool = None;
+            }
+        }
+        if !same {
             live.bufs.clear();
             live.last.clear();
-            let Ok(pool) = SlotPool::new(need, &self.shm) else { return };
-            s.pool = Some(pool);
+            s.pool = None;
             if s.kind == SKind::Fireworks {
                 live.show = Some(Show::new(w, h));
             } else if let Some(k) = self.fx_key.0 {
                 live.field = Some(Field::new(k, w, h, self.st.set.wall_fx_density));
             }
         }
+        if s.pool.is_none() {
+            let Ok(pool) = SlotPool::new(need, &self.shm) else { return };
+            live.bufs.clear();
+            s.pool = Some(pool);
+        }
         let Some(pool) = s.pool.as_mut() else { return };
         let i = match live.bufs.iter().position(|b| pool.canvas(&b.buf).is_some()) {
             Some(i) => i,
+            // не вернул — обычно снег закрыт окнами: кадр никто не забирал, и рисовать следующий незачем.
+            // Второй буфер — когда не отдают полсекунды и ещё ни разу не отдавали сами
+            None if !live.bufs.is_empty() && (self.fx_gives || live.busy < 10) => {
+                live.busy = live.busy.saturating_add(1);
+                return;
+            }
             None if live.bufs.len() < 2 => {
                 let Ok((buf, px)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
                 px.fill(0);
@@ -568,6 +590,8 @@ impl App {
             }
             None => return,
         };
+        live.busy = 0;
+        live.sent = i;
         let fr = &mut live.bufs[i];
         let Some(bytes) = pool.canvas(&fr.buf) else { return };
         // SAFETY: слот выровнен SlotPool до 64 байт; align_to сам отдаёт только выровненную середину

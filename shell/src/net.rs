@@ -189,11 +189,6 @@ pub fn wifi_psk(uuid: &str) -> String {
     psk
 }
 
-/// VPN и WireGuard среди сохранённых подключений (всплывашка vpn)
-pub fn vpns(s: &NetState) -> impl Iterator<Item = &SavedConn> {
-    s.saved.iter().filter(|c| c.kind == "vpn")
-}
-
 /// автоподключение сохранённого профиля
 pub fn conn_auto(uuid: &str, on: bool, tx: Sender<Msg>, cur: NetState) {
     wifi_cmd(vec!["connection".into(), "modify".into(), "uuid".into(), uuid.into(), "connection.autoconnect".into(), if on { "yes" } else { "no" }.into()], tx, cur);

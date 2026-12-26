@@ -28,7 +28,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - **Automation** (settings → automation, `flows`; the idea comes from Hikari by wioletowa): rules «when → what» by time, open app, game, screen sharing, battery or login. The previous state comes back when the condition ends.
 - **Wallpaper per monitor** (`wallOutputs`, `yami wallpaper --output`; the idea comes from Hikari).
 - **Clock behind the subject of the wallpaper**: outline it by hand (`yami msg maskedit`) or let the optional neural engine find it (`cutOn`).
-- **Wi-Fi by QR**: the network popup shows a code a phone's camera joins with, hidden while the screen is being shared (the idea comes from Hikari). **VPN popup** and the `vpn` bar module (#78, idea by Rooterts).
+- **Wi-Fi by QR**: the network popup shows a code a phone's camera joins with, hidden while the screen is being shared (the idea comes from Hikari).
 - **Widgets of any size** with six clock faces, colours and plates (#59), and a 24-hour battery graph with charge limits (#60).
 - **Bar islands** (`barIslands`, #54), a bar split in three (`barSplit`) and a folding drawer module.
 - **Launcher**: what you use most comes first, a unit converter (`10 km in mi`), a grid (`Ctrl+G`), and an emoji picker on `Mod+Period`.

@@ -85,7 +85,6 @@ const TARGETS: &[&str] = &[
     "popup:net",
     "popup:wifi",
     "popup:wifi-qr",
-    "popup:vpn",
     "popup:bt",
     "popup:privacy",
     "popup:control",
@@ -673,7 +672,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.sys.bat = Some(crate::sys::Bat { pct: 47, charging: false, plugged: false, mins: Some(137), charge_limit: Some(80), health: Some(94) });
                 st.bat_hist = crate::bathist::BatHistory::mock(crate::bathist::now_unix());
             }
-            if arg == "net" || arg.starts_with("wifi") || arg == "vpn" {
+            if arg == "net" || arg.starts_with("wifi") {
                 mock_net(st, arg == "wifi");
                 st.wifi_qr = (arg == "wifi-qr").then(|| ("home".into(), crate::qr::Qr::new(b"WIFI:T:WPA;S:home;P:correct horse battery;;")));
             }

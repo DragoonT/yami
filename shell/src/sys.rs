@@ -54,8 +54,6 @@ pub struct Sys {
     pub tx: f64,
     pub disk: f32,
     pub iface: String,
-    /// поднят туннель VPN (tun, WireGuard, ppp): по именам интерфейсов в /proc/net/dev
-    pub vpn: bool,
     pub ip: String,
     pub h_cpu: Series,
     pub h_mem: Series,
@@ -379,11 +377,9 @@ impl Sys {
         }
         let t = fs::read_to_string("/proc/net/dev").ok()?;
         let (mut rx, mut tx) = (0u64, 0u64);
-        self.vpn = false;
         for l in t.lines().skip(2) {
             let Some((name, rest)) = l.split_once(':') else { continue };
             let name = name.trim();
-            self.vpn |= ["tun", "wg", "ppp", "proton", "tailscale", "nordlynx", "mullvad"].iter().any(|p| name.starts_with(p));
             let use_it = match &iface {
                 Some(i) => name == i,
                 None => name != "lo",

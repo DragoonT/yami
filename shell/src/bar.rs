@@ -577,15 +577,6 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             }
             14
         }
-        "vpn" => {
-            if !measure {
-                let r = R::new(x - 2, 0, 18, H - 1);
-                let hov = ui.hover(r);
-                ui.cv.icon("shield", x, cy - 7, 2, if hov { t.text_hi } else if st.sys.vpn { t.red } else { t.text_faint });
-                ui.zone(r, Act::Popup("vpn"), Cur::Pointer);
-            }
-            14
-        }
         "newyear" => {
             // до нового года: виден в декабре и первую неделю января, щелчок — салют
             let Some(txt) = crate::festive::countdown(&yami_px::time::local_now()) else { return 0 };
@@ -1178,11 +1169,6 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
             let c = if hov { t.text_hi } else if st.night.on { t.warn } else { t.text_faint };
             vstack(ui, st, y, "moon", c, "", c, Act::NightToggle, measure)
-        }
-        "vpn" => {
-            let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
-            let c = if hov { t.text_hi } else if st.sys.vpn { t.red } else { t.text_faint };
-            vstack(ui, st, y, "shield", c, "", c, Act::Popup("vpn"), measure)
         }
         "newyear" => {
             let Some(txt) = crate::festive::countdown(&yami_px::time::local_now()) else { return 0 };

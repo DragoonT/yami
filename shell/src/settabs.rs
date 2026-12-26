@@ -603,7 +603,7 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
     y += 28;
     y = title(ui, b.x, y, b.w, "режим DE");
     ui.toggle(R::new(b.x, y, half, 40), "окна плавают, как в DE", "Mod+Shift+Space — назад к ленте", s.stacking, Act::SBool("stacking"));
-    if crate::comp::niri() {
+    if matches!(st.niri.comp, crate::comp::Comp::Niri | crate::comp::Comp::Sway) {
         ui.toggle(R::new(b.x + half + 20, y, half, 40), "заголовки окон", "полоса с кнопками над окном", s.titlebars, Act::SBool("titlebars"));
     }
     y += 46;
@@ -617,6 +617,13 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
         ui.toggle(R::new(b.x + half + 20, y - 6, half, 38), "кнопки слева", "как в macOS (выкл — справа)", s.title_left, Act::SBool("title_left"));
         y += 40;
         ui.toggle(R::new(b.x, y, b.w, 38), "окна прилипают к краям", "бока экрана — половина, углы — четверть, верх — на весь экран", s.title_snap, Act::SBool("title_snap"));
+        y += 44;
+        // у кого своя шапка: наша поверх неё была бы второй
+        let own = s.title_off != crate::config::TITLE_OFF;
+        ui.text_in(PX, R::new(b.x, y, b.w - if own { 170 } else { 0 }, 26), "у программ со своей шапкой нашей нет; включить или снять — в меню окна", t.text_faint);
+        if own {
+            ui.button(R::new(b.right() - 160, y, 160, 26), "как было", "reset", Tone::Ghost, false, true, Act::SCycle("title_off_reset"));
+        }
     }
 }
 

@@ -15,7 +15,7 @@ impl App {
             || self.st.dock_leave.is_some()
             || !self.st.dock.bounce.is_empty();
         // мигание курсора раз в 500 мс — не будим цикл 10 раз/с ради замка или поля ввода
-        let blink = self.st.field_focus.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher);
+        let blink = self.st.field_focus.is_some() || self.st.desk.renaming.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher);
         let ms = if fast { 100 } else if blink { 500 } else { 1000 };
         // текст песни с метками: следующий тик — к смене строки, а не через секунду
         let next = self.lyrics_live().then(|| self.st.lyrics.next_in(self.st.media.now_pos())).flatten().map(|s| (s * 1000.0) as u64 + 20);
@@ -69,6 +69,7 @@ impl App {
         let blink = (self.st.started.elapsed().as_millis() / 500).is_multiple_of(2);
         if blink != self.st.blink {
             self.st.blink = blink;
+            self.dirty(&SKind::DeskName);
             if self.st.field_focus.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher) {
                 self.dirty(&SKind::Modal);
                 self.dirty_where(|k| matches!(k, SKind::Widget(_) | SKind::Popup));

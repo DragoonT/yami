@@ -1,17 +1,18 @@
-// Заголовки окон в режиме «стол» (DE-режим на niri): над каждым плавающим окном — полоса во всю
-// ширину: значок, название, свернуть / развернуть (с сохранением исходной геометрии!) / закрыть.
-// Тащишь — едет окно (развёрнутое само восстанавливает размер под курсором), двойной клик —
-// развернуть/вернуть, ПКМ — меню окна. В правом нижнем углу — ручка размера.
-// Части, закрытые окнами выше, не рисуются и не ловят клики; при переносе к краям монитора и
-// уменьшении окна шапочка остаётся видимой и синхронно ждёт configure перед перерисовкой.
+// Заголовки окон в режиме «стол» (DE-режим на niri): шапка — верх рамки самого окна. Она заходит на окно ровно
+// на толщину рамки niri и закрывает её верхнюю линию своей того же цвета: окно и шапка обведены одной рамкой.
+// Тащишь — едет окно (развёрнутое само восстанавливает размер под курсором), двойной клик — развернуть/вернуть,
+// ПКМ — меню окна. В правом нижнем углу — ручка размера.
+// Шапка всегда там, где окно: уходит за край экрана и под бар вместе с ним и к экрану не прижимается. Упёрлось
+// окно (rein) — стоит и шапка. У программ со своей шапкой (titleOff: Discord, Steam, GNOME) второй не рисуем.
+// Части, закрытые баром и окнами выше, прозрачны и клики пропускают.
 
 use crate::app::{App, SKind, State, TITLE_H};
 use crate::font::PX;
-use crate::gfx::{BoxStyle, R};
+use crate::gfx::{C, R};
 use crate::icons;
 use crate::niri::Win;
 use crate::theme::CLEAR;
-use crate::ui::{Act, Cur, Tone, Ui};
+use crate::ui::{Act, Cur, Ui};
 use serde_json::json;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 use smithay_client_toolkit::shell::WaylandSurface;
@@ -30,17 +31,39 @@ fn stack(st: &State, out: &str) -> Vec<Win> {
     v
 }
 
+/// рамка, которую рисует композитор: на столько шапка заходит на окно
+fn lap(w: &Win) -> i32 {
+    (w.layout.inset.round() as i32).clamp(0, 16)
+}
+
+/// у этого окна наша шапка: плавает, не на весь экран, и своей у программы нет
+pub fn titled(st: &State, w: &Win) -> bool {
+    st.set.titlebars && w.floating && !w.fullscreen && !crate::games::listed(&st.set.title_off, &w.app_id)
+}
+
+/// на сколько шапка выше окна; без неё — нисколько
+fn head(st: &State, w: &Win) -> i32 {
+    if titled(st, w) { title_h(st) - lap(w) } else { 0 }
+}
+
+/// место шапки над окном
+fn bar_of(st: &State, w: &Win) -> R {
+    let (r, h) = (tile(w), head(st, w));
+    R::new(r.x, r.y - h, r.w, h + lap(w))
+}
+
 fn tile(w: &Win) -> R {
     let (x, y) = w.layout.pos.unwrap_or((0.0, 0.0));
     R::new(x.round() as i32, y.round() as i32, w.layout.size.0.round() as i32, w.layout.size.1.round() as i32)
 }
 
-/// верхнее плавающее окно под точкой монитора вместе с его шапкой; под полноэкранным никого не берём
-pub fn window_at(st: &State, (ow, oh): (i32, i32), top: i32, out: &str, (x, y): (i32, i32)) -> Option<u64> {
-    let th = if st.set.titlebars { title_h(st) } else { 0 };
+/// верхнее плавающее окно под точкой монитора вместе с его шапкой и левый верхний угол того и другого;
+/// под полноэкранным никого не берём
+pub fn window_at(st: &State, out: &str, (x, y): (i32, i32)) -> Option<(u64, (i32, i32))> {
     let hit = |r: R| r.contains(x as f64, y as f64);
-    let w = stack(st, out).into_iter().rev().find(|w| hit(tile(w)) || (th > 0 && clamp_bar(tile(w), th, ow, oh, top).is_some_and(hit)))?;
-    (w.floating && !w.fullscreen).then_some(w.id)
+    let w = stack(st, out).into_iter().rev().find(|w| hit(tile(w)) || (titled(st, w) && hit(bar_of(st, w))))?;
+    let r = tile(&w);
+    (w.floating && !w.fullscreen).then_some((w.id, (r.x, r.y - head(st, &w))))
 }
 
 /// высота полосы заголовка с учётом выбранного стиля
@@ -80,86 +103,82 @@ pub(crate) fn visible(bar: R, above: &[R]) -> Vec<R> {
     parts
 }
 
-/// прижать прямоугольник полосы заголовка в границы монитора (без отрицательных margin в layer-shell)
-pub(crate) fn clamp_bar(tr: R, th: i32, ow: i32, oh: i32, bar_top: i32) -> Option<R> {
-    if tr.w <= 0 || tr.h <= 0 || ow <= 0 || oh <= 0 {
-        return None;
+/// сколько окна по ширине и высоте остаётся на экране, как далеко его ни утащи. Чуть больше, чем требует сам
+/// niri (75): упор наш, и окно с шапкой останавливаются вместе
+const KEEP: i32 = 80;
+
+/// куда можно поставить левый верхний угол окна с шапкой размером w×h: не выше рабочей области, а с остальных
+/// сторон на экране остаётся край, за который окно можно вернуть
+fn rein(area: R, (w, h): (i32, i32), (x, y): (i32, i32)) -> (i32, i32) {
+    let (kw, kh) = (KEEP.min(w), KEEP.min(h));
+    (x.clamp(area.x - w + kw, (area.right() - kw).max(area.x - w + kw)), y.clamp(area.y, (area.bottom() - kh).max(area.y)))
+}
+
+/// верх рамки: боковины и верх толщиной b, углы — как у окна (скругление) или срезаны клеткой; низ открыт в окно
+fn frame(ui: &mut Ui, (w, h): (i32, i32), b: i32, rad: i32, line: C, bg: C) {
+    let (r, i) = (R::new(0, 0, w, h), R::new(b, b, w - 2 * b, h - b));
+    if rad > 0 {
+        ui.cv.push_clip(r);
+        ui.cv.rounded(R::new(0, 0, w, h + rad + b), rad + b, line);
+        ui.cv.rounded(R::new(i.x, i.y, i.w, i.h + rad), rad, bg);
+        ui.cv.pop_clip();
+        return;
     }
-    // если окно сдвинуто к самому верху, полоса прижимается к нижней границе бара (не уходит в минус!)
-    let y = (tr.y - th).clamp(bar_top.max(0), (oh - th).max(0));
-    let x0 = tr.x.clamp(0, (ow - 1).max(0));
-    let x1 = tr.right().clamp(x0, ow);
-    let w = (x1 - x0).max(88.min(ow - x0));
-    if w < 48 || y >= oh {
-        return None;
+    ui.cv.fill(r, line);
+    ui.cv.fill(i, bg);
+    if ui.cv.style.corners == yami_px::style::Corners::Square {
+        return;
     }
-    Some(R::new(x0, y, w, th))
+    for (x, ix) in [(0, i.x), (w - 2, i.right() - 2)] {
+        ui.cv.set(R::new(x, 0, 2, 2), CLEAR);
+        ui.cv.fill(R::new(ix, b, 2, 2), if b > 0 { line } else { bg });
+    }
 }
 
 pub fn draw(ui: &mut Ui, st: &State, id: u64, w: i32, h: i32) {
     let t = ui.t;
     let Some(win) = st.niri.win(id) else { return };
-    let r = R::new(0, 0, w, h);
-    let focused = win.focused;
-    let maximized = st.saved_max.contains_key(&id);
-    let accent_bar = st.set.title_style == "accent" && focused;
-    let bg = if accent_bar {
-        t.blood.lerp(t.panel, 0.35)
-    } else if focused {
-        t.panel
-    } else {
-        t.bg.lerp(t.panel, 0.5)
-    };
-    ui.cv.pxbox(r, &BoxStyle::new(bg, if focused { t.red } else { t.border }).bevel(true));
-    if focused {
-        ui.cv.fill(R::new(2, h - 3, (w - 4).max(0), 1), t.ember.fade(0.75));
-    }
-    ui.zone(r, Act::TDrag(id), Cur::Default);
+    let on = win.focused;
+    let b = lap(win);
+    let bg = if st.set.title_style == "accent" && on { t.blood.lerp(t.panel, 0.35) } else if on { t.panel } else { t.bg.lerp(t.panel, 0.5) };
+    frame(ui, (w, h), b, st.set.num("win_radius"), if on { t.red } else { t.border }, bg);
+    // внутри рамки; нижняя строка — волосок между шапкой и окном одного с ней цвета
+    let r = R::new(b, b, w - 2 * b, h - b - 1);
+    ui.cv.fill(R::new(r.x, r.bottom(), r.w, 1), bg.lerp(t.border, 0.6));
+    ui.zone(R::new(0, 0, w, h), Act::TDrag(id), Cur::Default);
 
-    let bw = if w < 140 { 20 } else { 24 };
-    let btns = 3 * (bw + 2);
-    let left_btns = st.set.title_left;
-    let max_icon = if maximized { "restore" } else { "max" };
-    let btn_specs = if left_btns {
-        [("close", Act::TClose(id), Tone::Danger), (max_icon, Act::TMax(id), Tone::Ghost), ("min", Act::TMin(id), Tone::Ghost)]
-    } else {
-        [("min", Act::TMin(id), Tone::Ghost), (max_icon, Act::TMax(id), Tone::Ghost), ("close", Act::TClose(id), Tone::Danger)]
-    };
-
-    let mut bx = if left_btns { 4 } else { (w - btns - 2).max(2) };
-    for (icon, act, tone) in btn_specs {
-        let br = R::new(bx, 3, bw, (h - 6).max(14));
-        let hov = ui.hover(br);
-        if tone == Tone::Danger && hov {
-            ui.cv.pxbox(br, &BoxStyle::new(t.blood, t.ember).bevel(true));
-            ui.cv.icon_in(icon, br, 2, yami_px::theme::contrast_fg(t.blood));
-            ui.zone(br, act, Cur::Pointer);
-        } else {
-            ui.button(br, "", icon, Tone::Ghost, false, true, act);
+    let max = if st.saved_max.contains_key(&id) { "restore" } else { "max" };
+    // от края к середине; узкому окну хватает «закрыть»
+    let all = [("close", Act::TClose(id)), (max, Act::TMax(id)), ("min", Act::TMin(id))];
+    let bw = if r.w < 220 { 24 } else { 30 };
+    let n = if r.w < 150 { 1 } else { 3 };
+    let left = st.set.title_left;
+    for (i, (icon, act)) in all.into_iter().take(n).enumerate() {
+        let i = i as i32;
+        let q = R::new(if left { r.x + i * bw } else { r.right() - (i + 1) * bw }, r.y, bw, r.h);
+        let hov = ui.hover(q);
+        let fill = if icon == "close" { t.blood } else { bg.lerp(t.selection, 0.8).lerp(t.text, 0.06) };
+        if hov {
+            ui.cv.fill(q, fill);
         }
-        bx += bw + 2;
+        let c = if hov { yami_px::theme::contrast_fg(fill) } else if on { t.text_dim } else { t.text_faint };
+        ui.cv.icon_in(icon, q, 2, c);
+        ui.zone(q, act, Cur::Pointer);
     }
 
-    let mut x = if left_btns { btns + 10 } else { 6 };
-    let right_limit = if left_btns { w - 8 } else { (w - btns - 8).max(x) };
-    // на узких окнах скрываем ручку-точки и иконку, чтобы кнопки и заголовок не наезжали друг на друга
-    if right_limit - x > 90 && !left_btns {
-        for i in 0..6 {
-            ui.cv.fill(R::new(x + (i % 2) * 4, h / 2 - 5 + (i / 2) * 4, 2, 2), if focused { t.red } else { t.dim });
-        }
-        x += 14;
-    }
-    if right_limit - x > 56 {
+    let btns = n as i32 * bw;
+    let (mut x, end) = if left { (r.x + btns + 8, r.right() - 8) } else { (r.x + 8, r.right() - btns - 6) };
+    if end - x > 48 {
         let icon = icons::icon_for(&st.apps, &win.app_id);
-        ui.app_icon(&icon, x, (h - 16) / 2, 16, if focused { 1.0 } else { 0.65 });
-        x += 22;
+        ui.app_icon(&icon, x, r.y + (r.h - 16) / 2, 16, if on { 1.0 } else { 0.6 });
+        x += 23;
     }
-    if right_limit > x + 8 {
+    if end > x + 8 {
         let title = if win.title.is_empty() { &win.app_id } else { &win.title };
-        ui.text_in(PX, R::new(x, 0, right_limit - x, h - 1), title, if focused { t.text_hi } else { t.text_dim });
+        ui.cv.text_in(ui.f, PX, R::new(x, r.y, end - x, r.h), title, if on { t.text_hi } else { t.text_dim });
     }
 
-    // закрытые чужими окнами места — прозрачные
+    // закрытые баром и чужими окнами места — прозрачные
     if let Some(s) = st.titles.get(&id) {
         for c in &s.covered {
             ui.cv.set(*c, CLEAR);
@@ -178,16 +197,16 @@ fn grip_of(tr: R) -> R {
     R::new(tr.right() - GRIP_IN, tr.bottom() - GRIP_IN, GRIP, GRIP)
 }
 
-/// ручка: три пиксельные диагонали, как у старых окон; у активного — акцентом
+/// ручка: три пиксельные диагонали, как у старых окон. Видна только под курсором: рядом с рамкой окна она бы парила
 pub fn draw_grip(ui: &mut Ui, st: &State, id: u64, w: i32, h: i32) {
-    let t = ui.t;
-    let Some(win) = st.niri.win(id) else { return };
-    let hov = ui.hover(R::new(0, 0, w, h));
-    let c = if hov { t.text_hi } else if win.focused { t.red } else { t.dim };
-    for d in 0..3 {
-        for k in 0..=d {
-            let (x, y) = (w - 4 - k * 4, h - 4 - (d - k) * 4);
-            ui.cv.fill(R::new(x, y, 2, 2), c);
+    if st.niri.win(id).is_none() {
+        return;
+    }
+    if ui.hover(R::new(0, 0, w, h)) {
+        for d in 0..3 {
+            for k in 0..=d {
+                ui.cv.fill(R::new(w - 4 - k * 4, h - 4 - (d - k) * 4, 2, 2), ui.t.red);
+            }
         }
     }
     ui.zone(R::new(0, 0, w, h), Act::TSize(id), Cur::Resize);
@@ -202,6 +221,8 @@ pub fn draw_grip(ui: &mut Ui, st: &State, id: u64, w: i32, h: i32) {
 pub struct TitleGeo {
     pub covered: Vec<R>,
     pub grip_covered: Vec<R>,
+    /// с какой высоты окно уже спускали из-под бара
+    pub pushed: Option<i32>,
 }
 
 /// поверхность заголовка или ручки, которую надо поставить
@@ -213,9 +234,9 @@ struct Want {
     cov: Vec<R>,
 }
 
-/// что из r видно над окнами выше (в координатах r) и что закрыто
-fn piece(id: u64, out: &str, r: R, above: &[R]) -> Option<Want> {
-    let vis = visible(r, above);
+/// что из r видно на экране над окнами выше (в координатах r) и что закрыто
+fn piece(id: u64, out: &str, r: R, screen: R, above: &[R]) -> Option<Want> {
+    let vis = visible(r.inter(&screen), above);
     if vis.is_empty() {
         return None;
     }
@@ -260,7 +281,8 @@ pub fn draw_snap(ui: &mut Ui, w: i32, h: i32) {
 }
 
 impl App {
-    /// рабочая область монитора (без бара и закреплённого дока) для идеального «развернуть» в DE
+    /// рабочая область монитора: без бара и закреплённого дока. Парящий бар стоит с отступом — с тем же отступом
+    /// от него и от краёв встают развёрнутые окна: их рамка не сливается с его кромкой
     pub fn work_area(&self, out: &str) -> R {
         let (ow, oh) = self.output_size(out);
         let (mut bt, mut br, mut bb, mut bl) = self.bar_reserve(out);
@@ -273,6 +295,8 @@ impl App {
                 _ => bb = bb.max(ds),
             }
         }
+        let air = if self.st.set.bar_float { self.st.set.num("bar_margin") } else { 0 };
+        let (bt, br, bb, bl) = (bt + air, br + air, bb + air, bl + air);
         R::new(bl, bt, (ow - bl - br).max(MIN_W), (oh - bt - bb).max(MIN_H + TITLE_H))
     }
 
@@ -292,86 +316,139 @@ impl App {
             .find(|x| Some(x.id) == w.ws)
             .map(|x| x.output.clone())
             .unwrap_or_else(|| self.focus_out());
-        // SetFixed у niri — от рабочей области (без бара), а места окон в событиях — от края экрана
-        let area = self.work_area(&out);
-        if let Some((ox, oy, ow, oh)) = self.st.saved_max.remove(&id) {
-            // вернуть прежний размер и позицию
-            self.st.niri.act(json!({"SetWindowWidth": {"id": id, "change": {"SetFixed": ow.max(MIN_W)}}}));
-            self.st.niri.act(json!({"SetWindowHeight": {"id": id, "change": {"SetFixed": oh.max(MIN_H)}}}));
-            self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"SetFixed": (ox - area.x) as f64}, "y": {"SetFixed": (oy - area.y).max(title_h(&self.st)) as f64}}}));
+        if let Some((x, y, ow, oh)) = self.st.saved_max.remove(&id) {
+            self.de_size(id, (ow, oh));
+            let r = tile(&w);
+            self.de_shift(id, (x - r.x) as f64, (y - r.y) as f64);
             self.dirty_where(|k| matches!(k, SKind::Title(wid) if *wid == id));
             return;
         }
-        self.de_place(id, area, area);
+        let r = tile(&w);
+        self.de_place(id, self.work_area(&out), (r.x, r.y), (r.x, r.y));
     }
 
-    /// поставить плавающее окно в область `area` вместе с шапочкой; прежнее место помним — вернёт
-    /// «развернуть» ещё раз, а размер — и просто оттащив окно
-    fn de_place(&mut self, id: u64, area: R, work: R) {
-        let Some(tr) = self.st.niri.win(id).map(tile) else { return };
-        // шапки выключены — места под них не оставлять
-        let th = if self.st.set.titlebars { title_h(&self.st) } else { 0 };
-        if tr.w > 0 && tr.h > 0 {
-            self.st.saved_max.entry(id).or_insert((tr.x, tr.y, tr.w, tr.h));
+    /// sway рисует заголовки сам: в режиме «стол» — включить их у плавающих окон и дать цвета темы. Вне режима
+    /// его рамки и цвета не трогаем
+    fn sway_titles(&mut self) {
+        let on = self.st.niri.stacking && self.st.set.titlebars;
+        let mut cmd = String::new();
+        if on {
+            let t = self.st.t;
+            let hex = |c: C| format!("#{:06x}", c.0 & 0xff_ffff);
+            let row = |k: &str, line: C, bg: C, fg: C| format!("client.{k} {} {} {} {} {}; ", hex(line), hex(bg), hex(fg), hex(line), hex(line));
+            let dim = t.bg.lerp(t.panel, 0.5);
+            cmd += &row("focused", t.red, t.panel, t.text_hi);
+            for k in ["focused_inactive", "unfocused"] {
+                cmd += &row(k, t.border, dim, t.text_dim);
+            }
         }
-        let target_w = area.w.max(MIN_W);
-        let target_h = (area.h - th).max(MIN_H);
-        let target_x = area.x - work.x;
-        let target_y = area.y - work.y + th;
-        self.st.niri.act(json!({"SetWindowWidth": {"id": id, "change": {"SetFixed": target_w}}}));
-        self.st.niri.act(json!({"SetWindowHeight": {"id": id, "change": {"SetFixed": target_h}}}));
-        self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"SetFixed": target_x as f64}, "y": {"SetFixed": target_y as f64}}}));
+        let ids: Vec<u64> = self.st.niri.wins.iter().filter(|w| w.floating).map(|w| w.id).collect();
+        let border = if on { "normal 2" } else { "pixel 2" };
+        cmd += &ids.iter().map(|id| format!("[con_id={id}] border {border}; ")).collect::<String>();
+        // не менялось — не шлём; в «ленте» пишем один раз, на выходе из «стола»
+        if cmd == self.sway_deco || (!on && self.sway_deco.is_empty()) {
+            return;
+        }
+        let run = cmd.clone();
+        self.sway_deco = if on { cmd } else { String::new() };
+        if !run.is_empty() {
+            let _ = std::thread::Builder::new().name("sway-deco".into()).spawn(move || crate::sway::run(&run));
+        }
+    }
+
+    /// шапка над окнами этой программы: снять или вернуть (меню окна)
+    pub fn title_toggle(&mut self, id: u64) {
+        let Some(app) = self.st.niri.win(id).map(|w| w.app_id.to_lowercase()) else { return };
+        let off = &mut self.st.set.title_off;
+        if crate::games::listed(off, &app) {
+            let keep: Vec<&str> = off.split([',', ' ']).filter(|x| !x.is_empty() && !crate::games::listed(x, &app)).collect();
+            *off = keep.join(", ");
+        } else {
+            *off = if off.is_empty() { app } else { format!("{off}, {app}") };
+        }
+        self.settings_changed();
+        self.sync_titles();
+    }
+
+    /// размер окна вместе с рамкой: niri считает его без неё, и каждое «развернуть и вернуть» растило бы окно
+    fn de_size(&mut self, id: u64, (w, h): (i32, i32)) {
+        let b = 2 * self.st.niri.win(id).map_or(0, lap);
+        let (w, h) = (w - b, h - b);
+        self.st.niri.act(json!({"SetWindowWidth": {"id": id, "change": {"SetFixed": w.max(MIN_W)}}}));
+        self.st.niri.act(json!({"SetWindowHeight": {"id": id, "change": {"SetFixed": h.max(MIN_H)}}}));
+    }
+
+    /// сдвинуть плавающее окно. Всегда на разницу: начало отсчёта у niri — его рабочая область с отступами из
+    /// настроек, и места «от края экрана» в неё не переводятся
+    fn de_shift(&mut self, id: u64, dx: f64, dy: f64) {
+        if dx != 0.0 || dy != 0.0 {
+            self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"AdjustFixed": dx}, "y": {"AdjustFixed": dy}}}));
+        }
+    }
+
+    /// поставить плавающее окно, что сейчас в `at`, в область `area` вместе с шапочкой; прежнее место `home` помним —
+    /// вернёт «развернуть» ещё раз, а размер — и просто оттащив окно
+    fn de_place(&mut self, id: u64, area: R, at: (i32, i32), home: (i32, i32)) {
+        let Some(w) = self.st.niri.win(id) else { return };
+        let (tr, th) = (tile(w), head(&self.st, w));
+        if tr.w > 0 && tr.h > 0 {
+            self.st.saved_max.entry(id).or_insert((home.0, home.1, tr.w, tr.h));
+        }
+        self.de_size(id, (area.w, area.h - th));
+        self.de_shift(id, (area.x - at.0) as f64, (area.y + th - at.1) as f64);
         self.dirty_where(|k| matches!(k, SKind::Title(wid) if *wid == id));
     }
 
     pub fn sync_titles(&mut self) {
+        if self.st.niri.comp == crate::comp::Comp::Sway {
+            return self.sway_titles();
+        }
         // подчищаем сохранённые геометрии закрытых окон
         self.st.saved_max.retain(|id, _| self.st.niri.wins.iter().any(|w| w.id == *id));
         let on = self.st.niri.stacking && self.st.set.titlebars && !self.st.locked && !self.st.niri.overview && crate::comp::niri();
-        let th = title_h(&self.st);
+        let held = match self.press.as_ref().map(|p| &p.act) {
+            Some(Act::TDrag(id) | Act::TSize(id)) => Some(*id),
+            _ => None,
+        };
         let (mut titles, mut grips): (Vec<Want>, Vec<Want>) = (vec![], vec![]);
+        let mut low: Vec<(u64, i32, i32)> = vec![];
         if on {
             for out in self.output_names() {
                 let (ow, oh) = self.output_size(&out);
-                let top = self.bar_bottom(&out);
+                let screen = R::new(0, 0, ow, oh);
+                let top = self.work_area(&out).y;
+                let shell_bar = self.bar_rect(&out);
                 let wins = stack(&self.st, &out);
                 for (i, w) in wins.iter().enumerate() {
-                    if !w.floating {
-                        continue;
-                    }
                     let tr = tile(w);
-                    // прячем декор ТОЛЬКО у настоящих полноэкранных окон (игра/видео), но НЕ у развёрнутых в DE!
+                    // настоящий полный экран (игра, видео) — без декора; развёрнутое на «столе» — с ним
                     let true_fs = w.fullscreen || (tr.w >= ow && tr.h >= oh && tr.y <= 2);
-                    if tr.w <= 0 || tr.h <= 0 || true_fs {
+                    if !w.floating || tr.w <= 0 || tr.h <= 0 || true_fs {
                         continue;
                     }
-                    let above: Vec<R> = wins[i + 1..]
-                        .iter()
-                        .flat_map(|a| {
-                            let ar = tile(a);
-                            if a.floating && !a.fullscreen {
-                                let mut v = vec![ar];
-                                if let Some(ab) = clamp_bar(ar, th, ow, oh, top) {
-                                    v.push(ab);
-                                }
-                                v.push(grip_of(ar));
-                                v
-                            } else {
-                                vec![ar]
-                            }
-                        })
-                        .collect();
-                    if let Some(bar) = clamp_bar(tr, th, ow, oh, top) {
-                        titles.extend(piece(w.id, &out, bar, &above));
+                    let above: Vec<R> = shell_bar.into_iter().chain(wins[i + 1..].iter().flat_map(|a| {
+                        let deco = if titled(&self.st, a) { vec![bar_of(&self.st, a), grip_of(tile(a))] } else { vec![] };
+                        std::iter::once(tile(a)).chain(deco)
+                    })).collect();
+                    if titled(&self.st, w) {
+                        let bar = bar_of(&self.st, w);
+                        titles.extend(piece(w.id, &out, bar, screen, &above));
+                        if bar.y < top && held != Some(w.id) {
+                            low.push((w.id, tr.y, top - bar.y));
+                        }
                     }
                     // у развёрнутого окна ручка размера не нужна
                     if !self.st.saved_max.contains_key(&w.id) {
-                        let g = grip_of(tr);
-                        if g.x >= 0 && g.y >= 0 && g.x < ow && g.y < oh {
-                            grips.extend(piece(w.id, &out, g, &above));
-                        }
+                        grips.extend(piece(w.id, &out, grip_of(tr), screen, &above));
                     }
                 }
+            }
+        }
+        // шапка ушла под бар (окно открылось или само сдвинулось вверх) — окно ниже. Раз на каждое место: если
+        // композитор его не подвинул, не просим снова
+        for (id, y, d) in low {
+            if self.st.titles.entry(id).or_default().pushed.replace(y) != Some(y) {
+                self.de_shift(id, 0.0, d as f64);
             }
         }
         let (mut by_title, mut by_grip) = (None, None);
@@ -453,7 +530,8 @@ impl App {
         }
     }
 
-    /// тянем ручку: окно растёт/сжимается вслед за мышкой, а ширина шапочки плавно синхронизируется
+    /// тянем ручку: окно растёт и сжимается за мышкой, шапка — по событиям niri, то есть за самим окном (программа
+    /// может отказаться от размера: терминал меняет его целыми буквами)
     pub fn grip_drag(&mut self, win: u64, sid: u32, start: (i32, i32), dx: f64, dy: f64) {
         let Some((x0, y0)) = self.st.niri.win(win).and_then(|w| w.layout.pos) else { return };
         let dx = dx.round().max((x0.round() as i32 + MIN_W - GRIP_IN - start.0) as f64);
@@ -468,19 +546,6 @@ impl App {
         let gx = (start.0 + dx as i32).max(0);
         let gy = (start.1 + dy as i32).max(0);
         self.drag_follow(sid, gx, gy);
-        // синхронно подстраиваем ширину шапочки при уменьшении/увеличении окна, чтобы она не отставала и не пропадала
-        let nw = (gx + GRIP_IN - x0.round() as i32).max(MIN_W);
-        let th = title_h(&self.st);
-        if let Some(tsid) = self.surfs.iter().find(|(_, s)| s.kind == SKind::Title(win)).map(|(i, _)| *i) {
-            if let Some(ts) = self.surfs.get_mut(&tsid) {
-                let target = (nw, th);
-                if (ts.w, ts.h) != target && ts.pending_size != Some(target) {
-                    ts.pending_size = Some(target);
-                    ts.layer.set_size(nw as u32, th as u32);
-                    ts.layer.commit();
-                }
-            }
-        }
         if let Some(g) = self.st.titles.get_mut(&win) {
             g.grip_covered.clear();
         }
@@ -491,6 +556,9 @@ impl App {
         let (mx, my) = (dx - sent.0, dy - sent.1);
         if mx == 0.0 && my == 0.0 {
             return None;
+        }
+        if self.tdrag_from.is_none() {
+            self.tdrag_from = self.st.niri.win(win).map(|w| (tile(w).x, tile(w).y));
         }
         self.tdrag = Some((win, (dx, dy)));
         Some((mx, my))
@@ -514,10 +582,10 @@ impl App {
                 let (sx, sy) = (keep_under(p.ax as i32 - tr.x, tr.w, ow.max(MIN_W)), keep_under(p.ay as i32 - tr.y, tr.h, oh.max(MIN_H)));
                 start = (start.0 + sx, start.1 + sy);
                 p.start = start;
-                self.st.niri.act(json!({"MoveFloatingWindow": {"id": win, "x": {"AdjustFixed": sx as f64}, "y": {"AdjustFixed": sy as f64}}}));
+                self.tdrag_from = Some((tr.x + sx, tr.y + sy));
+                self.de_shift(win, sx as f64, sy as f64);
             }
-            self.st.niri.act(json!({"SetWindowWidth": {"id": win, "change": {"SetFixed": ow.max(MIN_W)}}}));
-            self.st.niri.act(json!({"SetWindowHeight": {"id": win, "change": {"SetFixed": oh.max(MIN_H)}}}));
+            self.de_size(win, (ow, oh));
             if let Some(s) = self.surfs.get_mut(&sid) {
                 let th = title_h(&self.st);
                 let target = (ow.max(MIN_W), th);
@@ -526,24 +594,35 @@ impl App {
                 s.layer.commit();
             }
         }
-        let (dx, dy) = (dx.round(), dy.round());
-        let Some((mx, my)) = self.drag_step(win, dx, dy) else { return };
-        self.st.niri.act(json!({"MoveFloatingWindow": {"id": win, "x": {"AdjustFixed": mx}, "y": {"AdjustFixed": my}}}));
-        let min_y = self
-            .surfs
-            .get(&sid)
-            .map(|s| self.bar_bottom(&s.output))
-            .unwrap_or(0);
-        let nx = (start.0 + dx as i32).max(0);
-        let ny = (start.1 + dy as i32).max(min_y);
-        self.drag_follow(sid, nx, ny);
+        let Some(w) = self.st.niri.win(win) else { return };
+        let (tr, th) = (tile(w), head(&self.st, w));
+        // упор считаем сами и одинаково для окна и шапки: у края они останавливаются вместе
+        let (x, y) = rein(self.niri_area(w), (tr.w, tr.h + th), (start.0 + dx.round() as i32, start.1 + dy.round() as i32));
+        let Some((mx, my)) = self.drag_step(win, (x - start.0) as f64, (y - start.1) as f64) else { return };
+        self.de_shift(win, mx, my);
+        self.drag_follow(sid, x, y);
         if let Some(g) = self.st.titles.get_mut(&win) {
             g.covered.clear();
         }
     }
 
+    /// рабочая область, в которой двигается окно: ещё и без отступов у краёв (настройки → окна) — их вычитает niri
+    fn niri_area(&self, w: &Win) -> R {
+        let a = self.work_area(&self.out_of(w));
+        let s = &self.st.set;
+        let pad = |k: &str| (s.num(k) - s.num("win_gap")).max(0);
+        let (l, r, b) = (pad("win_left"), pad("win_right"), pad("win_bottom"));
+        R::new(a.x + l, a.y, (a.w - l - r).max(MIN_W), (a.h - b).max(MIN_H))
+    }
+
+    /// монитор окна
+    fn out_of(&self, w: &Win) -> String {
+        self.st.niri.ws.iter().find(|x| Some(x.id) == w.ws).map(|x| x.output.clone()).unwrap_or_else(|| self.focus_out())
+    }
+
     /// окно тащат, курсор в (x, y) экрана: у края — показать, куда оно встанет
     pub fn title_snap(&mut self, sid: u32, x: f64, y: f64) {
+        self.tdrag_at = (x as i32, y as i32);
         let Some(out) = self.surfs.get(&sid).map(|s| s.output.clone()).or_else(|| self.hold_out()).filter(|_| self.st.set.title_snap) else { return };
         let to = snap_zone(self.work_area(&out), self.output_size(&out), (x as i32, y as i32));
         if to == self.st.snap {
@@ -559,51 +638,38 @@ impl App {
     }
 
     pub fn title_drag_end(&mut self, win: u64) {
-        if let Some(r) = self.st.snap.take() {
-            for s in self.find(&SKind::Snap) {
-                self.destroy(s);
-            }
-            self.tdrag = None;
-            let work = self.st.niri.win(win).map(|w| w.ws).and_then(|id| self.st.niri.ws.iter().find(|x| Some(x.id) == id)).map(|x| self.work_area(&x.output));
-            self.de_place(win, r, work.unwrap_or(r));
-            self.sync_titles();
-            return;
+        let sent = self.tdrag.take().filter(|t| t.0 == win).map(|t| t.1);
+        let snap = self.st.snap.take();
+        for s in self.find(&SKind::Snap) {
+            self.destroy(s);
         }
-        if self.tdrag.map(|t| t.0) == Some(win) {
-            self.tdrag = None;
-        }
-        // заголовок не должен уехать под бар: окно — ниже
-        if let Some(w) = self.st.niri.win(win) {
-            let top = self.win_top(w);
-            if let Some((_, y)) = w.layout.pos {
-                if (y as i32) < top {
-                    self.st.niri.act(json!({"MoveFloatingWindow": {"id": win, "x": {"AdjustFixed": 0.0}, "y": {"AdjustFixed": (top - y as i32) as f64}}}));
-                }
-            }
+        // где окно на деле: событие о последнем сдвиге могло ещё не прийти
+        let from = self.tdrag_from.take();
+        if let (Some(r), Some(f), Some(d)) = (snap, from, sent) {
+            self.de_place(win, r, (f.0 + d.0 as i32, f.1 + d.1 as i32), f);
+        } else if sent.is_some() {
+            self.title_cross(win);
         }
         self.sync_titles();
     }
 
-    fn win_top(&self, w: &Win) -> i32 {
-        let out = self.st.niri.ws.iter().find(|x| Some(x.id) == w.ws).map(|x| x.output.clone()).unwrap_or_else(|| self.focus_out());
-        self.bar_bottom(&out) + title_h(&self.st)
+    pub fn grip_drag_end(&mut self) {
+        (self.tdrag, self.tdrag_from) = (None, None);
+        self.sync_titles();
     }
 
-    /// новое плавающее окно под самым баром — сдвинуть, чтобы заголовок поместился
-    pub fn fit_title(&mut self, id: u64) {
-        if !(self.st.niri.stacking && self.st.set.titlebars && !self.st.locked && !self.st.niri.overview && crate::comp::niri()) {
-            return;
-        }
-        if let Some(w) = self.st.niri.win(id) {
-            if w.fullscreen {
-                return;
-            }
-            let top = self.win_top(w);
-            if let Some((_, y)) = w.layout.pos {
-                if (y as i32) < top && w.floating {
-                    self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"AdjustFixed": 0.0}, "y": {"AdjustFixed": (top - y as i32) as f64}}}));
-                }
-            }
+    /// окно бросили, когда курсор был на соседнем мониторе: niri держит плавающее окно на его столе — перенести
+    fn title_cross(&mut self, win: u64) {
+        let Some(from) = self.st.niri.win(win).map(|w| self.out_of(w)) else { return };
+        let o = self.output_pos(&from);
+        let p = (o.0 + self.tdrag_at.0, o.1 + self.tdrag_at.1);
+        let to = self.output_names().into_iter().find(|n| {
+            let ((x, y), (w, h)) = (self.output_pos(n), self.output_size(n));
+            R::new(x, y, w, h).contains(p.0 as f64, p.1 as f64)
+        });
+        if let Some(to) = to.filter(|n| *n != from) {
+            self.st.niri.act(json!({"MoveWindowToMonitor": {"id": win, "output": to}}));
+            self.st.niri.act(json!({"FocusWindow": {"id": win}}));
         }
     }
 }
@@ -637,17 +703,25 @@ mod tests {
     }
 
     #[test]
-    fn clamp_bar_keeps_titlebar_visible_at_negative_and_top_edges() {
-        // окно утащили вверх и частично за левый край
-        let b = clamp_bar(R::new(-120, 10, 400, 300), 26, 1920, 1080, 32).expect("bar");
-        assert_eq!(b.x, 0);
-        assert_eq!(b.y, 32);
-        assert_eq!(b.w, 280);
-        assert_eq!(b.h, 26);
+    fn a_window_and_its_titlebar_stop_together_at_the_edges() {
+        let a = R::new(0, 38, 1920, 1042);
+        let at = |x, y| rein(a, (400, 324), (x, y));
+        assert_eq!(at(100, 200), (100, 200));
+        // вбок — пока на экране остаётся край, вверх — до бара, вниз — пока видна шапка
+        assert_eq!(at(-900, 200), (-320, 200));
+        assert_eq!(at(3000, 200), (1840, 200));
+        assert_eq!(at(100, -50), (100, 38));
+        assert_eq!(at(100, 2000), (100, 1000));
+        // окно уже запаса целиком остаётся на экране
+        assert_eq!(rein(a, (60, 60), (-500, 5000)), (0, 1020));
+    }
 
-        // окно уменьшено до узкого размера — ширина сохраняется и остаётся >= 88
-        let narrow = clamp_bar(R::new(100, 100, 160, 120), 26, 1920, 1080, 32).expect("narrow");
-        assert_eq!(narrow, R::new(100, 74, 160, 26));
+    #[test]
+    fn off_screen_part_of_a_titlebar_takes_no_input() {
+        let p = piece(1, "x", R::new(-100, 60, 300, 26), R::new(0, 0, 1920, 1080), &[R::new(0, 0, 1920, 70)]).unwrap();
+        // координаты — от самой шапки: слева 100 точек за экраном, сверху 10 под баром
+        assert_eq!(p.vis, vec![R::new(100, 10, 200, 16)]);
+        assert!(piece(1, "x", R::new(-300, 60, 300, 26), R::new(0, 0, 1920, 1080), &[]).is_none());
     }
 
     #[test]

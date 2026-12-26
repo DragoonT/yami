@@ -32,6 +32,15 @@ pub(crate) fn id_regexes(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// app-id есть в списке из поля настроек (те же правила: «steam*» — начало имени); регистр не важен
+pub fn listed(list: &str, app_id: &str) -> bool {
+    let id = app_id.to_lowercase();
+    user_ids(&list.to_lowercase()).iter().any(|u| match u.strip_suffix('*') {
+        Some(p) => !p.is_empty() && id.starts_with(p),
+        None => id == *u,
+    })
+}
+
 /// это игра? (по app-id)
 pub fn is_game(set: &crate::config::Settings, app_id: &str) -> bool {
     app_id.starts_with("steam_app_")
@@ -82,6 +91,7 @@ pub fn kdl(set: &crate::config::Settings, yami: bool, l: &mut Vec<String>) {
         env.push("    MESA_SHADER_CACHE_MAX_SIZE \"12G\"".into());
     }
     crate::gameboost::env_kdl(set, &mut env);
+    env.extend(crate::portals::env(set).iter().map(|(k, v)| format!("    {k} \"{v}\"")));
     if !env.is_empty() {
         l.push("environment {".into());
         l.append(&mut env);

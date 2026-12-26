@@ -269,7 +269,9 @@ pub fn draw_card(ui: &mut Ui, n: &Note, r: R, close: bool) {
 pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let t = ui.t;
     let Some((kind, _)) = st.osd else { return };
-    let fr = R::new(0, 0, w - 4, h - 4);
+    // у раскладки поля вокруг клавиши равны со всех сторон: ей хватает панели пониже
+    let short = if kind == "layout" { 4 } else { 0 };
+    let fr = R::new(0, 0, w - 4, h - 4 - short);
     ui.cv.pxbox(fr, &BoxStyle::new(t.glass_panel(), t.border).shadow(4));
     if kind == "volume" {
         let a = &st.audio;
@@ -301,15 +303,15 @@ pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, h: i32) {
         ui.text_in(PX, R::new(34, 8, fr.w - 46, 20), if on { "тачпад включён" } else { "тачпад выключен" }, t.text);
         ui.cv.gauge(R::new(12, 34, fr.w - 24, 10), 20, if on { 1.0 } else { 0.0 }, t.red, t.surface_hi.lerp(t.border, 0.45), 2);
     } else {
-        let b = R::new(10, 12, 44, 32);
+        let b = R::new(10, 10, 44, 32);
         ui.cv.pxbox(b, &BoxStyle::new(t.red, t.ember).bevel(true));
         ui.text_center(font::PX24, b, &st.niri.kb_short(), t.on_accent);
         let name = st.niri.kb_names.get(st.niri.kb_idx).cloned().unwrap_or_default();
-        ui.text_in(PX, R::new(66, 10, fr.w - 76, 20), &name, t.text);
+        ui.text_in(PX, R::new(66, 9, fr.w - 76, 20), &name, t.text);
         let mut x = 66;
         for i in 0..st.niri.kb_names.len() {
             let on = i == st.niri.kb_idx;
-            ui.cv.fill(R::new(x, 36, if on { 16 } else { 8 }, 4), if on { t.red } else { t.border });
+            ui.cv.fill(R::new(x, 35, if on { 16 } else { 8 }, 4), if on { t.red } else { t.border });
             x += if on { 20 } else { 12 };
         }
     }

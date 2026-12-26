@@ -194,6 +194,10 @@ impl App {
                 }
             }
             Msg::CastPicked(id) => self.cast_picked(id),
+            Msg::PortalTest(r) => {
+                self.st.portal_test = Some(r);
+                self.dirty(&SKind::Modal);
+            }
             Msg::CastWho(stream, who) => {
                 if let Some(c) = self.st.niri.casts.iter_mut().find(|c| c.stream == stream) {
                     c.who = who;
@@ -305,8 +309,6 @@ impl App {
     }
 
     pub(crate) fn on_new_window(&mut self, id: u64) {
-        // в режиме «стол»: под заголовок нужно место сверху
-        self.fit_title(id);
         self.session_place(id);
     }
 }

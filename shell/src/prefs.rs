@@ -93,7 +93,7 @@ impl App {
         self.write_palette();
         self.write_fx();
         self.side_sync();
-        crate::agents::write_portals(&self.st.set);
+        self.portals_sync();
         self.sync_wall();
         self.fx_sync();
         crate::keys::write(&self.st.set);

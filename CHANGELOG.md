@@ -55,6 +55,9 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- **File dialogs of yami-files open right after the switch is turned on**: the portal service used to read its config only at login, so the old dialog kept coming. One switch now turns everything on, «check» opens a real dialog, and `yami doctor` names a service that works by an old config.
+- **Desk-mode title bars are part of the window**: one frame around both, no double lines, and the bar goes past the screen edge and under the shell bar together with its window. Apps with a header of their own (Discord, Steam, GNOME) get none (`titleOff`). Maximize, snap and restore keep the exact size and place, and sway draws its title bars in the theme colours.
+- **Renaming on the desktop takes the keyboard at once**, from the menu and by F2; a click elsewhere accepts the name, Esc cancels. The trash is no longer highlighted all the time: a full one has its own icon.
 - A font that is no longer used gives its memory back for real, and a regular font is no longer held in memory twice (Monocraft took 31 MB each time).
 - **A correct password refused when installing modules**: a wrong one was tried several times at once, and the system locked the account for ten minutes. Now it is one try, the shell says how long the lock lasts, and password fields show the layout and Caps Lock.
 - **The wheel turned the volume up without end** (285 % and more). It stops at 100 %, or at 150 % with the boost on.

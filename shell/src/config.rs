@@ -418,6 +418,8 @@ pub struct Settings {
     pub title_left: bool,
     /// «стол»: окно, поднесённое к краю экрана, встаёт в половину, четверть или на весь экран
     pub title_snap: bool,
+    /// app-id программ со своей шапкой, через запятую («org.gnome.*» — все с этим началом): наша над ними не нужна
+    pub title_off: String,
     /// значки рабочего стола DE (файлы, папки и ярлыки из ~/Desktop)
     pub desk_icons: bool,
     /// папка рабочего стола (пусто — ~/Desktop / XDG DESKTOP)
@@ -906,6 +908,10 @@ const RETIRED: &[&str] = &["appThemes", "shotDir", "shotCopy", "shotSave", "shot
 
 pub const MEDIA_VIEWS: &[(&str, &str)] = &[("cover", "обложка"), ("both", "обложка и текст"), ("lyrics", "текст"), ("minimal", "коротко")];
 
+/// программы, которые рисуют шапку с кнопками сами, что им ни говори: Discord и его клиенты, Electron-редакторы,
+/// Steam, Spotify, всё на libadwaita
+pub const TITLE_OFF: &str = "discord, vesktop, equibop, legcord, webcord, spotify, steam, code, code-oss, codium, vscodium, cursor, antigravity, windsurf, obsidian, dev.zed.*, org.gnome.*";
+
 /// числа в пикселях, что меняются стрелками в настройках: ключ, от, до, шаг
 pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("win_gap", 0, 64, 2),
@@ -985,6 +991,7 @@ impl Default for Settings {
             title_style: "classic".into(),
             title_left: false,
             title_snap: true,
+            title_off: TITLE_OFF.into(),
             desk_icons: false,
             desk_dir: String::new(),
             desk_icon_size: 44,
@@ -1364,6 +1371,7 @@ impl Settings {
         // app-id: то, что бывает в app-id, и разделители списка
         let ids = |s: &mut String| s.retain(|c| c.is_alphanumeric() || "._-*!+, ".contains(c));
         ids(&mut self.float_apps);
+        ids(&mut self.title_off);
         ids(&mut self.cast_hide);
         ids(&mut self.game_apps);
         self.kb_switch.retain(|c| c.is_ascii_alphanumeric() || "_:,()-".contains(c));
@@ -1976,6 +1984,12 @@ impl Settings {
         self.float_kdl(&mut l);
         self.layout_kdl(&mut l);
         self.corners_kdl(&mut l);
+        if self.stacking {
+            // окно и шапка (поверхность шелла) едут за мышью вместе: пружина niri оставляла бы окно позади
+            l.push("// desk mode: windows follow the pointer at once, together with their title bars".into());
+            l.push("animations {\n    window-movement { off; }\n    window-resize { off; }\n}".into());
+            l.push(String::new());
+        }
         crate::games::kdl(self, lvl > 0, &mut l);
         crate::skwd::kdl(self, &mut l);
         crate::curtain::kdl(lvl, curtain, self.notif_cast, &mut l);

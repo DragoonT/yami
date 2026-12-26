@@ -313,6 +313,7 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 | `titlebars` | `true` | title bars and the resize corner in desk mode. Desk mode focuses a window on click (and raises it); focus follows the mouse only in tiling |
 | `titleStyle`, `titleLeft` | `"classic"`, `false` | desk-mode titlebar look (`classic`, `compact`, `accent`) and left-side window buttons |
 | `titleSnap` | `true` | desk mode: a window dragged to a screen edge takes a half (sides), a quarter (corners) or the whole work area (top) |
+| `titleOff` | Discord, Steam, Spotify, GNOME apps, Electron editors | app-ids that draw a header themselves and get no yami title bar, comma separated (`org.gnome.*` takes every id with that start); the window menu switches it for one app |
 | `deskIcons`, `deskDir` | `false`, `""` | show real desktop icons (`~/Desktop` or custom folder) on `Layer::Bottom` with `inotify` watching, multi-selection, keyboard, drag-and-drop between the desktop, dock and windows, file clipboard, undo and RMB menus |
 | `deskIconSize`, `deskGrid` | `44`, `96` | desktop icon size (28–72 px) and grid cell size (76–148 px) |
 | `deskAlign`, `deskSort` | `"left"`, `"name"` | desktop icon flow (`left`, `right`, `top`) and sort order (`kind`, `name`, `mtime`, `size`) |
@@ -409,7 +410,8 @@ the screen-share picker and automount belong to [yami-agents](#yami-agents).
 | `btReconnect` | `true` | when Bluetooth turns on (and once per login), connect the paired and trusted headphones, speakers, keyboards and mice that are not connected yet; phones and computers connect by themselves. Settings → bluetooth |
 | `backupDaily`, `backupKeep` | `true`, `7` | a backup of every setting once a day while the shell runs, and how many daily ones to keep (manual ones stay until you remove them). Settings → backups |
 | `weatherCity`, `weatherUnits` | `""`, `"c"` | the `weather` bar module, popup and widget: a city (`Berlin`), coordinate-pinned `City @ lat, lon` (from live search or 1-click IP locate) or `latitude, longitude`, asked from open-meteo.com every 20 minutes with hourly + 5-day forecast, precipitation % and pressure; `f` gives °F and mph |
-| `portalFiles` | `true` | file dialogs from yami-files (else GTK) |
+| `managePortals` | `false` | let yami write `*-portals.conf` for the running desktop; off removes only the files marked `# yami:` |
+| `portalFiles` | `true` | with `managePortals`: file dialogs from yami-files (else GTK). `xdg-desktop-portal` is restarted by itself when the file changes, after a running screen share ends |
 
 ### Updates
 

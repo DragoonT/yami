@@ -46,6 +46,8 @@ pub struct MItem {
     pub keep: bool,
     pub act: Option<MAct>,
     pub children: Vec<MItem>,
+    /// клавиша того же действия — тускло справа
+    pub key: &'static str,
 }
 
 impl MItem {
@@ -67,6 +69,10 @@ impl MItem {
     }
     pub fn check(mut self, on: bool) -> MItem {
         self.check = Some(on);
+        self
+    }
+    pub fn key(mut self, k: &'static str) -> MItem {
+        self.key = k;
         self
     }
     pub fn danger(mut self) -> MItem {
@@ -129,7 +135,8 @@ pub fn size(m: &MenuState, f: &mut Fonts) -> (i32, i32) {
             let cw: i32 = r.chips.iter().map(|(l, _, _)| f.width(PX, crate::i18n::tr(l)) + 14).sum::<i32>() + (r.chips.len().saturating_sub(1) as i32) * 4;
             w = w.max(lw + cw + 34);
         } else {
-            w = w.max(f.width(PX, crate::i18n::tr(&r.label)) + 64);
+            let kw = if r.key.is_empty() { 0 } else { f.width(PX, r.key) + 16 };
+            w = w.max(f.width(PX, crate::i18n::tr(&r.label)) + 64 + kw);
         }
     }
     let mut h = 10 + if m.top().0.is_empty() { 0 } else { 24 };
@@ -209,6 +216,9 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         }
         let c = if !it.enabled { t.text_faint } else if it.danger && hov { danger_fg } else if hov { t.text_hi } else { t.text };
         ui.text_in(PX, R::new(r.x + 29, r.y, r.w - 48, r.h), &it.label, c);
+        if !it.key.is_empty() {
+            ui.text_right(PX, R::new(r.x, r.y, r.w - 10, r.h), it.key, if it.danger && hov { danger_fg } else { t.text_faint });
+        }
         if !it.children.is_empty() {
             ui.cv.icon("right", r.right() - 14, r.cy() - 4, 1, if it.danger && hov { danger_fg } else if hov { t.red } else { t.text_dim });
         }
@@ -401,6 +411,9 @@ impl App {
             MItem::new(if w.floating { "в ленту" } else { "плавающим" }, if w.floating { "tile" } else { "float" }, MAct::Win(id, "float")),
             MItem::new("по центру", "grid", MAct::Win(id, "center")),
         ];
+        if self.st.niri.stacking && self.st.set.titlebars && w.floating && crate::comp::niri() && !w.app_id.is_empty() {
+            items.push(MItem::new("шапка yami", "window", MAct::Win(id, "titlebar")).check(crate::titles::titled(&self.st, &w)));
+        }
         // на другой стол
         let mut wsm = vec![];
         for ws in self.st.niri.ws.iter().filter(|x| x.output == out) {
@@ -432,6 +445,7 @@ impl App {
                     n.act(json!({"MaximizeColumn": {}}));
                 }
             }
+            "titlebar" => self.title_toggle(id),
             "fullscreen" => n.act(json!({"FullscreenWindow": {"id": id}})),
             "float" => n.act(json!({"ToggleWindowFloating": {"id": id}})),
             "center" => {

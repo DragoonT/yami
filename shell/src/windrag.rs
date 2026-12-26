@@ -100,7 +100,7 @@ impl App {
     }
 
     fn win_drag_take(&mut self, out: &str, x: f64, y: f64) {
-        let Some(id) = crate::titles::window_at(&self.st, self.output_size(out), self.bar_bottom(out), out, (x as i32, y as i32)) else {
+        let Some((id, start)) = crate::titles::window_at(&self.st, out, (x as i32, y as i32)) else {
             self.win_drag_stop();
             return;
         };
@@ -113,7 +113,7 @@ impl App {
         }
         self.st.niri.focus_window(id);
         // шапки может не быть (выключены): тогда едет одно окно, номер 0 поверхности не дают
-        let (sid, start) = self.surfs.iter().find(|(_, s)| s.kind == SKind::Title(id) && s.output == out).map(|(i, s)| (*i, s.applied)).unwrap_or((0, (0, 0)));
+        let sid = self.surfs.iter().find(|(_, s)| s.kind == SKind::Title(id) && s.output == out).map_or(0, |(i, _)| *i);
         self.press = Some(Press { sid, act: Act::TDrag(id), button: LEFT, x, y, zone: R::new(0, 0, 1, 1), ax: x, ay: y, moved: false, start, origin: (0, 0) });
     }
 

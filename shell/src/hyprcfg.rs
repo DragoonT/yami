@@ -209,6 +209,9 @@ fn entry(set: &Settings, d: Dialect) -> String {
             if set.game_cache {
                 t.push_str("hl.env(\"__GL_SHADER_DISK_CACHE_SKIP_CLEANUP\", \"1\")\nhl.env(\"MESA_SHADER_CACHE_MAX_SIZE\", \"12G\")\n");
             }
+            for (k, v) in crate::portals::env(set) {
+                t.push_str(&format!("hl.env(\"{k}\", \"{v}\")\n"));
+            }
             t.push_str("local cfg = os.getenv(\"XDG_CONFIG_HOME\")\nif not cfg or cfg:sub(1, 1) ~= \"/\" then cfg = home .. \"/.config\" end\nlocal dir = cfg .. \"/yami/hypr/\"\n");
             t.push_str("local function part(name)\n    local f = io.open(dir .. name, \"r\")\n    if not f then return end\n    f:close()\n    local ok, e = pcall(dofile, dir .. name)\n    if not ok then hl.notification.create({ text = \"yami \" .. name .. \": \" .. tostring(e), timeout = 10000 }) end\nend\n");
             for p in PARTS.iter().filter(|p| part_on(set, p)) {
@@ -228,6 +231,9 @@ fn entry(set: &Settings, d: Dialect) -> String {
             }
             if set.game_cache {
                 t.push_str("env = __GL_SHADER_DISK_CACHE_SKIP_CLEANUP,1\nenv = MESA_SHADER_CACHE_MAX_SIZE,12G\n");
+            }
+            for (k, v) in crate::portals::env(set) {
+                t.push_str(&format!("env = {k},{v}\n"));
             }
             // source файла, которого нет, — ошибка конфига: только те, что уже лежат (путь от XDG_CONFIG_HOME)
             for p in PARTS.iter().filter(|p| part_on(set, p) && base.join(format!("{p}.conf")).exists()) {

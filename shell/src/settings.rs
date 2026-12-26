@@ -453,7 +453,9 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
     };
     ui.anim |= k < 1.0;
     let line = r.bottom() + 4;
-    ui.cv.fill(R::new(r.x, line, r.w, PX2), t.red.alpha(0.75));
+    // чётные ширины бывают на пару точек шире полосы: черта идёт до конца последнего корешка
+    let all = ws.iter().map(|w| even(w + pad)).sum::<i32>() + (n - 1) * gap;
+    ui.cv.fill(R::new(r.x, line, r.w.max(all), PX2), t.red.alpha(0.75));
     let mut x = r.x;
     for (tb, w) in tabs.iter().zip(ws) {
         let on = tb.id == st.stab;
@@ -471,11 +473,13 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
             ui.cv.fill(R::new(f.right(), f.y + 3 * PX2, PX2, f.h - 3 * PX2), C(0xff000000).alpha(0.35));
             tab_shape(ui, f, t.red);
             tab_shape(ui, R::new(f.x + PX2, f.y + PX2, f.w - 2 * PX2, f.h), fill);
-            // градиент клетками: под рамкой через одну, ниже через три — и гаснет
+            // градиент клетками: под рамкой через одну, ниже через три — и гаснет; от середины, чтобы у обоих
+            // краёв обрывался одинаково
             for (row, step) in [(0, 2), (1, 4)] {
                 let y = f.y + (2 + row) * PX2;
-                let mut dx = (2 + row) * PX2;
-                while dx < f.w - 2 * PX2 {
+                let from = (2 + row) * PX2;
+                let mut dx = from + (f.w - 2 * from - PX2) % (step * PX2) / 2 / PX2 * PX2;
+                while dx <= f.w - from - PX2 {
                     ui.cv.fill(R::new(f.x + dx, y, PX2, PX2), t.red.alpha(if row == 0 { 0.55 } else { 0.4 }));
                     dx += step * PX2;
                 }
@@ -487,7 +491,8 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
             let cut = 2 * PX2;
             ui.cv.fill(R::new(f.x + cut, f.y, f.w - 2 * cut, 1), fill.lerp_rgb(C(0xffffffff), if hov { 0.3 } else { 0.12 }));
         }
-        let cy = f.y + f.h / 2 + 1;
+        // подписи всех корешков — на одной строке, поднимается только сам корешок
+        let cy = b.y + PX2 + b.h / 2 + 1;
         let mut tx = f.x + even(pad / 2);
         if icons {
             tx = f.x + 12;

@@ -2,78 +2,13 @@
 // и модули: окно пароля polkit, выбор экрана, глобальные клавиши приложений, автоподключение
 // (yami-agents, его файлы agents.json и shortcuts.json), диалог файлов (yami-files). Каждую можно
 // выключить и отдать другой программе (mako, waybar, polkit-gnome, GTK-портал).
-// Порталы пишутся в ~/.config/xdg-desktop-portal/niri-portals.conf (и hyprland-, sway-, если они стоят;
-// только если файл наш).
+// Кто показывает диалоги файлов и трансляции — portals.rs.
 
-use crate::app::{App, State};
+use crate::app::{App, SKind, State};
 use crate::config::Settings;
 use crate::gfx::R;
 use crate::settings::{step_in, title};
 use crate::ui::{Act, Tone, Ui};
-
-const PORTALS_HEAD: &str = "# yami: written by yami-shell (settings → services); edit it there or in ~/.config/yami/shell.json";
-
-/// niri-portals.conf: файлы и показ экрана — yami или GTK/GNOME, остальное — как в niri
-pub fn portals_conf(s: &Settings) -> String {
-    let fc = if s.portal_files && crate::proc::have("yami-files") { "yami;gtk;" } else { "gtk;" };
-    let sc = if AgentsCfg::load().screencast && crate::proc::have("yami-agents") { "yami-agents;gnome;" } else { "gnome;" };
-    // глобальные клавиши приложений (рация Discord): у niri их умеет только yami-agents
-    let gs = if keys_on() { "org.freedesktop.impl.portal.GlobalShortcuts=yami-agents;\n" } else { "" };
-    format!(
-        "{PORTALS_HEAD}\n# file dialogs come from yami-files, the screen-share picker from yami-agents;\n# the rest as niri ships it\n[preferred]\ndefault=gnome;gtk;\norg.freedesktop.impl.portal.Access=gtk;\norg.freedesktop.impl.portal.Notification=gtk;\norg.freedesktop.impl.portal.Secret=gnome-keyring;\norg.freedesktop.impl.portal.FileChooser={fc}\norg.freedesktop.impl.portal.ScreenCast={sc}\n{gs}"
-    )
-}
-
-/// Hyprland и sway: показ экрана и снимки — их собственные порталы (xdg-desktop-portal-hyprland, -wlr;
-/// yami-agents показывает экран только у niri), диалоги файлов — yami-files, если он есть; глобальные
-/// клавиши под Hyprland — yami-agents (клавишу выбирает приложение, как у niri; у xdph — только в конфиге)
-pub fn portals_conf_other(s: &Settings, own: &str) -> String {
-    let fc = if s.portal_files && crate::proc::have("yami-files") { "yami;gtk;" } else { "gtk;" };
-    let gs = if own == "hyprland" && keys_on() { format!("org.freedesktop.impl.portal.GlobalShortcuts=yami-agents;{own};\n") } else { String::new() };
-    format!("{PORTALS_HEAD}\n# file dialogs come from yami-files; screen sharing and the rest as {own} ships it\n[preferred]\ndefault={own};gtk;\norg.freedesktop.impl.portal.Secret=gnome-keyring;\norg.freedesktop.impl.portal.FileChooser={fc}\n{gs}")
-}
-
-/// глобальные клавиши приложений отдаём yami-agents: он стоит и эта его часть включена
-fn keys_on() -> bool {
-    AgentsCfg::load().shortcuts && crate::proc::have("yami-agents")
-}
-
-/// переписать, если файла нет или он наш; свой (без «# yami:») — не трогаем.
-/// Если `manage_portals == false` — чужие не трогаем, а помеченные `# yami:` аккуратно убираем.
-pub fn write_portals(s: &Settings) {
-    let dir = crate::config::config_dir().join("xdg-desktop-portal");
-    if !s.manage_portals {
-        for name in ["niri-portals.conf", "hyprland-portals.conf", "sway-portals.conf"] {
-            let p = dir.join(name);
-            if std::fs::read_to_string(&p).is_ok_and(|t| t.starts_with("# yami:")) {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
-        return;
-    }
-    // у каждого композитора свой файл (по XDG_CURRENT_DESKTOP): niri, Hyprland, sway — если он стоит
-    let mut files = vec![("niri-portals.conf", portals_conf(s))];
-    if crate::hyprcfg::wanted() {
-        files.push(("hyprland-portals.conf", portals_conf_other(s, "hyprland")));
-    }
-    if crate::comp::running() == crate::comp::Comp::Sway || crate::comp::installed("sway") {
-        files.push(("sway-portals.conf", portals_conf_other(s, "wlr")));
-    }
-    for (name, text) in files {
-        let p = dir.join(name);
-        // файл без нашей метки — свой у человека, не трогаем; тот же текст write_atomic не пишет (а зовут
-        // сюда каждое изменение настроек, каждый шаг ползунка); без наших бэкендов свой файл не заводим
-        let mine = match std::fs::read_to_string(&p) {
-            Ok(t) => t.starts_with("# yami:") && t != text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::proc::have("yami-files") || crate::proc::have("yami-agents"),
-            Err(_) => false,
-        };
-        if mine {
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = crate::config::write_atomic(&p, &text);
-        }
-    }
-}
 
 /// переключатели вкладки; true — ключ наш
 pub fn toggle(s: &mut Settings, k: &str) -> bool {
@@ -85,7 +20,12 @@ pub fn toggle(s: &mut Settings, k: &str) -> bool {
         "media_art_net" => &mut s.media_art_net,
         "lyrics_net" => &mut s.lyrics_net,
         "bt_reconnect" => &mut s.bt_reconnect,
-        "portal_files" => &mut s.portal_files,
+        // диалог файлов без своего файла порталов не включить: одно нажатие — и то и другое
+        "portal_files" => {
+            s.portal_files = !(s.portal_files && s.manage_portals);
+            s.manage_portals |= s.portal_files;
+            return true;
+        }
         "manage_portals" => &mut s.manage_portals,
         _ => return false,
     };
@@ -99,6 +39,11 @@ impl App {
         match k {
             "notif_max" => s.notif_max = step_in(&[1, 2, 3, 4, 5, 6], s.notif_max as i32) as u32,
             "notif_history" => s.notif_history = step_in(&[20, 50, 100, 200], s.notif_history as i32) as u32,
+            "portal_test" => {
+                self.portals_test();
+                self.dirty(&SKind::Modal);
+                return true;
+            }
             "restart_shell" => {
                 self.save_now();
                 self.restart = true;
@@ -244,20 +189,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         y += 46;
     }
     if here.files || here.agents {
-        y = title(ui, b.x, y, b.w, "порталы");
-        ui.toggle(R::new(b.x, y, b.w, 40), "управлять файлами порталов", "выкл — yami не создаёт *-portals.conf", s.manage_portals, Act::SBool("manage_portals"));
-        y += 46;
-        if s.manage_portals {
-            let mut x = b.x;
-            if here.files {
-                ui.toggle(R::new(x, y, half, 40), "диалог файлов yami-files", "выкл — диалог GTK", s.portal_files, Act::SBool("portal_files"));
-                x = x2;
-            }
-            if here.agents {
-                ui.toggle(R::new(x, y, half, 40), "выбор экрана для трансляций", "выкл — окно GNOME", ag.screencast, Act::SBool("agent_cast"));
-            }
-            y += 46;
-        }
+        y = crate::portals::section(ui, st, &ag, R::new(b.x, y, b.w, 0));
     }
     if here.agents {
         y = keys_section(ui, &ag, b, y);
@@ -287,7 +219,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         y += 28;
     }
     y += 12;
-    ui.text_in(crate::font::PX, R::new(b.x, y, b.w, 20), "трей и пароли — после перезапуска; порталы — после входа", t.text_faint);
+    ui.text_in(crate::font::PX, R::new(b.x, y, b.w, 20), "трей и пароли — после перезапуска шелла", t.text_faint);
     y += 26;
     ui.button(R::new(b.x, y, 220, 28), "перезапустить шелл", "reboot", Tone::Plain, false, true, Act::SCycle("restart_shell"));
 }

@@ -92,11 +92,15 @@ pub struct DeskState {
     /// значок «в фокусе» (стрелки, F2) и край диапазона Shift
     pub cur: Option<String>,
     pub anchor: Option<String>,
+    /// клавиатура у стола: без неё выделение бледное, а рамки «в фокусе» нет
+    pub focus: bool,
     pub band: Option<Band>,
     pub drag: Option<DeskDrag>,
     pub renaming: Option<(String, Field)>,
     /// ширина поля имени сейчас и когда её меняли: растёт за текстом плавно; None — поле только открылось
     pub rename_w: std::cell::Cell<Option<(f32, std::time::Instant)>>,
+    /// где в поле имени начинается текст: по нему щелчок ставит курсор
+    pub rename_x: std::cell::Cell<i32>,
     /// создан файл с этим именем: как появится в списке — выделить и сразу дать имя
     pub want: Option<String>,
     pub thumbs: HashMap<String, (u64, Option<Rc<Img>>)>,
@@ -108,6 +112,8 @@ pub struct DeskState {
     pub typed: (String, Option<Instant>),
     /// монитор стола: не прыгает за фокусом
     pub out: String,
+    /// и его размер: поле имени ставится под значком, не заходя за край
+    pub size: (i32, i32),
     pub dir: PathBuf,
     /// за какой папкой следит нить; закрылся конец канала — нить вышла
     watch: Option<(PathBuf, std::io::PipeWriter)>,
@@ -215,7 +221,16 @@ pub fn parse_desktop_file(path: &Path) -> Option<(String, ItemKind)> {
     Some((name, kind))
 }
 
-/// прочитать папку стола + «Дом» и «Корзина»
+/// папка удалённых файлов
+pub fn trash_dir() -> PathBuf {
+    crate::config::data_dir().join("Trash/files")
+}
+
+pub fn trash_has_files() -> bool {
+    std::fs::read_dir(trash_dir()).is_ok_and(|mut r| r.next().is_some())
+}
+
+/// прочитать папку стола + «Дом» и «Корзина» (у неё `size` — есть ли в ней что-нибудь)
 pub fn scan(s: &Settings) -> (PathBuf, Vec<DeskItem>) {
     let dir = desktop_dir(s);
     let own = |key: &str, label: &str, path: PathBuf, kind: ItemKind| DeskItem { key: key.into(), label: crate::i18n::tr(label).to_string(), path, kind, mtime: 0, size: 0, mime: String::new(), link: false };
@@ -224,7 +239,7 @@ pub fn scan(s: &Settings) -> (PathBuf, Vec<DeskItem>) {
         items.push(own(HOME, "дом", crate::config::home(), ItemKind::Home));
     }
     if s.desk_trash {
-        items.push(own(TRASH, "корзина", PathBuf::new(), ItemKind::Trash));
+        items.push(DeskItem { size: trash_has_files() as u64, ..own(TRASH, "корзина", PathBuf::new(), ItemKind::Trash) });
     }
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -385,7 +400,7 @@ pub fn step(placed: &HashMap<String, (i32, i32)>, from: &str, (dx, dy): (i32, i3
     placed.iter().filter_map(|(k, c)| Some((cost(*c)?, k))).min().map(|(_, k)| k.clone())
 }
 
-/// нить слежения за папкой: inotify будит её только на изменениях, закрытый канал — велит выйти
+/// нить слежения за папкой стола и корзиной: inotify будит её только на изменениях, закрытый канал — велит выйти
 fn watch(dir: PathBuf, tx: calloop::channel::Sender<Msg>) -> Option<std::io::PipeWriter> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
@@ -405,6 +420,12 @@ fn watch(dir: PathBuf, tx: calloop::channel::Sender<Msg>) -> Option<std::io::Pip
             // SAFETY: строка жива, дескриптор открыт
             if unsafe { libc::inotify_add_watch(fd.as_raw_fd(), cpath.as_ptr(), mask) } < 0 {
                 return;
+            }
+            // корзину наполняют и другие программы; её папки может ещё не быть — тогда следим за той, где появится
+            let trash = trash_dir();
+            if let Some(c) = [Some(trash.as_path()), trash.parent()].into_iter().flatten().find(|p| p.is_dir()).and_then(|p| std::ffi::CString::new(p.as_os_str().as_bytes()).ok()) {
+                // SAFETY: строка жива, дескриптор открыт
+                unsafe { libc::inotify_add_watch(fd.as_raw_fd(), c.as_ptr(), libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO) };
             }
             let mut buf = [0u8; 4096];
             let pfd = |f: i32| libc::pollfd { fd: f, events: libc::POLLIN, revents: 0 };
@@ -501,6 +522,7 @@ fn name_field(ui: &mut Ui, st: &State, cx: i32, y: i32, w: i32, f: &Field, key: 
     let at = ui.f.width(PX, &f.text[..byte(f.cur)]);
     // текст короче поля — по центру, длиннее — прокручен к курсору
     let x0 = if full + 5 <= inner.w { inner.x + (inner.w - full - 3) / 2 } else { inner.x - (at - (inner.w - 6)).max(0) };
+    d.rename_x.set(x0);
     let ty = r.y + (r.h - 2 - lh) / 2;
     ui.cv.push_clip(inner);
     let stem = byte(crate::deskops::stem_len(&f.text, d.item(key).is_some_and(|i| i.kind == ItemKind::Dir)));
@@ -518,7 +540,37 @@ fn name_field(ui: &mut Ui, st: &State, cx: i32, y: i32, w: i32, f: &Field, key: 
         ui.cv.fill(R::new(x0 + at, ty, 2, lh), t.ember);
     }
     ui.cv.pop_clip();
-    ui.zone(r, Act::DeskItem(key.to_string()), Cur::Text);
+    ui.zone(r, Act::DeskName, Cur::Text);
+}
+
+/// ширина и высота поверхности поля имени: самое длинное поле с тенью
+const NAME_W: i32 = 276;
+fn name_h(line: i32) -> i32 {
+    line + 8 + 8
+}
+
+/// место поверхности поля имени под значком и середина значка в ней
+fn name_place(cell: R, icon: i32, (ow, oh): (i32, i32), h: i32) -> (R, i32) {
+    let cx = cell.x + cell.w / 2;
+    let x = (cx - NAME_W / 2).clamp(0, (ow - NAME_W).max(0));
+    (R::new(x, (cell.y + 6 + icon + 5 - 2).clamp(0, (oh - h).max(0)), NAME_W, h), cx - x)
+}
+
+/// где на мониторе `size` стоит поверхность поля имени; None — никого не переименовывают
+pub fn name_rect(st: &State, size: (i32, i32), line: i32) -> Option<R> {
+    let c = *st.desk.placed.get(&st.desk.renaming.as_ref()?.0)?;
+    let g = Grid::new(desktop_area(st, &st.desk.out, size.0, size.1), &st.set);
+    Some(name_place(g.rect(c), st.set.desk_icon_size, size, name_h(line)).0)
+}
+
+/// поле имени — своя поверхность (SKind::DeskName): клавиатура у неё сразу, без щелчка
+pub fn draw_name(ui: &mut Ui, st: &State, w: i32) {
+    let Some((key, f)) = &st.desk.renaming else { return };
+    let cx = st.desk.placed.get(key).map_or(w / 2, |c| {
+        let g = Grid::new(desktop_area(st, &st.desk.out, st.desk.size.0, st.desk.size.1), &st.set);
+        name_place(g.rect(*c), st.set.desk_icon_size, st.desk.size, 0).1
+    });
+    name_field(ui, st, cx, 2, w, f, key);
 }
 
 /// один значок с подписью; им же рисуется картинка под курсором при перетаскивании (dnd.rs)
@@ -531,7 +583,7 @@ pub fn draw_tile(ui: &mut Ui, st: &State, it: &DeskItem, cell: R, alpha: f32, se
     if sel {
         // раскрытая подпись ложится на соседа снизу — там плашка глухая
         let fill = if r.h > cell.h { t.panel.lerp(t.selection, 0.7).alpha(1.0) } else { t.selection.alpha(0.72) };
-        ui.cv.pxbox(r, &BoxStyle::new(fill, t.red));
+        ui.cv.pxbox(r, &BoxStyle::new(fill, if st.desk.focus { t.red } else { t.border }));
     } else if hot {
         ui.cv.pxbox(r, &BoxStyle::new(t.panel.alpha(0.5), t.border));
     }
@@ -588,26 +640,22 @@ fn draw_icon(ui: &mut Ui, st: &State, it: &DeskItem, r: R) {
     }
     let full = it.kind == ItemKind::Trash && st.trash_full;
     let named = {
-        let key = if it.kind == ItemKind::Dir { "\0dir".into() } else if it.system() { it.key.clone() } else { format!("{}|{}", it.mime, if let ItemKind::File { icon } = it.kind { icon } else { "" }) };
+        let key = if full { "\0full".into() } else if it.kind == ItemKind::Dir { "\0dir".into() } else if it.system() { it.key.clone() } else { format!("{}|{}", it.mime, if let ItemKind::File { icon } = it.kind { icon } else { "" }) };
         let mut names = st.desk.names.borrow_mut();
-        names.entry(key).or_insert_with(|| theme_names(it).into_iter().find(|n| ui.ic.find(n, r.w).is_some())).clone()
+        names.entry(key).or_insert_with(|| full.then(|| "user-trash-full".to_string()).into_iter().chain(theme_names(it)).into_iter().find(|n| ui.ic.find(n, r.w).is_some())).clone()
     };
     if let Some(n) = named {
-        ui.app_icon(&n, r.x, r.y, r.w, 1.0);
-        if full {
-            ui.cv.fill(R::new(r.right() - 8, r.y, 8, 8), t.ember);
-        }
-        return;
+        return ui.app_icon(&n, r.x, r.y, r.w, 1.0);
     }
     // в теме нет — свой битмап на плашке
     let (icon, c) = match &it.kind {
         ItemKind::Home => ("home", t.red),
-        ItemKind::Trash => ("trash", if full { t.ember } else { t.text_dim }),
+        ItemKind::Trash => (if full { "litter" } else { "trash" }, t.text_dim),
         ItemKind::Dir => ("folder", t.ember),
         ItemKind::DesktopApp { .. } => ("spark", t.red),
         ItemKind::File { icon } => (*icon, t.text),
     };
-    ui.cv.pxbox(r, &BoxStyle::new(t.surface.alpha(0.85), if full { t.ember } else { t.border }).bevel(true));
+    ui.cv.pxbox(r, &BoxStyle::new(t.surface.alpha(0.85), t.border).bevel(true));
     ui.cv.icon_in(icon, r, (r.w / 14 * 2).clamp(2, 4), c);
 }
 
@@ -625,7 +673,6 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
         }
     }
     // выделенные — последними: их подпись раскрыта целиком и ложится поверх соседей
-    let mut field = None;
     for pass in [false, true] {
         for it in d.items.iter().filter(|i| d.sel.contains(&i.key) == pass) {
             let Some(&c) = d.placed.get(&it.key) else { continue };
@@ -633,24 +680,20 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
             let moving = drag.is_some_and(|x| x.keys.contains(&it.key));
             let hot = target.as_deref() == Some(it.key.as_str()) || (drag.is_none() && d.band.is_none() && ui.hover(cell));
             let cut = d.cut.contains(&it.path) && !it.system();
-            if let Some((_, f)) = d.renaming.as_ref().filter(|(k, _)| *k == it.key) {
+            // подпись переименуемого — в поле имени (draw_name)
+            if d.renaming.as_ref().is_some_and(|(k, _)| *k == it.key) {
                 let ir = R::new(cell.x + (cell.w - st.set.desk_icon_size) / 2, cell.y + 6, st.set.desk_icon_size, st.set.desk_icon_size);
                 draw_icon(ui, st, it, ir);
-                field = Some((cell.x + cell.w / 2, ir.bottom() + 5, f, it.key.clone()));
                 continue;
             }
             let r = draw_tile(ui, st, it, cell, if moving || cut { 0.45 } else { 1.0 }, pass && !moving, hot);
-            if d.cur.as_deref() == Some(it.key.as_str()) && !pass {
+            if d.focus && !pass && d.cur.as_deref() == Some(it.key.as_str()) {
                 ui.cv.ants(r, t.red, 4, 0);
             }
             ui.zone(r, Act::DeskItem(it.key.clone()), Cur::Pointer);
         }
     }
-    // поле имени шире клетки: поверх подписей соседей
-    if let Some((cx, y, f, key)) = field {
-        yami_px::gfx::text_layer();
-        name_field(ui, st, cx, y, w, f, &key);
-    }
+
     // удалённые тают клетками на своём месте
     let anim = st.set.anim();
     for q in &d.ghosts {
@@ -735,6 +778,7 @@ impl App {
             for sid in self.find(&SKind::Desktop) {
                 self.destroy(sid);
             }
+            self.desk_name_close();
             // под замком стол вернётся тем же; выключенный — отпускает нить, миниатюры и список
             if !self.st.set.desk_icons && self.st.desk.watch.is_some() {
                 self.st.desk = DeskState::default();
@@ -808,10 +852,16 @@ impl App {
         d.thumbs.retain(|k, (m, _)| items.iter().any(|i| i.key == *k && i.mtime == *m));
         d.cut.retain(|p| p.symlink_metadata().is_ok());
         d.ghosts.retain(|q| q.at.elapsed().as_secs() < 2);
-        if d.renaming.as_ref().is_some_and(|(k, _)| !has(k)) {
-            d.renaming = None;
-        }
+        let gone = d.renaming.as_ref().is_some_and(|(k, _)| !has(k));
+        let full = items.iter().find(|i| i.kind == ItemKind::Trash).map(|i| i.size > 0);
         (d.dir, d.items) = (dir, items);
+        if gone {
+            self.desk_name_close();
+        }
+        if let Some(full) = full.filter(|f| *f != self.st.trash_full) {
+            self.st.trash_full = full;
+            self.dirty(&SKind::Dock);
+        }
         self.desktop_relayout();
         // создан, но папка прочитана раньше — подождёт следующего чтения
         if let Some(k) = self.st.desk.want.clone().filter(|k| self.st.desk.item(k).is_some()) {
@@ -835,6 +885,45 @@ impl App {
         let out = &self.st.desk.out;
         let (w, h) = self.output_size(out);
         Grid::new(desktop_area(&self.st, out, w, h), &self.st.set)
+    }
+
+    /// показать поле имени под значком. Слой стола — самый нижний, и после меню композитор возвращает клавиатуру
+    /// окну, а не ему: поле — своя поверхность наверху, с клавиатурой сразу. Щелчок мимо ловит Catcher
+    pub fn desk_name_open(&mut self) {
+        let out = self.st.desk.out.clone();
+        self.st.desk.size = self.output_size(&out);
+        let Some(r) = name_rect(&self.st, self.st.desk.size, self.res.fonts.line(PX)) else { return };
+        for sid in self.find(&SKind::DeskName) {
+            self.destroy(sid);
+        }
+        self.mk_catcher(&out);
+        self.mk(SKind::DeskName, &out, Layer::Overlay, "yami-desk-name", Anchor::TOP | Anchor::LEFT, (r.w, r.h), (r.y, 0, 0, r.x), -1, KeyboardInteractivity::Exclusive);
+    }
+
+    pub fn desk_name_close(&mut self) -> Option<(String, Field)> {
+        let was = self.st.desk.renaming.take()?;
+        for sid in self.find(&SKind::DeskName) {
+            self.destroy(sid);
+        }
+        if self.st.popup.is_none() && self.st.menu.is_none() {
+            self.close_kind(&SKind::Catcher);
+        }
+        self.dirty(&SKind::Desktop);
+        Some(was)
+    }
+
+    /// щелчок и протяжка в поле имени: курсор — к ближайшей букве
+    pub fn desk_name_place(&mut self, x: f64, extend: bool) {
+        let x0 = self.st.desk.rename_x.get();
+        let Some((_, f)) = self.st.desk.renaming.as_mut() else { return };
+        let want = x as i32 - x0;
+        let fonts = &mut self.res.fonts;
+        let at = (0..=f.text.chars().count()).min_by_key(|n| {
+            let b = f.text.char_indices().nth(*n).map_or(f.text.len(), |c| c.0);
+            (fonts.width(PX, &f.text[..b]) - want).abs()
+        });
+        f.place(at.unwrap_or(0), extend);
+        self.dirty(&SKind::DeskName);
     }
 
     /// места под виджетами на мониторе стола: значки туда не кладём

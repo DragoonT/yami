@@ -74,6 +74,8 @@ impl App {
             Modal::Reply | Modal::Walls | Modal::MaskEdit => {}
             Modal::Settings => {
                 self.st.mods_here = crate::welcome::Here::probe();
+                self.st.portal_ours = crate::portals::is_ours();
+                self.st.portal_test = None;
                 if self.st.finger.probed {
                     self.st.mods_here.hw.fingerprint = self.st.finger.present;
                 } else if self.st.mods_here.hw.fingerprint {
@@ -272,7 +274,7 @@ impl App {
             self.st.wifi_pass.wipe();
             self.st.wifi_qr = None;
             self.close_kind(&SKind::Popup);
-            if self.st.menu.is_none() {
+            if self.st.menu.is_none() && self.st.desk.renaming.is_none() {
                 self.close_kind(&SKind::Catcher);
             }
             self.viz_sync();
@@ -321,7 +323,7 @@ impl App {
     pub fn close_menu(&mut self) {
         if self.st.menu.take().is_some() {
             self.close_kind(&SKind::Menu);
-            if self.st.popup.is_none() {
+            if self.st.popup.is_none() && self.st.desk.renaming.is_none() {
                 self.close_kind(&SKind::Catcher);
             }
         }

@@ -788,12 +788,7 @@ fn uninstall(y: &Sty, args: &[&str]) -> i32 {
     let _ = std::fs::remove_dir_all(cfg.join("yami/niri"));
     let _ = std::fs::remove_dir_all(cfg.join("yami/hypr"));
     let _ = std::fs::remove_file(cfg.join("fontconfig/conf.d/50-yami-pixel.conf"));
-    for name in ["niri-portals.conf", "hyprland-portals.conf", "sway-portals.conf"] {
-        let p = cfg.join("xdg-desktop-portal").join(name);
-        if std::fs::read_to_string(&p).ok().is_some_and(|t| t.starts_with("# yami:")) {
-            let _ = std::fs::remove_file(&p);
-        }
-    }
+    crate::portals::remove_ours();
     if crate::update::enabled() {
         let bin = yami_px::paths::home().join(".local/bin");
         for b in ["yami", "yami-shell", "yami-agents", "yami-files", "yami-view", "yami-play", "yami-shot", "yami-connect", "yami-setup"] {

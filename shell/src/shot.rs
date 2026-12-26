@@ -132,6 +132,7 @@ const TARGETS: &[&str] = &[
     "curtain:badge",
     "osd:curtain",
     "osd:bright",
+    "osd:layout",
     "settings:shots",
     "settings:windows",
     "settings:input",
@@ -808,7 +809,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             (1280, 720)
         }
         "osd" => {
-            st.osd = Some((match arg { "curtain" => "curtain", "bright" => "bright", _ => "volume" }, Instant::now()));
+            st.osd = Some((match arg { "curtain" => "curtain", "bright" => "bright", "layout" => "layout", _ => "volume" }, Instant::now()));
             st.bright = Some(0.65);
             if arg == "curtain" {
                 st.curtain = Some(Default::default());
@@ -952,6 +953,13 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 yami_px::gfx::text_layer();
                 crate::desktop::draw(&mut ui, st, "", w, h);
+                // поле имени — своя поверхность: ставим её, где поставил бы шелл
+                if let Some(r) = crate::desktop::name_rect(st, (w, h), ui.f.line(crate::font::PX)) {
+                    yami_px::gfx::text_layer();
+                    (ui.cv.ox, ui.cv.oy) = (r.x, r.y);
+                    crate::desktop::draw_name(&mut ui, st, r.w);
+                    (ui.cv.ox, ui.cv.oy) = (0, 0);
+                }
             }
             "titlebar" => {
                 // три состояния шапки: в фокусе, развёрнутое, не в фокусе
@@ -1065,6 +1073,7 @@ fn mock_desktop(st: &mut State, w: i32, h: i32, arg: &str) {
     st.desk.thumbs.insert("snow.png".into(), (0, Some(std::rc::Rc::new(crate::gfx::Img { w: 40, h: 28, px }))));
     st.desk.select_one("report.pdf");
     let g = crate::desktop::Grid::new(R::new(0, BAR_H, w, h - BAR_H), &st.set);
+    (st.desk.size, st.desk.focus) = ((w, h), true);
     st.desk.placed = crate::desktop::compute_layout(&st.desk.items, &st.desk.pos, g, &st.set.desk_align, &[]);
     let keys: Vec<String> = ["Music", "firefox.desktop", "notes.md"].map(String::from).into();
     match arg {

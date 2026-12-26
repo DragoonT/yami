@@ -137,6 +137,10 @@ impl App {
                 if self.press.is_some() {
                     return;
                 }
+                // щелчок мимо поля имени — имя принято, как в любом файловом менеджере
+                if self.st.desk.renaming.is_some() && self.surf_kind(sid) != Some(SKind::DeskName) {
+                    self.desktop_rename_commit();
+                }
                 let z = self.zone_at(sid, x, y);
                 let (sx, sy) = self.surfs.get(&sid).map(|s| s.applied).unwrap_or((0, 0));
                 if let Some(z) = z {
@@ -149,6 +153,8 @@ impl App {
                     self.press = Some(Press { sid, act: z.act.clone(), button, x, y, zone: z.r, ax: x + sx as f64, ay: y + sy as f64, moved: false, start, origin: (sx, sy) });
                     if z.act == Act::MaskCanvas && matches!(button, 0x110 | 0x111) {
                         self.maskedit_press(x, y, button);
+                    } else if z.act == Act::DeskName {
+                        self.desk_name_place(x, self.mods.shift);
                     } else if z.act.is_drag() && button == 0x110 {
                         // в режиме «стол» сразу фокусируем и поднимаем окно при нажатии на заголовок/ручку (#69)
                         if let Act::TDrag(id) | Act::TSize(id) = z.act {
@@ -412,6 +418,12 @@ impl App {
                 }
                 return;
             }
+            Act::DeskName => {
+                if moved {
+                    self.desk_name_place(x, true);
+                }
+                return;
+            }
             Act::DispDrag(i) => {
                 if p.moved {
                     self.disp_drag(i, dx, dy);
@@ -513,8 +525,10 @@ impl App {
         if let Act::DockItem(_) = p.act {
             self.dock_drop();
         }
-        if let Act::TDrag(win) | Act::TSize(win) = p.act {
-            self.title_drag_end(win);
+        match p.act {
+            Act::TDrag(win) => self.title_drag_end(win),
+            Act::TSize(_) => self.grip_drag_end(),
+            _ => {}
         }
         if let Act::MDrag = p.act {
             self.mdrag = None;
@@ -602,6 +616,7 @@ impl App {
             Some(SKind::Menu) => self.menu_key(e),
             Some(SKind::Widget(_)) => self.widget_key(e),
             Some(SKind::Desktop) => self.desktop_key(e),
+            Some(SKind::DeskName) => self.desk_name_key(e),
             Some(SKind::EditBar) => {
                 if matches!(e.keysym, Keysym::Escape | Keysym::Return) {
                     self.set_editing(false);

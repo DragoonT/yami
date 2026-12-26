@@ -73,7 +73,7 @@ impl App {
             u.drain(..extra);
         }
         // удаление наполняет корзину, отмена — опустошает
-        let full = d.trash || std::fs::read_dir(crate::config::data_dir().join("Trash/files")).is_ok_and(|mut r| r.next().is_some());
+        let full = d.trash || trash_has_files();
         if full != self.st.trash_full {
             self.st.trash_full = full;
             self.sync_dock();
@@ -184,6 +184,8 @@ impl App {
             !crate::gfx::R::new(q.x + 10, q.y + 6, q.w - 20, q.h - 12).inter(&r).empty()
         };
         d.sel = d.placed.iter().filter(|(_, c)| hit(c)).map(|(k, _)| k.clone()).chain(b.base.iter().cloned()).collect();
+        // рамка начала новое выделение: прежний значок больше не «в фокусе»
+        d.cur = d.cur.take().filter(|k| d.sel.contains(k));
         self.dirty(&SKind::Desktop);
     }
 
@@ -396,10 +398,10 @@ impl App {
         let chip = |v: &str, name: &str, cur: &str, key: &str| (crate::i18n::tr(name).to_string(), MAct::DeskOp(format!("{key}:{v}")), v == cur);
         let mut items = vec![MItem::sub("создать", "plus", new)];
         if self.clip_has_files() {
-            items.push(op("вставить", "copy", "paste"));
+            items.push(op("вставить", "copy", "paste").key("Ctrl+V"));
         }
         if !self.st.desk.undo.is_empty() {
-            items.push(op("отменить", "undo", "undo"));
+            items.push(op("отменить", "undo", "undo").key("Ctrl+Z"));
         }
         items.extend([
             MItem::sep(),
@@ -421,7 +423,7 @@ impl App {
         let Some(it) = self.st.desk.item(key).cloned() else { return };
         let op = |label: &str, icon: &str, op: &'static str| MItem::new(label, icon, MAct::DeskItemOp(key.into(), op));
         let n = self.st.desk.sel.len();
-        let mut items = vec![op("открыть", "right", "open")];
+        let mut items = vec![op("открыть", "right", "open").key("Enter")];
         let one = n < 2;
         if one && it.kind == ItemKind::Trash && self.st.trash_full {
             items.extend([MItem::sep(), MItem::sub("очистить корзину", "trash", vec![MItem::new("удалить всё навсегда", "trash", MAct::DeskOp("empty_trash".into())).danger()])]);
@@ -442,9 +444,9 @@ impl App {
             }
         }
         if !self.st.desk.files().is_empty() {
-            items.extend([MItem::sep(), op("вырезать", "crop", "cut"), op("копировать", "copy", "copy")]);
+            items.extend([MItem::sep(), op("вырезать", "crop", "cut").key("Ctrl+X"), op("копировать", "copy", "copy").key("Ctrl+C")]);
             if one {
-                items.extend([op("переименовать", "pen", "rename"), op("копировать путь", "copy", "copy_path")]);
+                items.extend([op("переименовать", "pen", "rename").key("F2"), op("копировать путь", "copy", "copy_path")]);
             } else {
                 items.push(op("собрать в новую папку", "folder", "group"));
             }
@@ -452,7 +454,7 @@ impl App {
             if one {
                 items.push(MItem::sub("свойства", "about", props(&it)));
             }
-            items.push(op("в корзину", "trash", "trash").danger());
+            items.push(op("в корзину", "trash", "trash").key("Del").danger());
         }
         let title = if one { it.label.clone() } else { crate::tf!("выбрано: {}", "{} selected", "selecionados: {}", n) };
         self.open_menu(MenuState::new(out, x, y, &title, items));
@@ -576,12 +578,12 @@ impl App {
         f.place(stem_len(&it.key, it.kind == ItemKind::Dir), true);
         self.st.desk.renaming = Some((it.key.clone(), f));
         self.st.desk.rename_w.set(None);
+        self.desk_name_open();
         self.dirty(&SKind::Desktop);
     }
 
     pub fn desktop_rename_commit(&mut self) {
-        self.dirty(&SKind::Desktop);
-        let Some((old, field)) = self.st.desk.renaming.take() else { return };
+        let Some((old, field)) = self.desk_name_close() else { return };
         let new = field.text.trim().to_string();
         let Some(from) = self.st.desk.item(&old).map(|i| i.path.clone()).filter(|_| new != old && !new.is_empty()) else { return };
         if new.contains('/') || new == "." || new == ".." {
@@ -613,18 +615,46 @@ impl App {
     }
 
     // ── клавиши ─────────────────────────────────────────────────────────────
-    pub fn desktop_key(&mut self, e: &KeyEvent) {
-        self.dirty(&SKind::Desktop);
-        if let Some((_, field)) = self.st.desk.renaming.as_mut() {
-            match e.keysym {
-                Keysym::Escape => self.st.desk.renaming = None,
-                Keysym::Return | Keysym::KP_Enter => self.desktop_rename_commit(),
-                _ => {
-                    let mods = self.mods;
+    /// поле имени: Enter и Tab — назвать (Tab — и сразу к следующему значку), Esc — оставить как было
+    pub fn desk_name_key(&mut self, e: &KeyEvent) {
+        match e.keysym {
+            Keysym::Escape => {
+                self.desk_name_close();
+            }
+            Keysym::Return | Keysym::KP_Enter => self.desktop_rename_commit(),
+            Keysym::Tab => {
+                let from = self.st.desk.renaming.as_ref().map(|r| r.0.clone()).unwrap_or_default();
+                let next = [(0, 1), (1, 0)].into_iter().find_map(|d| step(&self.st.desk.placed, &from, d)).filter(|k| self.st.desk.item(k).is_some_and(|i| !i.system()));
+                self.desktop_rename_commit();
+                if let Some(k) = next {
+                    self.st.desk.select_one(&k);
+                    self.desktop_rename(&k);
+                }
+            }
+            _ => {
+                let mods = self.mods;
+                if let Some((_, field)) = self.st.desk.renaming.as_mut() {
                     App::edit_text(field, e, &mods);
                 }
             }
-            return;
+        }
+        self.dirty(&SKind::DeskName);
+    }
+
+    /// клавиатура пришла к столу или ушла от него: выделение ярче или бледнее
+    pub fn desk_focus(&mut self) {
+        let on = self.kb_surf.is_some_and(|s| matches!(self.surf_kind(s), Some(SKind::Desktop | SKind::DeskName)));
+        if on != self.st.desk.focus {
+            self.st.desk.focus = on;
+            self.dirty(&SKind::Desktop);
+        }
+    }
+
+    pub fn desktop_key(&mut self, e: &KeyEvent) {
+        self.dirty(&SKind::Desktop);
+        // поле имени ещё не получило клавиатуру (первые миллисекунды): буквы — в него, а не в поиск значка
+        if self.st.desk.renaming.is_some() {
+            return self.desk_name_key(e);
         }
         let (ctrl, shift) = (self.mods.ctrl, self.mods.shift);
         let cur = self.st.desk.cur.clone();
@@ -671,7 +701,9 @@ impl App {
             Keysym::F5 => self.desktop_reload(),
             Keysym::Return | Keysym::KP_Enter => self.desk_open_all(),
             Keysym::F2 => {
-                if let Some(k) = cur {
+                // выделили рамкой — «в фокусе» никого, но единственный выделенный понятен и так
+                let only = |s: &std::collections::HashSet<String>| (s.len() == 1).then(|| s.iter().next().cloned()).flatten();
+                if let Some(k) = cur.or_else(|| only(&self.st.desk.sel)) {
                     self.desktop_rename(&k);
                 }
             }

@@ -90,6 +90,9 @@ impl LayerShellHandler for App {
                     SKind::Popup => self.close_popup(),
                     SKind::Menu => self.close_menu(),
                     SKind::EditBar => self.set_editing(false),
+                    SKind::DeskName => {
+                        self.desk_name_close();
+                    }
                     _ => {}
                 }
             }
@@ -204,7 +207,7 @@ impl SeatHandler for App {
             self.ptr = None;
             self.press = None;
             self.mdrag = None;
-            self.tdrag = None;
+            (self.tdrag, self.tdrag_from) = (None, None);
             self.st.seek = None;
         }
         if cap == Capability::Touch {
@@ -225,12 +228,14 @@ impl SeatHandler for App {
 impl KeyboardHandler for App {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
         self.kb_surf = self.surf_of(surface);
+        self.desk_focus();
     }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32) {
         let sid = self.surf_of(surface);
         if self.kb_surf == sid {
             self.kb_surf = None;
         }
+        self.desk_focus();
         if let Some(sid) = sid {
             if let Some(SKind::Widget(_)) = self.surf_kind(sid) {
                 self.st.field_focus = None;

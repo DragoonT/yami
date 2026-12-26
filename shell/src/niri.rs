@@ -16,6 +16,8 @@ pub struct Layout {
     /// положение плитки (плавающей) в координатах стола
     pub pos: Option<(f64, f64)>,
     pub size: (f64, f64),
+    /// рамка, которую рисует композитор: сдвиг окна внутри плитки
+    pub inset: f64,
     /// колонка и место в ней (лента)
     pub col: Option<(u32, u32)>,
 }
@@ -206,6 +208,7 @@ fn parse_win(v: &Value) -> Win {
         layout: Layout {
             pos: pair(&l["tile_pos_in_workspace_view"]),
             size: pair(&l["tile_size"]).unwrap_or((0.0, 0.0)),
+            inset: l["window_offset_in_tile"][1].as_f64().unwrap_or(0.0),
             col: l["pos_in_scrolling_layout"].get(0).and_then(|c| Some((c.as_u64()? as u32, l["pos_in_scrolling_layout"][1].as_u64()? as u32))),
         },
     }

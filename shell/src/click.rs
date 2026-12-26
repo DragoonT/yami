@@ -380,6 +380,7 @@ impl App {
                 let (px, py) = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1 as i32, p.2 as i32)).unwrap_or((ax, ay));
                 self.desktop_click(None, button, double, &out, px, py);
             }
+            Act::DeskName => {}
             Act::DeskItem(key) => {
                 let (px, py) = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1 as i32, p.2 as i32)).unwrap_or((ax, ay));
                 self.desktop_click(Some(key), button, double, &out, px, py);

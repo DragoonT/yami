@@ -646,10 +646,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, owner: bool, painted: &[Zon
             Tile::Trash => {
                 let q = (ic.w / 9).max(2);
                 let ti = R::new(ic.x + (ic.w - 7 * q) / 2, ic.y + (ic.h - 7 * q) / 2, 7 * q, 7 * q);
-                ui.cv.icon("trash", ti.x, ti.y, q, if hov { t.ember } else if st.trash_full { t.red } else { t.text_dim });
-                if st.trash_full {
-                    ui.cv.fill(R::new(ti.right() - q, ti.y - q, q * 2, q * 2), t.ember);
-                }
+                ui.cv.icon(if st.trash_full { "litter" } else { "trash" }, ti.x, ti.y, q, if hov { t.ember } else { t.text_dim });
                 if hov {
                     tip = Some((ic, crate::i18n::tr("корзина").to_string()));
                 }
@@ -1030,7 +1027,7 @@ impl App {
         }
         // зовётся на каждое событие niri: корзину смотрим, только если док её показывает
         if self.st.set.dock_trash {
-            self.st.trash_full = std::fs::read_dir(crate::config::data_dir().join("Trash/files")).is_ok_and(|mut r| r.next().is_some());
+            self.st.trash_full = crate::desktop::trash_has_files();
         }
         let (ow, oh) = self.output_size(&out);
         // место бара (он может быть у любого края и плавать с отступом): док по середине экрана не должен до него дотянуться

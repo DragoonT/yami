@@ -174,6 +174,7 @@ impl App {
                 SKind::Wall => crate::wall::draw(&mut ui, st, &s.output, bw, bh, bw as f32 / s.w.max(1) as f32),
                 SKind::WallObj => crate::wallobj::draw(&mut ui, st, bw, bh),
                 SKind::Desktop => crate::desktop::draw(&mut ui, st, &s.output, w, h),
+                SKind::DeskName => crate::desktop::draw_name(&mut ui, st, w),
                 SKind::Bar => crate::bar::draw(&mut ui, st, &s.output, w, h),
                 SKind::Dim => {
                     // затемнение цветом фона темы, а не чёрным: стол остаётся виден
@@ -216,7 +217,7 @@ impl App {
                 SKind::CurtainBadge => crate::curtain::draw_badge(&mut ui, w, h),
             }
             // развёртка — только панели: не обои, не оверлей скриншота, не шторка
-            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Hold | SKind::Wall | SKind::WallObj | SKind::Desktop | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::DockDrag | SKind::Snap | SKind::Title(_) | SKind::Grip(_)) {
+            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Hold | SKind::Wall | SKind::WallObj | SKind::Desktop | SKind::DeskName | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::DockDrag | SKind::Snap | SKind::Title(_) | SKind::Grip(_)) {
                 ui.cv.scanlines(if st.t.light { 0.06 } else { 0.22 });
             }
             if k < 1.0 && !matches!(s.kind, SKind::Dim | SKind::Catcher) {

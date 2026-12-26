@@ -163,6 +163,10 @@ fn services(y: &Sty, problems: &mut u32) {
                 }
             }
         }
+        if crate::portals::stale() {
+            *problems += 1;
+            line(y, &y.warn("!"), &crate::tf!("файл порталов", "portal config", "config. dos portais"), &crate::tf!("новее службы: systemctl --user restart xdg-desktop-portal", "newer than the service: systemctl --user restart xdg-desktop-portal", "mais novo que o serviço: systemctl --user restart xdg-desktop-portal"));
+        }
         let yp = "org.freedesktop.impl.portal.desktop.yami";
         let run = !pids("yami-files", "--portal").is_empty();
         if run || activatable(&c, yp) {

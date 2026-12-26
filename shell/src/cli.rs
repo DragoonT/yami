@@ -232,7 +232,9 @@ pub fn config(args: &[String]) -> i32 {
         ["merge"] => return merge_conf(),
         ["seed", rest @ ..] => return seed(rest),
         ["restyle", list, cursor] => return restyle(list, cursor),
-        ["portals"] => crate::agents::write_portals(&Settings::load()),
+        ["portals"] => {
+            crate::portals::write(&Settings::load());
+        }
         [] | ["list"] => {
             let cur = serde_json::to_value(Settings::load()).unwrap_or_default();
             let def = defaults();

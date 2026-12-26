@@ -124,7 +124,7 @@ impl App {
             // части yami-agents: их файл настроек, не настройки шелла
             Act::SBool(k) if matches!(*k, "agent_polkit" | "agent_cast" | "agent_keys" | "automount" | "automount_open") => {
                 crate::agents::AgentsCfg::flip(k);
-                crate::agents::write_portals(&self.st.set);
+                self.portals_sync();
                 self.dirty(&SKind::Modal);
             }
             Act::KeysForget(app) => {
@@ -601,6 +601,7 @@ impl App {
                     self.st.set.weather_units = if self.st.set.weather_units == "f" { "c" } else { "f" }.into();
                     self.weather_reset();
                 }
+                "title_off_reset" => self.st.set.title_off = crate::config::TITLE_OFF.into(),
                 "title_style" => {
                     self.st.set.title_style = match self.st.set.title_style.as_str() {
                         "classic" => "compact",

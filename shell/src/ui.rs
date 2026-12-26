@@ -268,6 +268,8 @@ pub enum Act {
     MDrag,
     // рабочий стол DE (desktop.rs)
     DeskBg,
+    /// поле нового имени значка: щелчок ставит курсор, протяжка выделяет
+    DeskName,
     DeskItem(String),
     // виджеты
     WDrag(u32),
@@ -302,7 +304,7 @@ pub enum Act {
 
 impl Act {
     pub fn is_drag(&self) -> bool {
-        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DockItem(_))
+        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DeskName | Act::DockItem(_))
     }
 }
 

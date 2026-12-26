@@ -72,6 +72,8 @@ pub enum SKind {
     WallObj,
     /// рабочий стол DE: файлы, папки и ярлыки ~/Desktop (desktop.rs)
     Desktop,
+    /// поле нового имени значка (desktop.rs): поверх всего и с клавиатурой сразу
+    DeskName,
     Bar,
     Dim,
     Catcher,
@@ -189,6 +191,8 @@ pub enum Msg {
     DdcVal(u32, f32),
     Camera(Vec<String>),
     CastWho(u64, String),
+    /// чем кончилась проверка диалога файлов (portals.rs)
+    PortalTest(crate::portals::Test),
     /// прицел niri: app-id выбранного окна (пусто — отменили)
     CastPicked(String),
     Pam(u64, bool),
@@ -470,6 +474,9 @@ pub struct State {
     pub welcome_due: bool,
     /// какие модули стоят: вкладки без своего модуля прячутся
     pub mods_here: crate::welcome::Here,
+    /// файл порталов этого сеанса наш (узнаём, открывая окно) и проверка диалога файлов
+    pub portal_ours: bool,
+    pub portal_test: Option<crate::portals::Test>,
     pub niri_note: String,
     pub night: crate::night::Night,
     /// модули бара из скриптов (~/.config/yami/scripts)
@@ -636,6 +643,13 @@ pub struct App {
     pub tray_anchor: Option<(String, i32, i32)>,
     /// окно, которое тянут за заголовок или угол, и сколько сдвига (размера) niri уже отправлено
     pub tdrag: Option<(u64, (f64, f64))>,
+    /// где окно стояло в начале переноса и где курсор сейчас (в координатах монитора, на котором его взяли)
+    pub tdrag_from: Option<(i32, i32)>,
+    pub tdrag_at: (i32, i32),
+    /// файл порталов сменился, а служба ещё по старому (portals.rs)
+    pub portals_late: bool,
+    /// чем в последний раз одели окна sway (titles.rs)
+    pub sway_deco: String,
     /// окно настроек сдвинуто за заголовок: его поверхность и левый верхний угол; mdrag —
     /// угол в начале текущего перетаскивания
     pub modal_at: Option<(u32, (i32, i32))>,
@@ -770,6 +784,8 @@ impl State {
             welcome_parked: None,
             welcome_due: false,
             mods_here: crate::welcome::Here::probe(),
+            portal_ours: true,
+            portal_test: None,
             niri_note: String::new(),
             night: Default::default(),
             plugins: Default::default(),
@@ -958,6 +974,10 @@ pub fn run() {
         restart: false,
         tray_anchor: None,
         tdrag: None,
+        tdrag_from: None,
+        tdrag_at: (0, 0),
+        portals_late: false,
+        sway_deco: String::new(),
         look_pending: (false, false),
         modal_at: None,
         mdrag: None,
@@ -998,7 +1018,7 @@ pub fn run() {
     app.sync_hypr_borders();
     crate::prefs::write_style(&app.st.set);
     // кто отвечает за порталы, зависит от поставленных модулей
-    crate::agents::write_portals(&app.st.set);
+    app.portals_start();
     // обои: при старте палитра обычно та же, recolor не запускается — готовим картинку сами
     app.sync_wall();
     app.write_fx();
@@ -1208,7 +1228,7 @@ impl App {
         if self.press.as_ref().is_some_and(|p| p.sid == id) {
             self.press = None;
             self.mdrag = None;
-            self.tdrag = None;
+            (self.tdrag, self.tdrag_from) = (None, None);
             self.st.seek = None;
             self.dock_drag_reset();
             self.st.desk.band = None;

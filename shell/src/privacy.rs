@@ -202,6 +202,7 @@ impl App {
     /// трансляции поменялись: у новых потоков PipeWire узнать, кто смотрит (связь появляется чуть
     /// позже потока — до трёх попыток), перерисовать бар и всплывашку
     pub fn casts_changed(&mut self) {
+        self.portals_apply();
         let s = &self.st.set;
         if s.on_bar("privacy") && s.privacy_screen {
             for c in self.st.niri.casts.iter().filter(|c| c.pipewire && c.who.is_empty()) {

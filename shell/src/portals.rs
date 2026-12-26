@@ -157,10 +157,16 @@ impl App {
         self.portals_apply();
     }
 
-    /// при старте: файл мог смениться без шелла (обновление, `yami portals`) или до перезапуска службы не дошло
+    /// при старте: файл мог смениться без шелла (обновление, `yami portals`) или до перезапуска службы не дошло.
+    /// Сам перезапуск — из тика: идущие трансляции niri называет не сразу, и показ экрана оборвался бы
     pub fn portals_start(&mut self) {
         self.portals_late = write(&self.st.set) || stale();
-        self.portals_apply();
+    }
+
+    pub fn portals_tick(&mut self) {
+        if self.portals_late && self.st.started.elapsed().as_secs() >= 5 {
+            self.portals_apply();
+        }
     }
 
     /// перезапуск обрывает идущую трансляцию экрана: ждём, пока она кончится (casts_changed зовёт сюда же)

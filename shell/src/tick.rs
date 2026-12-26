@@ -123,6 +123,7 @@ impl App {
             self.skwd_tick();
             self.caffeine_tick();
             self.timer_tick();
+            self.portals_tick();
             self.tasks_tick();
             self.fx_sync();
             self.flow_tick();

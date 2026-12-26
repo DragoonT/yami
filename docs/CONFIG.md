@@ -11,7 +11,7 @@ of the file is kept), unknown keys are ignored: `yami-shell config check` lists 
 | `~/.config/yami/shell.json` | the shell; yami-files, yami-view and `yami recolor` read the look from it (supports JSONC `//`, `/* */` comments and trailing commas) | yes, live |
 | `~/.config/yami/conf.d/*.json`, `*.jsonc` | **you**: modular drop-in overrides layered alphabetically on top of `shell.json` (`yami config split` / `merge` / `files`) | yes, live |
 | `~/.config/yami/files.json` | yami-files | yes (read at start) |
-| `~/.config/yami/style.json`, `style.<module>.json` | the look of every module (the shell writes it from settings → look) | yes |
+| `~/.config/yami/style.json`, `style.<module>.json` | the look of every module (the shell writes it from settings → style) | yes |
 | `~/.config/yami/scripts/` | **you**: bar modules and widgets from scripts | yes |
 | `~/.config/yami/themes/`, `templates/` | **you**: saved themes, recolouring templates | yes |
 | `~/.config/niri/config.kdl` | **you**: yami only adds one include line at its top (`yami niri connect`), what you write below it wins | yes |
@@ -48,13 +48,13 @@ yami doctor                               # programs, D-Bus services, config: wh
 yami doctor games                         # ntsync, gamemode, MangoHud: what is there, one command for the rest
 yami report [-o FILE]                     # versions, doctor, this boot's journal, configs in a tar.gz for an issue (secrets scrubbed)
 yami setup [STEP]                         # the first-run setup again: language, look, bar, keys, niri, modules (STEP: niri, modules…)
-yami ocr FILE                             # text from an image, the same recognition as «text» in the screenshot overlay (needs tesseract)
+yami ocr FILE [--lang eng+rus] | --setup  # text from an image, the same recognition as «text» in the screenshot overlay (needs tesseract); --setup downloads the languages of the shell and the system into ~/.local/share/yami/tessdata
 yami theme export FILE | import FILE|URL  # the look as one file: palette, effects, fonts, bar, widgets, wallpaper (never commands); an imported theme is kept in your themes, a URL must be https
-yami theme save [NAME] | list | apply NAME | remove NAME   # your themes in ~/.config/yami/themes (settings → color → themes); save with no name names it after the palette
+yami theme save [NAME] | list | apply NAME | remove NAME   # your themes in ~/.config/yami/themes (settings → colours → themes); save with no name names it after the palette
 yami templates [force NAME]                # render your templates and print what came out of each (force overwrites one changed by hand)
 yami backup [save [LABEL] | restore FILE] # backups of every setting in ~/.local/share/yami/backups (one a day by itself; settings → backups)
-yami icons [NAME | auto | add PATH]        # icon sets: list them, switch (auto: the system's), install your own from an archive or a folder into ~/.local/share/icons
-yami cursor [NAME | yami | system | size N | add PATH]   # cursors: the yami pixel one, any installed set, system (leave alone); the size; your own set
+yami icons [NAME | auto | add PATH | remove NAME]   # icon sets: list them, switch (auto: the system's), install your own from an archive or a folder into ~/.local/share/icons, or remove one of your own (to the trash)
+yami cursor [NAME | yami | system | size N | add PATH | remove NAME]   # cursors: the yami pixel one, any installed set, system (leave alone); the size; your own set
 yami export FILE | import FILE [--yes]    # every setting as one file; niri/user.kdl, custom keys and bar scripts only with --yes; before an import the current state goes to ~/.local/state/yami/before-import-*.json (undo: yami import that file --yes)
 yami login sync                           # give the login screen the shell's look now (the shell does it on every change)
 yami login status | log | preview         # the login screen: installed, greetd enabled, its last start; its log; it over the desktop (password yami or Esc)
@@ -121,7 +121,7 @@ niri is not: it puts in the Hyprland portal instead of niri, skips yami-niri, an
 ## The look of every module
 
 Every module reads `~/.config/yami/style.json`; the yami shell writes that file from its settings
-(settings → look), without the shell it is yours. `~/.config/yami/style.<module>.json` (`files`
+(settings → style), without the shell it is yours. `~/.config/yami/style.<module>.json` (`files`
 `view` `play` `shot` `agents` `setup`) holds only what one module does differently. Without any of
 them a module is neutral and follows the system's light or dark theme. `YAMI_STYLE` names another
 file for one run. The files are reread when they change.
@@ -192,12 +192,18 @@ file for one run. The files are reread when they change.
 | `wallKanji` | `true` | the 闇 glyph in the wallpaper corner |
 | `wallSkwd` | `false` | the wallpaper comes from [skwd-wall](https://github.com/liixini/skwd-wall): the shell reads what it writes (`~/.cache/skwd-wall-v2/last-wallpaper.json`, `colors.json`; `SKWD_WALL_V2_CACHE` and `paths.cache` respected) and changes nothing in its config. On a monitor where skwd-wall draws (pictures by skwd-paper, videos and scenes by skwd-wall-vk, transitions; seen from its niri layer) the shell hides its own wallpaper; otherwise (skwd-wall's pick-only mode) the shell draws the picked image itself in its cells and tones, a video or scene by its preview frame. The lock and login screens show the same picture. `rules.kdl` gets the layer rule that puts skwd-paper's overview backdrop behind the workspaces |
 | `wallSkwdColors` | `true` | with `wallSkwd`: the accent is skwd-wall's `primary` and the theme follows its background (light or dark), so a palette made in its theme designer recolours the whole rice |
-| `iconTheme` | `""` | the icon set (settings → look → app icons, `yami icons`): the shell and yami's apps use it, and so do GTK and Qt when they are restyled; empty: the one the system already uses |
-| `iconPixel` | `true` | app icons as clean pixel art: the icon is drawn large, averaged down to a grid of 16–30 cells (2 px cells in the dock), in 5–10 of its own colours with a dark outline, no dithering |
+| `iconTheme` | `""` | the icon set (settings → style → icons, `yami icons`): the shell and yami's apps use it, and so do GTK and Qt when they are restyled; empty: the one the system already uses |
+| `iconPixel` | `true` | app icons as pixel art: the icon is redrawn on a grid that fits its size, in a small palette of its own colours; a set drawn in pixels already keeps its own grid |
+| `iconTone` | `""` | the colours of pixel icons: empty: their own, or tones of the palette with `iconTint`; `duo`: two tones, `mono`: greys, `#rrggbb`: tones of that colour |
+| `iconMix` | `1.0` | how strongly `iconTone` colours, 0–1: below 1 the icon's own colours show through |
+| `iconVivid` | `1.1` | vividness of the icon's own colours, 0–2 (1: as drawn) |
+| `iconEdge` | `"soft"` | outline: `soft` (a darker tone of the icon's edge), `dark` or `none` |
+| `iconShade` | `true` | a little light on top and shadow below |
+| `iconCell` | `0` | the size of a cell in pixels, 1–6; 0: chosen by the size of the icon |
 | `iconTint` | `false` | pixel icons in four tones of the palette instead of their own colours |
-| `fetchFull` | `false` | fastfetch with the hardware (kernel, packages, CPU, GPU, memory, disk, display); off: who, OS, wm, shell, terminal, uptime |
+| `fetchFull` | `true` | fastfetch with the hardware (kernel, packages, CPU, GPU, memory, disk, display); off: who, OS, wm, shell, terminal, uptime |
 | `lang` | `""` | `ru`, `en`, `pt-BR`, `es`, `de`, `fr`, `uk`, `pl`, or empty to follow `LC_ALL`, `LC_MESSAGES`, then `$LANG`; locale names such as `pt_BR.UTF-8`, `pt` or `de_AT` are also accepted; a line not translated yet shows in English |
-| `themeApps` | `[]` (opt-in) | other programs and compositor borders `yami recolor` styles (settings → color → apps, `--restyle`): `gtk`, `qt`, `niri`, `hyprland` (live IPC borders, no config edits, cleanly restored on disable/exit), `kitty`, `ghostty`, `foot`, `alacritty`, `fuzzel`, `tmux`, `fastfetch`, `btop`, `firefox`, `mangohud`, `cava`, `starship`, `nvim`, `zed`, `vscode`, `yazi`, `bat`, `discord`, `telegram`, `spicetify`. Empty by default: yami leaves every external app untouched until enabled. |
+| `themeApps` | `[]` (opt-in) | other programs and compositor borders `yami recolor` styles (settings → colours → apps, `--restyle`): `gtk`, `qt`, `niri`, `hyprland` (live IPC borders, no config edits, cleanly restored on disable/exit), `kitty`, `ghostty`, `foot`, `alacritty`, `fuzzel`, `tmux`, `fastfetch`, `btop`, `firefox`, `mangohud`, `cava`, `starship`, `nvim`, `zed`, `vscode`, `yazi`, `bat`, `discord`, `telegram`, `spicetify`. Empty by default: yami leaves every external app untouched until enabled. |
 
 ### Apps in the palette colours
 
@@ -214,7 +220,7 @@ names a colour the palette does not have (a typo would break the app's config); 
 `.md` are skipped.
 
 Ready templates come with the shell for Ghostty, Alacritty, WezTerm, Helix, Neovim, zathura, tmux,
-fuzzel, Vesktop and Equibop (settings → color → apps → «ready templates»): «add» puts a copy among
+fuzzel, Vesktop and Equibop (settings → colours → apps → «ready templates»): «add» puts a copy among
 your templates, and the app needs one line of its own config that the list shows (`theme = yami`,
 `include yami`…). Each writes only its own file next to the app's config.
 
@@ -234,13 +240,14 @@ text-color={{text}}
 
 ### Fonts
 
-Settings → look → «pixel look» moves these keys, `iconPixel` and `cursor` (unless it names a cursor set of your own) together in four steps: smooth (the system sans and cursor everywhere), softer (pixel shell panels only), yami only (GTK and Qt apps smooth, the installer's default) and all pixel.
+Settings → style → «pixel look» moves these keys, `iconPixel` and `cursor` (unless it names a cursor set of your own) together in four steps: smooth (the system sans and cursor everywhere), softer (pixel shell panels only), yami only (GTK and Qt apps smooth, the installer's default) and all pixel.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `fontShell` | `""` | the shell's font (any fontconfig family); empty: Tiny5. A font taller or wider than Tiny5 (monospaced ones, Monocraft) is fitted to its cap height and squeezed towards its width so layouts hold, and drawn by the system's FreeType with its auto-hinter (stems and heights on whole pixels, as crisp as GTK); letters the font lacks come from the system sans, not from Tiny5. Settings → fonts offers the regular fonts that are installed and have the letters of your language (Inter, Adwaita Sans, Noto Sans, Open Sans, Roboto, IBM Plex Sans, Cantarell…); pixel fonts other than Tiny5 do not fit the shell's layouts and are offered to apps and the terminal only. Any other installed family (Iosevka, a TTF of your own in `~/.local/share/fonts`): the «your own font» field at the bottom of the tab, for the shell, apps or the terminal |
 | `fontFiles`, `fontView` | `""` | yami-files / yami-view; empty: as the shell |
 | `fontUi` | `""` | GTK/Qt apps: empty Tiny5 on its grid, `"sans"` the system sans, or a family (the installer's default is `"sans"`) |
+| `fontLock` | `""` | the clock on the lock screen: any installed font, `"Family"` or `"Family:style=Bold"`; empty: as the shell |
 | `fontPt` | `0` | size of a non-pixel `fontUi`, pt; 0: 11 |
 | `fontSize` | `0` | size of the pixel `fontUi`: 16, 24, 32 px, or 0 by screen height |
 | `fontMono` | `""` | terminal (kitty) and Qt fixed font; empty: Monocraft, else Terminess |
@@ -249,7 +256,7 @@ Settings → look → «pixel look» moves these keys, `iconPixel` and `cursor` 
 
 ### Terminal
 
-Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts. Kitty’s palette-only profile preserves your font, opacity and tab layout. Fastfetch keeps your existing `config.jsonc` and opens a temporary snapshot of the Yami profile with the preview button. When Yami owns the default Fastfetch config, selecting «own config» removes the generated default.
+Settings → colours → apps → terminal offers three Kitty profiles and two Yami Fastfetch layouts. Kitty’s palette-only profile preserves your font, opacity and tab layout. Fastfetch keeps your existing `config.jsonc` and opens a temporary snapshot of the Yami profile with the preview button; «make it the main one» puts the Yami profile in its place and keeps yours as `config.before-yami.jsonc` (it comes back when you choose «own»). When Yami owns the default Fastfetch config, selecting «own config» removes the generated default.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -317,7 +324,7 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 | `winLeft`, `winRight`, `winTop`, `winBottom` | `8` each | from the screen edge to the windows, px (0–128; the top one from the bar): niri `struts` = edge − gap. Struts in your niri `config.kdl` replace these whole |
 | `winRadius` | `0` | window corner radius, px (0–24; 0 square, like pixels): niri `geometry-corner-radius` with `clip-to-geometry`, the border follows it. Games stay square; fullscreen and maximized windows are square anyway; in desk mode with title bars only the bottom corners of floating windows round, so the shell's title bar joins without a gap |
 | `winBorder` | `2` | window border width, px (0–8; 0: none); its colours come from the palette |
-| `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → look → cursor, `yami cursor`) |
+| `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → style → icons, `yami cursor`) |
 | `dock` | `true` | show the dock |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |
 | `dockHide` | `"smart"` | `never` `smart` (hides only under a window: any tiled one, or a floating one that really covers it) `always` |
@@ -429,6 +436,7 @@ installer writes them to `~/.local/state/yami/packages-needed`; `yami update nee
 | `updateCheck`, `updateEvery` | `true`, `6` | check by itself at login and every N hours (only a check and a card: installing is your click) |
 | `updateChannel` | `"release"` | `release` (stable SemVer tags only), `beta` (includes `-rc`/`-beta` prereleases) or `main` (every commit) |
 | `updateMode` | `"auto"` | `auto` (signed ready binaries when available, else build from source), `prebuilt` (ready binaries only) or `source` (always compile from source) |
+| `updatePower` | `"all"` | how much of the processor a build from source takes: `all`, `half` or `one` core; little memory lowers it by itself |
 | `updateVerify` | `"auto"` | `auto`: once the installed version has keys in `keys/allowed_signers`, only tags signed by them install; `require`: never unsigned; `off`: no check |
 | `updateAutoRollback` | `true` | automatically roll back to the fresh snapshot if the new `yami-shell` fails its startup health check |
 | `updateSkip` | `""` | version string whose update notification is silenced (`yami update skip [VER\|clear]`) |
@@ -476,10 +484,10 @@ clock stays readable on bright or busy wallpapers. Measured on the prepared wall
 new wallpaper, a move, or a settings change.
 
 `widgets` is a list of `{"id", "kind", "on", "x", "y", "w", "h", "source", "style", "anim", "size",
-"color", "frame", "label", "seconds", "date", "align", "clockStyle", "plateShape", "plateTone",
+"color", "frame", "label", "seconds", "date", "align", "clockStyle", "clockFont", "plateShape", "plateTone",
 "plateShadow", "opacity", "depthBehind", "text"}`: `kind` is `clock` `graph` `net` `media`
 `cal` `weather` `bt` `script` `note` (`bt`: the connected Bluetooth devices with their battery, a click opens settings → bluetooth); graphs take `source` `cpu` `ram` `temp` `gpu` `swap` and
-`style` `bars` `line` `blocks` `wave` `dots`; clocks take `clockStyle` `digits` `stack` `outline` `day` `analog` `arc` and `depthBehind` (places the clock behind the wallpaper subject); `w`/`h` of `0` uses the `size` preset, otherwise sets custom pixel dimensions (also resizable by dragging the bottom-right corner in edit mode); a `script` widget takes the script's file name as
+`style` `bars` `line` `blocks` `wave` `dots`; clocks take `clockStyle` `digits` `stack` `outline` `day` `analog` `arc`, `clockFont` (any installed font, `"Family"` or `"Family:style=Bold"`; settings → windows, desktop → widgets → font shows them all) and `depthBehind` (places the clock behind the wallpaper subject); `w`/`h` of `0` uses the `size` preset, otherwise sets custom pixel dimensions (also resizable by dragging the bottom-right corner in edit mode); a `script` widget takes the script's file name as
 `source`. `x`/`y` of -1 means the default place. Easier to arrange with the
 mouse: settings → widgets, edit mode.
 

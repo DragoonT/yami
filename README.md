@@ -73,7 +73,7 @@ Everything it does and its flags: [Installation](#installation).
   marks and spacing are yours, with four ready looks. Drop a file on an icon to open it there; never, smart or always hidden.
 - **Screenshots.** `Print` freezes the screen under a pixel overlay: area, window or monitor, a
   loupe, pen, frame, arrow, marker, mosaic and numbered badges, a colour picker that copies hex,
-  text recognition (tesseract) and QR codes (zbarimg) from the selection; copies
+  text recognition in eight languages (tesseract) and QR codes (zbarimg) from the selection; copies
   and/or saves, the notification has a thumbnail and open / show-in-folder.
 - **yami-files.** A file manager in the same pixels: tabs, split view, icons and details, places
   in your order (drag, hide, fold), devices that mount by themselves when plugged in (drives and
@@ -145,7 +145,7 @@ Everything it does and its flags: [Installation](#installation).
 - **Your fonts.** Settings → fonts: any font for the shell, separately for yami-files and
   yami-view, for GTK/Qt apps (readable sans by default, or pixel everywhere) and the terminal.
 - **Pixel motion.** Panels and windows dissolve in on a Bayer dither grid, matching niri's custom
-  window-open shaders. Settings → look offers four more patterns (scanlines, noise, diagonal,
+  window-open shaders. Settings → style offers four more patterns (scanlines, noise, diagonal,
   blocks), the cell size, an instant close and CRT scanlines over the panels.
 - **Light or dark.** One switch (settings → color, or `install.sh --theme light`) turns the whole
   rice light: the shell, GTK/Qt/KDE, kitty, the cursor, the lock and login screens.
@@ -253,11 +253,12 @@ No flag is needed for a normal install; these are for the rest:
 | `--palette ID` | `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` `pine` `frost` |
 | `--look ID` | panels: `matte` `glass` `light` `solid` |
 | `--font sans\|pixel` | app font: readable sans (default) or the pixel Tiny5 everywhere |
-| `--fetch mini\|full` | fastfetch: who, system and desktop (default) or with the hardware too |
+| `--fetch mini\|full` | fastfetch: who, system and desktop, or with the hardware too (default) |
 | `--no-ID`, `--ID` | with `--full`: a module off or on |
-| `--restyle LIST` | what yami restyles (`all`, `none` — default, or a list from the 24 supported apps such as `gtk` `qt` `cursor` `niri` `hyprland` `kitty` `ghostty` `foot` `alacritty` `btop` `fastfetch` `firefox` `nvim` `vscode`…); a program left out is never touched (later: settings → color → apps) |
+| `--restyle LIST` | what yami restyles (`all`, `none` — default, or a list from the 24 supported apps such as `gtk` `qt` `cursor` `niri` `hyprland` `kitty` `ghostty` `foot` `alacritty` `btop` `fastfetch` `firefox` `nvim` `vscode`…); a program left out is never touched (later: settings → colours → apps) |
 | `--no-wm-config` | leave compositor configs and systemd PATH drop-ins untouched (autostart `yami-shell` yourself) |
 | `--no-sudo` | home directory only: no packages, no system files |
+| `--power all\|half\|one` | how much of the processor a build takes (default: all cores, fewer when memory is short) |
 | `--from-source` | build everything here instead of taking the release's ready binaries |
 | `--main` | the head of the development branch instead of the newest release (builds from source) |
 | `--prebuilt DIR\|URL` | take the ready binaries from this folder or address |

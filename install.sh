@@ -18,7 +18,7 @@
 #   ./install.sh --prebuilt-only          require signed ready binaries, fail instead of compiling from source
 #   ./install.sh --apply "files view …"   install exactly these modules (what the first-run setup runs)
 #
-# Choices: --lang en|ru|pt-BR|es|de|fr|uk|pl  --palette blood|ash|sakura|amber|venom|ice|dusk  --theme dark|light
+# Choices: --lang en|ru|pt-BR|es|de|fr|uk|pl  --palette blood|ash|sakura|amber|venom|ice|dusk|pine|frost  --theme dark|light
 #   --look matte|glass|light|solid  --font sans|pixel  --fetch mini|full
 #   --restyle LIST (all, none, or: gtk qt cursor niri hyprland kitty ghostty foot alacritty fuzzel tmux fastfetch btop firefox mangohud cava starship nvim zed vscode yazi bat discord telegram spicetify)
 #   --no-wm-config         leave compositor configs and systemd PATH drop-ins untouched (autostart yami-shell yourself)

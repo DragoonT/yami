@@ -3,11 +3,11 @@
 # shellcheck shell=bash
 
 # ── the choices; the palettes are the shell's own ──────────────────────────
-PAL_ID=(blood ash sakura amber venom ice dusk)
-PAL_RU=(кровь пепел сакура янтарь яд лёд сумрак)
-PAL_EN=(blood ash sakura amber venom ice dusk)
-PAL_PT=(sangue cinza sakura âmbar veneno gelo crepúsculo)
-PAL_HEX=(c4161c a8a29c d9577c d98e1f 5fae34 3a9fd0 8a5cf0)
+PAL_ID=(blood ash sakura amber venom ice dusk pine frost)
+PAL_RU=(кровь пепел сакура янтарь яд лёд сумрак хвоя иней)
+PAL_EN=(blood ash sakura amber venom ice dusk pine frost)
+PAL_PT=(sangue cinza sakura âmbar veneno gelo crepúsculo pinho geada)
+PAL_HEX=(c4161c a8a29c d9577c d98e1f 5fae34 3a9fd0 8a5cf0 2f9e62 8fc7dd)
 # panel look: glass (panel opacity), lift (lighter graphite), inner (cards and graphs), dim
 # (behind menus); percent, written to the shell settings
 LOOK_ID=(matte glass light solid)

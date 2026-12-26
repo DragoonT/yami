@@ -40,6 +40,8 @@ yami open settings:updates                # a panel: launcher clipboard emoji se
 yami palette | yami palette ash | yami palette '#3a9fd0' | yami palette wallpaper
 yami palette show | yami palette export NAME   # every colour with its hex (the {{names}} of templates); the palette as a saved theme
 yami wallpaper ~/Pictures/x.png           # no path: the palette's pixel wallpaper
+yami wallpaper --output DP-2 ~/y.png      # one monitor only; no path: the common wallpaper again
+yami msg fireworks                        # the New Year show, any time
 yami restart                              # restart the shell (refuses while a game has focus; --force)
 yami status                               # shell, portal, the compositor, last update check
 yami doctor                               # programs, D-Bus services, config: what is missing and what it costs
@@ -146,7 +148,7 @@ file for one run. The files are reread when they change.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `palette` | `"blood"` | preset: `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` |
+| `palette` | `"blood"` | preset: `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` `pine` `frost` |
 | `accent` | `""` | own accent `#rrggbb`; empty: the preset's |
 | `preset` | `"yami"` | the style of every module: `yami` (pixel) or `plain` (neutral), [details](#the-look-of-every-module) |
 | `corners`, `shadow` | `""` | `notch` `round` `square`; `hard` `soft` `none`; empty: from the style |
@@ -169,6 +171,10 @@ file for one run. The files are reread when they change.
 | `scanlines` | `false` | every second line of the shell's panels a little darker, like an old monitor |
 | `wallpaper` | `""` | path to your own image (PNG, JPEG, WebP); empty: the generated pixel wallpaper |
 | `wallDir` | `""` | the folder the wallpaper picker shows as a grid (settings → wallpaper → pick, `yami open walls`; set by settings → wallpaper → folder, by a folder typed into the path field or by the picker's «folder…» button); empty: `~/Pictures/Wallpapers` (or `wallpapers`), else the folder of the current wallpaper, else `~/Pictures`. Thumbnails share yami-files' cache `~/.cache/yami/thumbs` |
+| `wallOutputs` | `{}` | a picture of its own for a monitor: `{"DP-2": "~/Pictures/b.png"}`; `"pixel"` is the palette's pixel art; a monitor not listed shows the common wallpaper. Also in settings → wallpaper when there are two or more monitors. Every monitor gets the picture cut to its own physical pixels |
+| `wallFx` | `"off"` | what falls over the wallpaper: `snow` (with drifts), `rain`, `leaves`, `sakura`, `fireflies`, `season`, `weather` (by the weather module). Stops in games, on the lock screen, in lite mode and below 30% battery |
+| `wallFxDensity` | `2` | how thick, 1–3 |
+| `festive` | `"auto"` | lights on the bar, snow on the dock and widgets, fireworks at midnight on 1 January: `auto` from 15 December to 14 January, `on`, `off` |
 | `wallFit` | `"fill"` | `fill`: cover the screen, crop the rest; `fit`: the whole image, margins in the background colour |
 | `wallPixel` | `1` | pixel cells of your image: 1 as is, 2…8 → cells of 2, 3, 4, 6, 8, 12, 16 px |
 | `wallTone` | `""` | colouring of your image: `""` as is, `tint` the accent's shades, `palette` palette tones with Bayer dithering |
@@ -232,7 +238,7 @@ Settings → look → «pixel look» moves these keys, `iconPixel` and `cursor` 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `fontShell` | `""` | the shell's font (any fontconfig family); empty: Tiny5. Non-pixel fonts are sized to Tiny5's cap height so layouts hold, and drawn by the system's FreeType with its auto-hinter (stems and heights on whole pixels, as crisp as GTK); letters the font lacks come from the system sans, not from Tiny5. Settings → fonts offers the regular fonts that are installed and have the letters of your language (Inter, Adwaita Sans, Noto Sans, Open Sans, Roboto, IBM Plex Sans, Cantarell…); pixel fonts other than Tiny5 do not fit the shell's layouts and are offered to apps and the terminal only. Any other installed family (Iosevka, a TTF of your own in `~/.local/share/fonts`): the «your own font» field at the bottom of the tab, for the shell, apps or the terminal |
+| `fontShell` | `""` | the shell's font (any fontconfig family); empty: Tiny5. A font taller or wider than Tiny5 (monospaced ones, Monocraft) is fitted to its cap height and squeezed towards its width so layouts hold, and drawn by the system's FreeType with its auto-hinter (stems and heights on whole pixels, as crisp as GTK); letters the font lacks come from the system sans, not from Tiny5. Settings → fonts offers the regular fonts that are installed and have the letters of your language (Inter, Adwaita Sans, Noto Sans, Open Sans, Roboto, IBM Plex Sans, Cantarell…); pixel fonts other than Tiny5 do not fit the shell's layouts and are offered to apps and the terminal only. Any other installed family (Iosevka, a TTF of your own in `~/.local/share/fonts`): the «your own font» field at the bottom of the tab, for the shell, apps or the terminal |
 | `fontFiles`, `fontView` | `""` | yami-files / yami-view; empty: as the shell |
 | `fontUi` | `""` | GTK/Qt apps: empty Tiny5 on its grid, `"sans"` the system sans, or a family (the installer's default is `"sans"`) |
 | `fontPt` | `0` | size of a non-pixel `fontUi`, pt; 0: 11 |
@@ -253,7 +259,7 @@ Settings → terminal offers three Kitty profiles and two Yami Fastfetch layouts
 
 | Key | Default | Meaning |
 |---|---|---|
-| `barLeft`, `barCenter`, `barRight` | see `config list` | module ids in order: `launcher` `workspaces` `mode` `tasks` `media` `tray` `net` `netspeed` `bt` `kb` `cpu` `ram` `swap` `temp` `gpu` `disk` `weather` `bat` `vol` `bright` `profile` `night` `caffeine` `privacy` `clock` `notif` `control` `settings` `power` `sep` (`bat`: laptop battery, hidden without one; `bright`: the brightness of the laptop screen, else of the monitor under the bar over DDC/CI (ddcutil), the wheel changes it, a click opens a slider per screen; hidden when nothing can be dimmed; `control`: a button for the control center; `gpu`: graphics load from amdgpu or `nvidia-smi` every 3 s, hidden without either, «sleep» while a laptop's discrete card sleeps; `disk`: how full `/` is; `swap`: zram or swap usage, hidden when the system has no swap; `privacy`: lights up while a program records the microphone, holds the camera or shares the screen, and is hidden otherwise; a click says who and can mute the microphone or stop the sharing) |
+| `barLeft`, `barCenter`, `barRight` | see `config list` | module ids in order: `launcher` `workspaces` `mode` `tasks` `media` `tray` `net` `netspeed` `vpn` `bt` `kb` `cpu` `ram` `swap` `temp` `gpu` `disk` `weather` `bat` `vol` `bright` `profile` `night` `caffeine` `newyear` `privacy` `clock` `notif` `control` `settings` `power` `sep` (`bat`: laptop battery, hidden without one; `vpn`: a shield, lit while a tunnel is up, a click opens NetworkManager's VPN profiles; `newyear`: time left until New Year, shown in December and the first week of January, a click sets off fireworks; `bright`: the brightness of the laptop screen, else of the monitor under the bar over DDC/CI (ddcutil), the wheel changes it, a click opens a slider per screen; hidden when nothing can be dimmed; `control`: a button for the control center; `gpu`: graphics load from amdgpu or `nvidia-smi` every 3 s, hidden without either, «sleep» while a laptop's discrete card sleeps; `disk`: how full `/` is; `swap`: zram or swap usage, hidden when the system has no swap; `privacy`: lights up while a program records the microphone, holds the camera or shares the screen, and is hidden otherwise; a click says who and can mute the microphone or stop the sharing) |
 | `cpuStyle` | `"gauge"` | `gauge` `graph` `number`, for `cpu` `ram` `swap` `gpu` `disk` (`disk` has no history: `graph` draws a gauge) |
 | `tempStyle` | `"full"` | the `temp` module: `full` like `cpu` and `ram` (label and `cpuStyle`), `compact` a small thermometer column and the number |
 | `trayMode` | `"icons"` | `icons`: every tray icon on the bar; `arrow`: one arrow that opens them as a list (clicks work as on the bar; a dot when an app asks for attention). A network applet (`nm-applet` and the like) is left out while the bar has `net` |
@@ -426,6 +432,7 @@ installer writes them to `~/.local/state/yami/packages-needed`; `yami update nee
 |---|---|---|
 | `binds` | `{}` | binding id → keys, e.g. `{"terminal": "Mod+Return", "launcher-2": ""}` (`""` turns it off). Ids: `yami-shell binds list` |
 | `customBinds` | `[]` | your commands: `[{"key": "Mod+Shift+B", "cmd": "kitty -e btop"}]` (run with `sh -c`) |
+| `flows` | `[]` | automation (settings → automation): `[{"when": "time", "arg": "22:00-07:00", "do": "dnd", "days": "all"}]`. `when`: `time` `app` (app-ids, `obs*`) `game` `cast` `battery` (percent) `unplugged` `power` `login`; `do`: `dnd` `night` `caffeine` `light` `dark` `saver` `performance` `wallpaper` `notify` `run` (the last three take `val`; `run` goes through `sh -c`); `days`: `all` `work` `weekend`. While the condition holds the action does too, then the previous state comes back; `notify` and `run` fire once. A theme or a file from elsewhere never brings rules in |
 | `kbLayout` | `""` | keyboard layouts, xkb codes separated by commas (`"us,ru"`, `"de"`); empty: the system's layout with its variant (`localectl`, `/etc/default/keyboard`, `XKB_DEFAULT_LAYOUT`: a Dvorak or AZERTY keyboard stays one), and when that is plain `us` or nothing, from the system languages too (LANG and LC_*: English gives `us`, every other language adds its layout, non-Latin ones after `us`) |
 | `kbSwitch` | `"grp:alt_shift_toggle"` | the xkb option that switches layouts (`grp:ctrl_shift_toggle`, `grp:caps_toggle`, `grp:alt_space_toggle`); empty: no switch |
 

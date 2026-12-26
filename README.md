@@ -248,7 +248,7 @@ No flag is needed for a normal install; these are for the rest:
 | `--full` | everything now, no first-run setup at the first login |
 | `--apply "files view …"` | install exactly these modules (what the first-run setup runs) |
 | `--lang en\|ru\|pt-BR\|es\|de\|fr\|uk\|pl` | language of the installer, the shell and the key hints |
-| `--palette ID` | `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` |
+| `--palette ID` | `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` `pine` `frost` |
 | `--look ID` | panels: `matte` `glass` `light` `solid` |
 | `--font sans\|pixel` | app font: readable sans (default) or the pixel Tiny5 everywhere |
 | `--fetch mini\|full` | fastfetch: who, system and desktop (default) or with the hardware too |

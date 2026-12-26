@@ -253,7 +253,7 @@ Arch, Debian, Fedora, Gentoo и Nix: [docs/PACKAGING.ru.md](docs/PACKAGING.ru.md
 | `--full` | всё сразу, без первой настройки при первом входе |
 | `--apply "files view …"` | поставить ровно эти модули (так работает первая настройка) |
 | `--lang en\|ru\|pt-BR\|es\|de\|fr\|uk\|pl` | язык установщика, шелла и подсказок клавиш |
-| `--palette ID` | `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` |
+| `--palette ID` | `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` `pine` `frost` |
 | `--look ID` | панели: `matte` `glass` `light` `solid` |
 | `--font sans\|pixel` | шрифт программ: обычный (по умолчанию) или пиксельный Tiny5 везде |
 | `--fetch mini\|full` | fastfetch: кто, система и стол (по умолчанию) или ещё и железо |

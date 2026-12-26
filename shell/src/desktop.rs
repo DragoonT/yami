@@ -545,16 +545,22 @@ pub fn draw_tile(ui: &mut Ui, st: &State, it: &DeskItem, cell: R, alpha: f32, se
     let lh = ui.f.line(PX);
     let y0 = ir.bottom() + 4;
     if s.desk_label_bg && !sel {
-        let w = lines.iter().map(|l| ui.w(PX, l)).max().unwrap_or(0).min(r.w - 4) + 8;
-        ui.cv.fill(R::new(r.x + (r.w - w) / 2, y0, w, lines.len() as i32 * lh + 4), t.bg.alpha(0.62));
+        // ярлычок по размеру подписи: цвет и углы — как у панелей шелла, кромка едва заметна
+        let w = (lines.iter().map(|l| ui.w(PX, l)).max().unwrap_or(0) + 14).min(r.w);
+        let edge = if hot { t.red } else { t.border.alpha(0.55) };
+        ui.cv.pxbox(R::new(r.x + (r.w - w) / 2, y0, w, lines.len() as i32 * lh + 4), &BoxStyle::new(t.panel.alpha(0.8), edge));
     }
     for (i, l) in lines.iter().enumerate() {
         let tw = ui.w(PX, l).min(r.w - 4);
         let tr = R::new(r.x + (r.w - tw) / 2, y0 + 2 + i as i32 * lh, tw, lh);
         if !s.desk_label_bg && !sel {
-            ui.text(PX, tr.x + 2, tr.y + 2, l, t.bg.alpha(0.9));
+            // контур со всех сторон на «пиксель» шрифта: читается и на светлых, и на пёстрых обоях
+            let d = (lh / 10).max(1);
+            for (dx, dy) in [(-d, 0), (d, 0), (0, -d), (0, d), (d, d)] {
+                ui.cv.text(ui.f, PX, tr.x + dx, tr.y + dy, l, t.bg);
+            }
         }
-        ui.text_in(PX, tr, l, if sel { t.text_hi } else { t.text });
+        ui.text_in(PX, tr, l, if sel || hot { t.text_hi } else { t.text });
     }
     ui.cv.opacity = keep;
     r

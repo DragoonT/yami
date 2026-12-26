@@ -316,7 +316,7 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 | `deskIcons`, `deskDir` | `false`, `""` | show real desktop icons (`~/Desktop` or custom folder) on `Layer::Bottom` with `inotify` watching, multi-selection, keyboard, drag-and-drop between the desktop, dock and windows, file clipboard, undo and RMB menus |
 | `deskIconSize`, `deskGrid` | `44`, `96` | desktop icon size (28–72 px) and grid cell size (76–148 px) |
 | `deskAlign`, `deskSort` | `"left"`, `"name"` | desktop icon flow (`left`, `right`, `top`) and sort order (`kind`, `name`, `mtime`, `size`) |
-| `deskLabelBg`, `deskHidden`, `deskSingleClick` | `true`, `false`, `false` | pill background under icon labels, show hidden dotfiles, open items with a single click |
+| `deskLabelBg`, `deskHidden`, `deskSingleClick` | `false`, `false`, `false` | a plate under icon labels (without it the text has an outline), show hidden dotfiles, open items with a single click |
 | `deskHome`, `deskTrash` | `true`, `true` | show Home and Trash system icons on the desktop |
 | `floatMedia`, `floatPip` | `true` | photo/video viewers and picture-in-picture open floating |
 | `floatApps` | `""` | more app-ids to open floating, comma separated |

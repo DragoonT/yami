@@ -40,6 +40,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Changed
 
+- Desktop icon labels stand right on the wallpaper with a pixel outline; the plate (settings → desktop) is now a rounded tag in the panel colour.
 - Regular fonts are crisper in the shell: vertical stems sit on whole pixels, without the grey column beside them.
 - Building from source is more than twice as fast on a many-core processor (from 223 to 91 seconds on 12 threads); the ready binaries of a release are still built the slow and thorough way.
 - The desktop name field is compact, grows with the name and shows the extension dimmed.
@@ -54,6 +55,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- A font that is no longer used gives its memory back for real, and a regular font is no longer held in memory twice (Monocraft took 31 MB each time).
 - **A correct password refused when installing modules**: a wrong one was tried several times at once, and the system locked the account for ten minutes. Now it is one try, the shell says how long the lock lasts, and password fields show the layout and Caps Lock.
 - **The wheel turned the volume up without end** (285 % and more). It stops at 100 %, or at 150 % with the boost on.
 - **Desk mode: a window dragged with Mod + left button lost its title bar and did not snap to the edges.** The shell moves it now, the same way as by the title. A maximized window that shrinks stays under the pointer.

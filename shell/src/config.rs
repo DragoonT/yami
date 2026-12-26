@@ -991,7 +991,7 @@ impl Default for Settings {
             desk_grid: 96,
             desk_align: "left".into(),
             desk_sort: "name".into(),
-            desk_label_bg: true,
+            desk_label_bg: false,
             desk_hidden: false,
             desk_single_click: false,
             desk_trash: true,

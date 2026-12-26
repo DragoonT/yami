@@ -511,64 +511,6 @@ pub(crate) fn tab_notif(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(lx, y, b.w, 40), "сервер уведомлений yami", "выкл — mako, dunst и т.п. (после перезапуска шелла)", s.agent_notif, Act::SBool("agent_notif"));
 }
 
-pub(crate) fn tab_dock(ui: &mut Ui, st: &State, b: R) {
-    let s = &st.set;
-    let t = ui.t;
-    let half = (b.w - 20) / 2;
-    let mut y = title(ui, b.x, b.y, b.w, "док");
-    ui.toggle(R::new(b.x, y, half, 40), "показывать док", "закреплённое и открытые окна", s.dock, Act::SBool("dock"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "прыжок при запуске", "значок подскакивает ступенями", s.dock_bounce, Act::SBool("dock_bounce"));
-    y += 46;
-    ui.toggle(R::new(b.x, y, half, 40), "открытые программы", "не только закреплённые", s.dock_running, Act::SBool("dock_running"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "подписи", "имя или заголовок окна", s.dock_labels, Act::SBool("dock_labels"));
-    y += 46;
-    ui.toggle(R::new(b.x, y, half, 40), "кнопка программ", "в начале дока", s.dock_launcher, Act::SBool("dock_launcher"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "корзина", "в конце дока", s.dock_trash, Act::SBool("dock_trash"));
-    y += 46;
-    ui.toggle(R::new(b.x, y, b.w, 40), "закрепить порядок", "не давать менять закреплённые значки", s.dock_locked, Act::SBool("dock_locked"));
-    y += 48;
-    let side = match s.dock_side.as_str() {
-        "top" => "сверху",
-        "left" => "слева",
-        "right" => "справа",
-        _ => "снизу",
-    };
-    let hide = match s.dock_hide.as_str() {
-        "never" => "никогда (занимает место)",
-        "always" => "всегда — выезжает у края",
-        _ => "умно — виден на пустом столе",
-    };
-    opt_btn(ui, R::new(b.x, y, b.w, 26), "край экрана", side, Act::SCycle("dock_side"));
-    y += 32;
-    opt_btn(ui, R::new(b.x, y, b.w, 26), "прятать", hide, Act::SCycle("dock_hide"));
-    y += 32;
-    let anim = match s.dock_anim.as_str() {
-        "wave" => "волна — соседи тоже растут",
-        "lift" => "подъём без роста",
-        "none" => "нет",
-        _ => "рост и подъём",
-    };
-    opt_btn(ui, R::new(b.x, y, b.w, 26), "при наведении", anim, Act::SCycle("dock_anim"));
-    y += 34;
-    ui.slider(R::new(b.x, y, b.w, 40), "размер значков", (s.dock_size as f32 - 24.0) / 40.0, &format!("{} px", s.dock_size), 10, Act::SSlider("dock_size", 24.0, 64.0, 10));
-    y += 50;
-    y = title(ui, b.x, y, b.w, "закреплённые");
-    let mut x = b.x;
-    for id in s.dock_pins.iter() {
-        let Some(a) = st.apps.iter().find(|a| &a.id == id) else { continue };
-        let r = R::new(x, y, 30, 30);
-        if x + 30 > b.right() {
-            break;
-        }
-        let hov = ui.hover(r);
-        ui.cv.pxbox(r, &BoxStyle::new(if hov { t.surface_hi } else { t.surface }, if hov { t.red } else { t.border }));
-        ui.app_icon(&a.icon, r.x + 3, r.y + 3, 24, 1.0);
-        ui.zone(r, Act::DockPin(id.clone(), 0), Cur::Pointer);
-        x += 36;
-    }
-    ui.text_in(PX, R::new(b.x, y + 36, b.w, 18), "щелчок — убрать · порядок и закрепление — ПКМ по значку в доке", t.text_faint);
-}
-
 pub(crate) fn tab_input(ui: &mut Ui, st: &State, b: R) {
     if !crate::comp::niri() && !crate::comp::hyprland() {
         let y = title(ui, b.x, b.y, b.w, "мышь и тачпад");
@@ -675,6 +617,8 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
         opt_btn(ui, R::new(b.x, y, half, 26), "стиль шапочки", tstyle, Act::SCycle("title_style"));
         ui.toggle(R::new(b.x + half + 20, y - 6, half, 38), "кнопки слева", "как в macOS (выкл — справа)", s.title_left, Act::SBool("title_left"));
         y += 40;
+        ui.toggle(R::new(b.x, y, b.w, 38), "окна прилипают к краям", "бока экрана — половина, углы — четверть, верх — на весь экран", s.title_snap, Act::SBool("title_snap"));
+        y += 44;
     }
     ui.toggle(R::new(b.x, y, half, 40), "файлы и ярлыки на столе", "рабочий стол ~/Desktop по сетке", s.desk_icons, Act::SBool("desk_icons"));
     ui.toggle(R::new(b.x + half + 20, y, half, 40), "открывать одним кликом", "выкл — двойным кликом", s.desk_single_click, Act::SBool("desk_single_click"));

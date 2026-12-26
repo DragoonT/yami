@@ -10,7 +10,7 @@ use crate::font::PX;
 use crate::gfx::{BoxStyle, R};
 use crate::ui::{Act, Cur, Ui};
 pub use crate::bartab::{BDrag, BarEd};
-use crate::settabs::{tab_about, tab_color, tab_dock, tab_input, tab_look, tab_notif, tab_shots, tab_system, tab_widgets, tab_windows};
+use crate::settabs::{tab_about, tab_color, tab_input, tab_look, tab_notif, tab_shots, tab_system, tab_widgets, tab_windows};
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 
 pub const SIZE: (i32, i32) = (860, 620);
@@ -55,7 +55,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
         &[
             tab("bar", "бар", "menu", "бар модули часы разделитель плавающий плашка островки раздельный автоскрытие ширина центр трей стрелка температура bar modules clock separator floating pill islands split autohide width center tray arrow temperature barra módulos relógio separador flutuante largura centro bandeja temperatura", crate::bartab::tab_bar), // i18n-ok
             tab("widgets", "виджеты", "grid", "виджеты график часы заметка widgets graph clock note widgets gráfico relógio nota", tab_widgets), // i18n-ok
-            tab("dock", "док", "dock", "док закреплённые замок dock pinned lock dock fixados", tab_dock), // i18n-ok
+            tab("dock", "док", "dock", "док закреплённые замок волна углы метки счётчики панель задач dock pinned lock wave magnify corners badges taskbar fixados", crate::dockset::tab_dock), // i18n-ok
             tab("windows", "окна", "float", "окна отступы плавающие стол рабочий стол значки ярлыки файлы корзина заголовки углы скругление рамка gaps floating stacking windows desktop icons shortcuts files trash titlebars corners rounded radius border janelas espaço flutuantes títulos desktop ícones atalhos cantos arredondados borda mosaico", tab_windows), // i18n-ok
             tab("screens", "экраны", "screen", "экраны монитор разрешение частота масштаб vrr hz герц поворот автоповорот гироскоп display monitor resolution refresh scale rotation autorotate gyro telas tela monitor resolução frequência escala rotação", crate::displays::tab), // i18n-ok
         ],

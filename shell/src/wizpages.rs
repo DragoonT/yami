@@ -482,13 +482,9 @@ pub fn set(app: &mut App, k: &str) {
         return;
     }
     if let Some(side) = k.strip_prefix("dock_") {
-        // круговое действие настроек: ему же и пересоздавать панель на новом краю
-        for _ in 0..4 {
-            if app.st.set.dock_side == side {
-                break;
-            }
-            app.settings_click(&Act::SCycle("dock_side"));
-        }
+        app.st.set.dock_side = side.into();
+        app.settings_changed();
+        app.sync_dock();
         return;
     }
     if matches!(k, "stack_on" | "stack_off") {

@@ -150,7 +150,7 @@ impl App {
             let rise = match s.kind {
                 SKind::Modal | SKind::Popup => 12,
                 SKind::Widget(_) => crate::widgets::RISE,
-                SKind::Osd | SKind::EditBar | SKind::Dock | SKind::CurtainBadge => 8,
+                SKind::Osd | SKind::EditBar | SKind::CurtainBadge => 8,
                 SKind::Menu => 4,
                 _ => 0,
             };
@@ -159,6 +159,16 @@ impl App {
             let moves = st.set.anims.get(group).is_none_or(|a| a.motion);
             ui.cv.oy = if moves { rise - ((1.0 - k) * rise as f32).round() as i32 } else { rise };
             let (w, h) = (s.w, s.h - rise);
+            // док выезжает из-за своего края
+            if s.kind == SKind::Dock && moves {
+                let d = ((1.0 - k) * 18.0).round() as i32;
+                (ui.cv.ox, ui.cv.oy) = match st.set.dock_side.as_str() {
+                    "top" => (0, -d),
+                    "left" => (-d, 0),
+                    "right" => (d, 0),
+                    _ => (0, d),
+                };
+            }
             match &s.kind {
                 SKind::Wall => crate::wall::draw(&mut ui, st, &s.output, bw, bh, bw as f32 / s.w.max(1) as f32),
                 SKind::WallObj => crate::wallobj::draw(&mut ui, st, bw, bh),
@@ -191,13 +201,21 @@ impl App {
                 SKind::Grip(win) => crate::titles::draw_grip(&mut ui, st, *win, w, h),
                 SKind::EditBar => crate::widgets::draw_editbar(&mut ui, st, w, h),
                 SKind::EditGrid => crate::widgets::draw_grid(&mut ui, st, w, h),
-                SKind::Dock => crate::dock::draw(&mut ui, st, w, h),
+                SKind::Dock => {
+                    crate::dock::draw(&mut ui, st, w, h, !s.closing, &s.zones);
+                    // ввод ловят панель и значки; запас под рост и подпись пропускает мышь в окно под доком
+                    if !s.closing {
+                        s.input = Some(ui.zones.iter().map(|z| z.r).collect());
+                    }
+                }
+                SKind::DockDrag => crate::dock::draw_drag(&mut ui, st, w, h),
+                SKind::Snap => crate::titles::draw_snap(&mut ui, w, h),
                 SKind::DockEdge | SKind::WallFx | SKind::Fireworks => {}
                 SKind::Curtain => crate::curtain::draw(&mut ui, st, &s.output, w, h),
                 SKind::CurtainBadge => crate::curtain::draw_badge(&mut ui, w, h),
             }
             // развёртка — только панели: не обои, не оверлей скриншота, не шторка
-            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Wall | SKind::WallObj | SKind::Desktop | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::Title(_) | SKind::Grip(_)) {
+            if st.set.scanlines && !matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Wall | SKind::WallObj | SKind::Desktop | SKind::EditGrid | SKind::Curtain | SKind::CurtainBadge | SKind::DockEdge | SKind::DockDrag | SKind::Snap | SKind::Title(_) | SKind::Grip(_)) {
                 ui.cv.scanlines(if st.t.light { 0.06 } else { 0.22 });
             }
             if k < 1.0 && !matches!(s.kind, SKind::Dim | SKind::Catcher) {

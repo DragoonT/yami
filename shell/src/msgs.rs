@@ -50,7 +50,9 @@ impl App {
                 }
                 self.game_sync();
                 self.sync_titles();
-                if !layout_only {
+                if layout_only {
+                    self.dock_recheck();
+                } else {
                     self.sync_dock();
                     // окна и столы видны только в баре и доке: виджеты и всплывашки их не рисуют,
                     // а события niri идут на каждую смену фокуса
@@ -110,6 +112,7 @@ impl App {
             }
             Msg::Notif(n) => self.on_notif(n),
             Msg::Update(i) => self.on_update(i),
+            Msg::Badge(id, b) => self.dock_badge(id, b),
             Msg::NotifClose(id) => {
                 self.st.notifs.remove(id, false);
                 self.sync_notifs();
@@ -276,7 +279,19 @@ impl App {
                 }
             }
             Msg::SetAdded(r) => self.sets_added(r),
+            Msg::TrashWiped(err) => {
+                if let Some(e) = err {
+                    self.toast_note("корзина не очищена", &e);
+                }
+                self.sync_dock();
+                self.dirty_where(|k| matches!(k, SKind::Dock | SKind::Desktop));
+            }
             Msg::DesktopChanged => self.desktop_reload(),
+            Msg::DeskScan(seq, dir, items) => self.desk_scanned(seq, dir, items),
+            Msg::DeskThumb(key, mtime, img) => self.desk_thumb(key, mtime, img),
+            Msg::DeskDone(d) => self.desk_done(d),
+            Msg::DeskPasted(files, dir, cut, cell) => self.desk_pasted(files, dir, cut, cell),
+            Msg::DeskDropped(files, at, mv) => self.desk_dropped(files, at, mv),
             Msg::BatHist(samples) => {
                 self.st.bat_hist.merge_loaded(samples);
                 if self.st.popup_is("profile") {

@@ -129,6 +129,7 @@ const TARGETS: &[&str] = &[
     "settings:windows",
     "settings:input",
     "settings:dock",
+    "settings:dock-end",
     "settings:screens",
     "settings:bar-drag",
     "settings:keys",
@@ -174,7 +175,18 @@ const TARGETS: &[&str] = &[
     "welcome:modules-failed",
     "welcome:done",
     "dock",
+    "dock:hover",
+    "dock:hover+round+line",
+    "dock:notch+badge",
+    "dock:left+hover",
+    "dock:none+hover+plain+dot",
+    "dock:many",
+    "dock:drag",
+    "dock:fill+square",
     "desktop",
+    "desktop:band",
+    "desktop:drag",
+    "desktop:rename",
     "titlebar",
     "maskedit",
     "icons",
@@ -809,7 +821,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if st.wall.is_none() {
                 st.wall = crate::wall::prepare(&crate::wall::Job::new(&st.set, &st.t, 1280, 720, crate::wall::source(st))).0.map(std::rc::Rc::new);
             }
-            mock_desktop(st, 1280, 720);
+            mock_desktop(st, 1280, 720, arg);
             (1280, 720)
         }
         "titlebar" => (640, 120),
@@ -821,7 +833,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             (1280, 720)
         }
         "dock" => {
-            st.set.dock_pins = vec!["org.kde.dolphin".into(), "kitty".into(), "firefox".into(), "steam".into()];
+            mock_dock(st, arg);
             crate::dock::size(st)
         }
         _ => (300, 200),
@@ -899,7 +911,15 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             "lock" => crate::lock::draw(&mut ui, st, "", w, h, true),
             "curtain" if arg == "badge" => crate::curtain::draw_badge(&mut ui, w, h),
             "curtain" => crate::curtain::draw(&mut ui, st, "shot", w, h),
-            "dock" => crate::dock::draw(&mut ui, st, w, h),
+            "dock" => {
+                if arg.contains("hover") || arg.contains("drag") {
+                    let (along, deep) = if crate::dock::vertical(&st.set) { (h, w) } else { (w, h) };
+                    let (a, d) = (along as f64 * 0.47, if matches!(st.set.dock_side.as_str(), "top" | "left") { 30.0 } else { deep as f64 - 30.0 });
+                    ui.ptr = Some(if crate::dock::vertical(&st.set) { (d, a) } else { (a, d) });
+                }
+                let all = [crate::ui::Zone { r: R::new(0, 0, w, h), act: crate::ui::Act::DockBg, cur: crate::ui::Cur::Default }];
+                crate::dock::draw(&mut ui, st, w, h, true, &all);
+            }
             "desktop" => {
                 crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 yami_px::gfx::text_layer();
@@ -984,18 +1004,46 @@ fn pxicons_grid(ui: &mut Ui) {
     }
 }
 
-fn mock_desktop(st: &mut State, w: i32, h: i32) {
+fn mock_desktop(st: &mut State, w: i32, h: i32, arg: &str) {
     use crate::desktop::{DeskItem, ItemKind};
+    st.desk = Default::default();
+    let mk = |key: &str, label: &str, kind: ItemKind, mime: &str| DeskItem { key: key.into(), label: crate::i18n::tr(label).into(), path: format!("/home/you/Desktop/{key}").into(), kind, mtime: 0, size: 1200, mime: mime.into(), link: false };
+    let app = |id: &str, trusted: bool| ItemKind::DesktopApp { exec: id.into(), icon: id.into(), terminal: false, url: String::new(), trusted };
     st.desk.items = vec![
-        DeskItem { key: "\0home".into(), label: "дом".into(), path: "/home/you".into(), kind: ItemKind::Home, mtime: 0, size: 0 },
-        DeskItem { key: "\0trash".into(), label: "корзина".into(), path: PathBuf::new(), kind: ItemKind::Trash, mtime: 0, size: 0 },
-        DeskItem { key: "Projects".into(), label: "Projects".into(), path: "/home/you/Desktop/Projects".into(), kind: ItemKind::Dir, mtime: 0, size: 0 },
-        DeskItem { key: "firefox.desktop".into(), label: "Firefox".into(), path: "/home/you/Desktop/firefox.desktop".into(), kind: ItemKind::DesktopApp { exec: "firefox".into(), icon: "firefox".into(), terminal: false, url: String::new() }, mtime: 0, size: 0 },
-        DeskItem { key: "notes.md".into(), label: "notes.md".into(), path: "/home/you/Desktop/notes.md".into(), kind: ItemKind::File { icon: "file" }, mtime: 0, size: 1200 },
+        mk(crate::desktop::HOME, "дом", ItemKind::Home, ""),
+        mk(crate::desktop::TRASH, "корзина", ItemKind::Trash, ""),
+        mk("Projects", "Projects", ItemKind::Dir, "inode/directory"),
+        mk("Music", "Music", ItemKind::Dir, "inode/directory"),
+        mk("firefox.desktop", "Firefox", app("firefox", true), "application/x-desktop"),
+        mk("setup.desktop", "setup", app("steam", false), "application/x-desktop"),
+        mk("notes.md", "notes.md", ItemKind::File { icon: "file" }, "text/markdown"),
+        mk("snow.png", "snow.png", ItemKind::File { icon: "image" }, "image/png"),
+        mk("report.pdf", "A very long name of the yearly report.pdf", ItemKind::File { icon: "file" }, "application/pdf"),
+        mk("backup.tar.gz", "backup.tar.gz", ItemKind::File { icon: "layers" }, "application/x-compressed-tar"),
     ];
-    st.desk.selected = Some("Projects".into());
+    let px = (0..40 * 28).map(|i| if (i / 40) * 2 > 28 + (i % 40 - 20i32).abs() / 2 { st.t.text.0 } else { st.t.ember.0 } | 0xff00_0000).collect();
+    st.desk.thumbs.insert("snow.png".into(), (0, Some(std::rc::Rc::new(crate::gfx::Img { w: 40, h: 28, px }))));
+    st.desk.select_one("report.pdf");
     let g = crate::desktop::Grid::new(R::new(0, BAR_H, w, h - BAR_H), &st.set);
-    st.desk.placed = crate::desktop::compute_layout(&st.desk.items, &st.desk.pos, g, &st.set.desk_align);
+    st.desk.placed = crate::desktop::compute_layout(&st.desk.items, &st.desk.pos, g, &st.set.desk_align, &[]);
+    let keys: Vec<String> = ["Music", "firefox.desktop", "notes.md"].map(String::from).into();
+    match arg {
+        "band" => {
+            st.desk.sel = keys.into_iter().collect();
+            st.desk.band = Some(crate::desktop::Band { from: (24, 330), to: (330, 520), base: Default::default() });
+        }
+        "drag" => {
+            st.desk.sel = keys.iter().cloned().collect();
+            st.desk.drag = Some(crate::desktop::DeskDrag { grab: keys[1].clone(), keys, press: (60, 460), at: (420, 300), over: true, native: false });
+        }
+        "rename" => {
+            let mut f = crate::ui::Field::default();
+            f.set("notes.md");
+            f.place(0, false);
+            st.desk.renaming = Some(("notes.md".into(), f));
+        }
+        _ => {}
+    }
 }
 
 fn mock_maskedit(st: &mut State, w: i32, h: i32) {
@@ -1155,6 +1203,35 @@ fn mock_sys(s: &mut crate::sys::Sys) {
     s.bat = Some(crate::sys::Bat { pct: 73, charging: true, plugged: false, mins: Some(48), charge_limit: Some(80), health: Some(97) });
     s.ip = "192.0.2.10".into();
     (s.rx, s.tx) = (6.1e5, 1.2e5);
+}
+
+/// док для снимка: слова через «+» — край, форма, фон, метки, «hover», «drag», «many», «fill», «badge»
+fn mock_dock(st: &mut State, arg: &str) {
+    let clean = Settings::default();
+    let s = &mut st.set;
+    (s.dock_side, s.dock_shape, s.dock_bg, s.dock_marks, s.dock_label_style) = (clean.dock_side, clean.dock_shape, clean.dock_bg, clean.dock_marks, clean.dock_label_style);
+    (s.dock_fill, s.dock_margin, s.dock_size) = (false, clean.dock_margin, clean.dock_size);
+    s.dock_pins = ["org.kde.dolphin", "kitty", "firefox", "steam"].map(String::from).to_vec();
+    for w in arg.split('+') {
+        match w {
+            "left" | "right" | "top" => s.dock_side = w.into(),
+            "notch" | "steps" | "round" | "square" => s.dock_shape = w.into(),
+            "solid" | "none" => s.dock_bg = w.into(),
+            "dot" | "line" => s.dock_marks = w.into(),
+            "plain" => s.dock_label_style = w.into(),
+            "fill" => (s.dock_fill, s.dock_margin) = (true, 0),
+            "many" => s.dock_size = 64,
+            _ => {}
+        }
+    }
+    st.dock.badges.clear();
+    if arg.contains("badge") {
+        let b = |count, progress| crate::dock::Badge { count, progress, ..Default::default() };
+        st.dock.badges.insert("steam".into(), b(None, Some(0.6)));
+        st.dock.badges.insert("firefox".into(), b(Some(12), None));
+    }
+    crate::dock::rebuild(st, if arg.contains("many") { 420 } else { 1160 });
+    crate::dock::mock_pointer(st, arg.contains("hover"), arg.contains("drag"));
 }
 
 fn mock_apps() -> Vec<crate::icons::App> {

@@ -92,6 +92,10 @@ pub enum SKind {
     CurtainBadge,
     Dock,
     DockEdge,
+    /// значок дока, который тащат мышью (dock.rs)
+    DockDrag,
+    /// подсказка, куда встанет окно у края экрана (titles.rs)
+    Snap,
 }
 
 pub struct Surf {
@@ -164,6 +168,8 @@ pub enum Msg {
     NotifClose(u32),
     Tray(dbus::TrayEv),
     TrayMenu(String, Vec<menu::MItem>),
+    /// счётчик программы на значке дока: id .desktop; None — ушёл с шины владелец этого имени
+    Badge(String, Option<crate::dock::Badge>),
     Net(net::NetState),
     /// QR текущей сети Wi-Fi (qr.rs): имя сети и код; None — пароля не дали
     WifiQr(String, Option<crate::qr::Qr>),
@@ -251,8 +257,18 @@ pub enum Msg {
     SkwdLayers(Vec<String>),
     /// проверка обновлений (update.rs)
     Update(crate::update::Info),
+    /// корзина очищена (или нет): что не вышло
+    TrashWiped(Option<String>),
     /// содержимое папки рабочего стола изменилось (inotify, desktop.rs)
     DesktopChanged,
+    /// папка стола прочитана: номер чтения, папка, содержимое; потом миниатюры по одной
+    DeskScan(u64, std::path::PathBuf, Vec<crate::desktop::DeskItem>),
+    DeskThumb(String, u64, Option<crate::gfx::Img>),
+    /// операция с файлами кончилась (deskops.rs)
+    DeskDone(crate::deskops::Done),
+    /// файлы из буфера и перетаскивания (dnd.rs)
+    DeskPasted(Vec<std::path::PathBuf>, std::path::PathBuf, bool, Option<(i32, i32)>),
+    DeskDropped(Vec<std::path::PathBuf>, crate::dnd::DropAt, bool),
     /// история батареи загружена в фоне (bathist.rs)
     BatHist(Vec<crate::bathist::BatSample>),
 }
@@ -407,6 +423,8 @@ pub struct State {
     pub titles: HashMap<u64, crate::titles::TitleGeo>,
     /// исходная геометрия (x, y, w, h) плавающих окон, развёрнутых в DE-режиме (titles.rs)
     pub saved_max: HashMap<u64, (i32, i32, i32, i32)>,
+    /// окно у края экрана: область, куда оно встанет
+    pub snap: Option<crate::gfx::R>,
     /// рабочий стол DE: файлы и ярлыки (desktop.rs)
     pub desk: crate::desktop::DeskState,
     pub wall_field: Field,
@@ -450,9 +468,8 @@ pub struct State {
     pub cast_pick: Option<bool>,
     pub dock_hover: bool,
     pub dock_leave: Option<Instant>,
-    pub dock_bounce: Vec<(String, Instant)>,
-    /// наведение в доке для анимации: (сейчас, до этого, когда сменилось)
-    pub dock_hov: std::cell::Cell<(Option<usize>, Option<usize>, Instant)>,
+    /// ряд значков, волна под курсором, протяжка, счётчики (dock.rs)
+    pub dock: crate::dock::Live,
     pub trash_full: bool,
     pub upd: crate::update::Upd,
     /// выбор обоев: папка, клетки, миниатюры видимых строк
@@ -524,10 +541,18 @@ pub struct App {
     pub(crate) idle_cfg: (u32, u32),
     pub(crate) pointer: Option<wl_pointer::WlPointer>,
     pub(crate) keyboard: Option<wl_keyboard::WlKeyboard>,
+    /// отключённые клавиатуры: отпустить их можно, только когда кончится таймер повтора
+    pub(crate) old_kb: Vec<(wl_keyboard::WlKeyboard, Instant)>,
     pub(crate) touch: Option<wl_touch::WlTouch>,
     /// активное касание сенсорного экрана (#64): (id, sid, x0, y0, last_y, прокрутка)
     pub(crate) touch_pt: Option<(i32, u32, f64, f64, f64, bool)>,
     pub(crate) enter_serial: u32,
+    /// номер последнего нажатия кнопки мыши (начать перетаскивание) и любого нажатия (занять буфер)
+    pub(crate) press_serial: u32,
+    pub(crate) sel_serial: u32,
+    pub(crate) dd_mgr: Option<smithay_client_toolkit::data_device_manager::DataDeviceManagerState>,
+    pub(crate) data_dev: Option<smithay_client_toolkit::data_device_manager::data_device::DataDevice>,
+    pub(crate) dnd: crate::dnd::Dnd,
     pub surfs: HashMap<u32, Surf>,
     pub(crate) next_id: u32,
     /// курсор: (поверхность, x, y); для экрана блокировки sid = u32::MAX - n
@@ -689,6 +714,7 @@ impl State {
             rss: 0.0,
             titles: HashMap::new(),
             saved_max: HashMap::new(),
+            snap: None,
             desk: Default::default(),
             wall_field: Field::default(),
             keys: Default::default(),
@@ -717,8 +743,7 @@ impl State {
             cast_pick: None,
             dock_hover: false,
             dock_leave: None,
-            dock_bounce: vec![],
-            dock_hov: std::cell::Cell::new((None, None, Instant::now())),
+            dock: Default::default(),
             trash_full: false,
             upd: crate::update::Upd::load(),
             walls: Default::default(),
@@ -834,9 +859,15 @@ pub fn run() {
         idle_cfg: (0, 0),
         pointer: None,
         keyboard: None,
+        old_kb: vec![],
         touch: None,
         touch_pt: None,
         enter_serial: 0,
+        press_serial: 0,
+        sel_serial: 0,
+        dd_mgr: smithay_client_toolkit::data_device_manager::DataDeviceManagerState::bind(&globals, &qh).ok(),
+        data_dev: None,
+        dnd: Default::default(),
         surfs: HashMap::new(),
         next_id: 1,
         ptr: None,
@@ -1121,6 +1152,14 @@ impl App {
             self.mdrag = None;
             self.tdrag = None;
             self.st.seek = None;
+            self.dock_drag_reset();
+            self.st.desk.band = None;
+            self.st.desk.drag = None;
+            if self.st.snap.take().is_some() {
+                for s in self.find(&SKind::Snap) {
+                    self.destroy(s);
+                }
+            }
         }
     }
     /// закрыть с анимацией (или сразу, если анимации выключены)

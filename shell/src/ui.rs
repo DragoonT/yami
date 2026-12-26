@@ -57,6 +57,8 @@ pub enum Act {
     SSideScroll,
     SPreset(usize),
     SBool(&'static str),
+    /// плитка выбора в настройках дока (dockset.rs): ключ и значение
+    SPick(&'static str, &'static str),
     /// настройки → цвет → программы: красить ли эту программу (config::THEME_APPS)
     SThemeApp(&'static str),
     /// свой шаблон, изменённый руками, — перезаписать (#27)
@@ -254,7 +256,10 @@ pub enum Act {
     WMenu(u32),
     WQuickMenu(u32),
     EditDone,
-    DockItem(usize),
+    /// id программы: номера в ряду сдвигаются, пока кнопка нажата
+    DockItem(String),
+    /// пустое место панели дока
+    DockBg,
     DockLauncher,
     DockTrash,
     DockPin(String, i32),
@@ -278,7 +283,7 @@ pub enum Act {
 
 impl Act {
     pub fn is_drag(&self) -> bool {
-        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_))
+        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DockItem(_))
     }
 }
 

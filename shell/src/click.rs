@@ -339,7 +339,13 @@ impl App {
                     }
                 }
             }
-            Act::DockItem(i) => self.dock_click(i, button, sid, zone),
+            Act::DockItem(id) => self.dock_click(&id, button, sid, zone),
+            Act::DockBg if button == RMB => {
+                let at = self.ptr.map_or(zone, |p| R::new(p.1 as i32, zone.y, 1, 1));
+                let at = if crate::dock::vertical(&self.st.set) { self.ptr.map_or(zone, |p| R::new(zone.x, p.2 as i32, 1, 1)) } else { at };
+                self.dock_bg_menu(false, sid, at);
+            }
+            Act::DockTrash if button == RMB => self.dock_bg_menu(true, sid, zone),
             Act::DockLauncher => self.toggle_modal(Modal::Launcher, button == RMB),
             Act::DockTrash => App::open_dir("trash:///".into()),
             Act::SysMon => {
@@ -452,7 +458,7 @@ impl App {
             Act::Ws(_) | Act::WsAt(_) => self.ws_wheel(up),
             Act::PhoneSlot(w, i) => self.phone_slot(w, i, if up { -1 } else { 1 }),
             Act::SWs(k, _) if !matches!(k, "icons" | "scroll" | "rmb_move" | "blink" | "reset" | "labels_apply") => self.ws_set(k, if up { 1 } else { -1 }),
-            Act::DockItem(i) => self.dock_wheel(i, up),
+            Act::DockItem(id) => self.dock_wheel(&id, up),
             Act::Popup("profile") | Act::Prof(_) => self.prof_step(if up { -1 } else { 1 }),
             Act::Kb => self.st.niri.act(serde_json::json!({"SwitchLayout": {"layout": if up { "Prev" } else { "Next" }}})),
             Act::CalMonth(_) | Act::Popup("cal") => {

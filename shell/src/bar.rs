@@ -419,8 +419,11 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             w
         }
         "kb" => {
+            // раскладку говорят не все композиторы: не знаем — модуля нет
             let s = st.niri.kb_short();
-            let s = if s.is_empty() { "??".to_string() } else { s };
+            if s.is_empty() {
+                return 0;
+            }
             let w = ui.w(PX, &s) + 12;
             if !measure {
                 ui.button(R::new(x, cy - 11, w, 22), &s, "", Tone::Plain, false, true, Act::Kb);
@@ -1030,9 +1033,11 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             h
         }
         "kb" => {
+            let s = st.niri.kb_short();
+            if s.is_empty() {
+                return 0;
+            }
             if !measure {
-                let s = st.niri.kb_short();
-                let s = if s.is_empty() { "??".to_string() } else { s };
                 let bw = (ui.w(PX, &s) + 8).min(W - 2);
                 ui.button(R::new(cx - bw / 2, y, bw, 22), &s, "", Tone::Plain, false, true, Act::Kb);
             }

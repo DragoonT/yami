@@ -64,21 +64,15 @@ impl OutputHandler for App {
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         self.ensure_output_surfaces();
-        if self.wlr.mgr.is_some() {
-            self.wlr_sync();
-        }
+        self.wlr_sync();
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         self.ensure_output_surfaces();
-        if self.wlr.mgr.is_some() {
-            self.wlr_sync();
-        }
+        self.wlr_sync();
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         self.ensure_output_surfaces();
-        if self.wlr.mgr.is_some() {
-            self.wlr_sync();
-        }
+        self.wlr_sync();
     }
 }
 
@@ -168,7 +162,12 @@ impl SeatHandler for App {
             let h = self.handle.clone();
             self.keyboard = self
                 .seat
-                .get_keyboard_with_repeat(qh, &seat, None, h, Box::new(|app: &mut App, _, e| app.on_key(&e)))
+                .get_keyboard_with_repeat(qh, &seat, None, h, Box::new(|app: &mut App, k, e| {
+                    // клавиатуру отключили с зажатой клавишей: её повтор больше не наш
+                    if app.keyboard.as_ref() == Some(k) {
+                        app.on_key(&e);
+                    }
+                }))
                 .ok();
         }
         if cap == Capability::Pointer && self.pointer.is_none() {
@@ -177,6 +176,7 @@ impl SeatHandler for App {
                     self.cursor_dev = Some(m.get_shape_device(&p, qh));
                 }
                 self.pointer = Some(p);
+                self.data_dev = self.dd_mgr.as_ref().map(|m| m.get_data_device(qh, &seat));
             }
         }
         if cap == Capability::Touch && self.touch.is_none() {
@@ -187,12 +187,17 @@ impl SeatHandler for App {
         if cap == Capability::Keyboard {
             if let Some(k) = self.keyboard.take() {
                 k.release();
+                // таймер повтора держит клавиатуру; умри она последней в нём — цикл событий упадёт
+                // («RefCell already borrowed» в calloop). Держим сами, пока таймер не выйдет (tick)
+                self.old_kb.push((k, std::time::Instant::now()));
             }
         }
         if cap == Capability::Pointer {
             if let Some(cd) = self.cursor_dev.take() {
                 cd.destroy();
             }
+            self.dnd_out_done();
+            self.data_dev = None;
             if let Some(p) = self.pointer.take() {
                 p.release();
             }
@@ -233,7 +238,8 @@ impl KeyboardHandler for App {
             }
         }
     }
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, e: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, e: KeyEvent) {
+        self.sel_serial = serial;
         self.on_key(&e);
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, e: KeyEvent) {

@@ -413,6 +413,8 @@ pub struct Settings {
     pub title_style: String,
     /// кнопки управления окном слева (как в macOS), иначе справа
     pub title_left: bool,
+    /// «стол»: окно, поднесённое к краю экрана, встаёт в половину, четверть или на весь экран
+    pub title_snap: bool,
     /// значки рабочего стола DE (файлы, папки и ярлыки из ~/Desktop)
     pub desk_icons: bool,
     /// папка рабочего стола (пусто — ~/Desktop / XDG DESKTOP)
@@ -632,8 +634,35 @@ pub struct Settings {
     /// never | smart | always
     pub dock_hide: String,
     pub dock_size: i32,
-    /// анимация значков при наведении: grow | wave | lift | none
+    /// значки под курсором: wave (волной, с соседями) | grow (один) | lift (подъём) | none
     pub dock_anim: String,
+    /// до скольких пикселей растёт значок под курсором (wave и grow)
+    pub dock_zoom: i32,
+    /// углы панели: auto (как в теме) | notch | steps | round | square; радиус — для steps и round
+    pub dock_shape: String,
+    pub dock_radius: i32,
+    /// glass | solid | none
+    pub dock_bg: String,
+    pub dock_opacity: f32,
+    pub dock_blur: bool,
+    pub dock_border: bool,
+    pub dock_shadow: bool,
+    /// промежуток между значками, поля вокруг них, отступ панели от края экрана
+    pub dock_gap: i32,
+    pub dock_pad: i32,
+    pub dock_margin: i32,
+    /// панель во всю длину края, как панель задач
+    pub dock_fill: bool,
+    /// метки окон под значком: squares | dot | line | none
+    pub dock_marks: String,
+    /// черта между закреплёнными и просто открытыми
+    pub dock_sep: bool,
+    /// подпись под курсором: box | round | plain
+    pub dock_label_style: String,
+    /// прыгать, когда программа просит внимания
+    pub dock_urgent: bool,
+    /// счётчики и ход дела от программ (com.canonical.Unity.LauncherEntry)
+    pub dock_badges: bool,
     /// прыжок значка при запуске
     pub dock_bounce: bool,
     /// запретить менять закреплённые значки дока
@@ -933,6 +962,7 @@ impl Default for Settings {
             titlebars: true,
             title_style: "classic".into(),
             title_left: false,
+            title_snap: true,
             desk_icons: false,
             desk_dir: String::new(),
             desk_icon_size: 44,
@@ -1053,7 +1083,24 @@ impl Default for Settings {
             dock_side: "bottom".into(),
             dock_hide: "smart".into(),
             dock_size: 40,
-            dock_anim: "grow".into(),
+            dock_anim: "wave".into(),
+            dock_zoom: 64,
+            dock_shape: "auto".into(),
+            dock_radius: 12,
+            dock_bg: "glass".into(),
+            dock_opacity: 1.0,
+            dock_blur: true,
+            dock_border: true,
+            dock_shadow: true,
+            dock_gap: 12,
+            dock_pad: 12,
+            dock_margin: 6,
+            dock_fill: false,
+            dock_marks: "squares".into(),
+            dock_sep: true,
+            dock_label_style: "box".into(),
+            dock_urgent: true,
+            dock_badges: true,
             dock_bounce: true,
             dock_locked: false,
             launcher_grid: false,
@@ -1323,6 +1370,24 @@ impl Settings {
         self.bar_outputs.truncate(16);
         self.cursor_size = self.cursor_size.clamp(16, 96);
         self.dock_size = self.dock_size.clamp(24, 96);
+        self.dock_zoom = self.dock_zoom.clamp(24, 160);
+        self.dock_radius = self.dock_radius.clamp(0, 48);
+        self.dock_gap = self.dock_gap.clamp(0, 32);
+        self.dock_pad = self.dock_pad.clamp(4, 24);
+        self.dock_margin = self.dock_margin.clamp(0, 48);
+        self.dock_opacity = if self.dock_opacity.is_finite() { self.dock_opacity.clamp(0.1, 1.0) } else { 1.0 };
+        let known = |v: &mut String, all: &[&str]| {
+            if !all.contains(&v.as_str()) {
+                *v = all[0].into();
+            }
+        };
+        known(&mut self.dock_side, &["bottom", "top", "left", "right"]);
+        known(&mut self.dock_hide, &["smart", "never", "always"]);
+        known(&mut self.dock_anim, &["wave", "grow", "lift", "none"]);
+        known(&mut self.dock_shape, &["auto", "notch", "steps", "round", "square"]);
+        known(&mut self.dock_bg, &["glass", "solid", "none"]);
+        known(&mut self.dock_marks, &["squares", "dot", "line", "none"]);
+        known(&mut self.dock_label_style, &["box", "round", "plain"]);
         if !matches!(self.title_style.as_str(), "classic" | "compact" | "accent") {
             self.title_style = "classic".into();
         }

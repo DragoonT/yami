@@ -1,6 +1,6 @@
 // Какой композитор под шеллом. Шелл думает словами niri (niri.rs: модель окон и столов, действия —
 // JSON niri), а с остальными говорят переводчики: hypr.rs (Hyprland по его сокетам), sway.rs (sway и
-// его родня по i3-ipc), wlr.rs (любой другой композитор на wlroots: окна по wlr-foreign-toplevel).
+// его родня по i3-ipc), wlr.rs (любой другой: окна, столы и сон мониторов по общим протоколам Wayland).
 // Узнаётся по окружению сеанса: каждый композитор кладёт туда свой сокет.
 
 use std::sync::OnceLock;
@@ -115,7 +115,7 @@ pub fn game_focused() -> bool {
             (w["class"].as_str().unwrap_or("").to_string(), (w["fullscreen"].as_i64().unwrap_or(0) & 2) != 0)
         }
         Comp::Sway => crate::sway::focused_app(),
-        Comp::Other => return false,
+        Comp::Other => crate::wlr::focused_app(),
     };
     id.starts_with("steam_app_") || id == "gamescope" || id == "org.vinegarhq.Sober" || id.ends_with(".exe") || full
 }

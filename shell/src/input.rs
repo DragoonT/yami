@@ -111,6 +111,10 @@ impl App {
                 let after = self.zone_at(sid, x, y);
                 let c = after.as_ref().map(|z| z.cur).unwrap_or(Cur::Default);
                 self.set_cursor(c);
+                // волна дока идёт за курсором, а не только от значка к значку
+                if self.st.set.dock_anim != "none" && self.surf_kind(sid) == Some(SKind::Dock) {
+                    self.mark(sid);
+                }
                 if before.as_ref().map(|z| (&z.act, z.r)) != after.as_ref().map(|z| (&z.act, z.r)) {
                     self.mark(sid);
                     if let Some(z) = &after {
@@ -118,8 +122,13 @@ impl App {
                     }
                 }
             }
-            PointerEventKind::Press { button, .. } => {
+            PointerEventKind::Press { button, serial, .. } => {
                 self.ptr = Some((sid, x, y));
+                if serial != 0 {
+                    (self.press_serial, self.sel_serial) = (serial, serial);
+                }
+                // нажатие пришло нам — значит, прежнее перетаскивание композитор так и не начал
+                self.dnd_out_done();
                 // не перебиваем активное нажатие/перетаскивание другой кнопкой мыши
                 if self.press.is_some() {
                     return;
@@ -142,7 +151,10 @@ impl App {
                             self.st.niri.focus_window(id);
                         }
                         self.on_drag(x, y);
-                        self.set_cursor(if matches!(z.act, Act::TSize(_) | Act::WResize(_)) { Cur::Resize } else { Cur::Grab });
+                        // значок дока до первого сдвига — просто нажатая кнопка
+                        if !matches!(z.act, Act::DockItem(_) | Act::DeskItem(_) | Act::DeskBg) {
+                            self.set_cursor(if matches!(z.act, Act::TSize(_) | Act::WResize(_)) { Cur::Resize } else { Cur::Grab });
+                        }
                     }
                 } else {
                     // клик мимо панели — по затемнению или ловцу: закрыть
@@ -168,13 +180,17 @@ impl App {
                 self.mark(sid);
                 if let Some(p) = p {
                     if p.act.is_drag() {
+                        // рука дрогнула на значке дока или порядок заперт — это всё ещё щелчок
+                        let tap = matches!(p.act, Act::DockItem(_)) && self.st.dock.drag.borrow().is_none();
                         self.on_drag_end(&p);
-                        if p.moved {
+                        if p.moved && !tap {
                             return;
                         }
                     }
                     let z = self.zone_at(sid, x, y);
-                    if z.map(|z| z.act == p.act && z.r == p.zone).unwrap_or(false) && p.button == button {
+                    // значок дока под волной меняет размер между нажатием и отпусканием
+                    let live = matches!(p.act, Act::DockItem(_) | Act::DockLauncher | Act::DockTrash | Act::DockBg | Act::DeskItem(_));
+                    if z.is_some_and(|z| z.act == p.act && (live || z.r == p.zone)) && p.button == button {
                         let double = matches!(&self.last_click, Some((a, t)) if *a == p.act && t.elapsed() < Duration::from_millis(350));
                         self.last_click = Some((p.act.clone(), Instant::now()));
                         self.on_click(p.act, button, sid, p.zone, double);
@@ -309,7 +325,7 @@ impl App {
         }
         let sid = p.sid;
         let act = p.act.clone();
-        let zone = p.zone;
+        let (zone, moved, from) = (p.zone, p.moved, (p.x, p.y));
         let (sx, sy) = if crate::comp::grab_keeps_origin() { p.origin } else { self.surfs.get(&sid).map(|s| s.applied).unwrap_or(p.origin) };
         let ax = x + sx as f64;
         let ay = y + sy as f64;
@@ -346,6 +362,7 @@ impl App {
             Act::TDrag(win) => {
                 if p.moved {
                     self.title_drag(win, sid, start, dx, dy);
+                    self.title_snap(sid, ax, ay);
                 }
                 return;
             }
@@ -372,9 +389,22 @@ impl App {
                 self.maskedit_drag(x, y);
                 return;
             }
-            Act::DeskItem(key) => {
+            Act::DockItem(id) => {
                 if p.moved {
-                    self.desktop_drag(&key, x, y);
+                    self.dock_drag(&id, sid, x, y);
+                }
+                self.mark(sid);
+                return;
+            }
+            Act::DeskItem(key) => {
+                if moved {
+                    self.desktop_drag(&key, from, x, y);
+                }
+                return;
+            }
+            Act::DeskBg => {
+                if moved {
+                    self.desk_band(from, x, y);
                 }
                 return;
             }
@@ -472,6 +502,12 @@ impl App {
         if matches!(p.act, Act::DeskItem(_)) && p.moved {
             self.desktop_drag_end();
             return;
+        }
+        if p.act == Act::DeskBg {
+            self.desk_band_end();
+        }
+        if let Act::DockItem(_) = p.act {
+            self.dock_drop();
         }
         if let Act::TDrag(win) | Act::TSize(win) = p.act {
             self.title_drag_end(win);

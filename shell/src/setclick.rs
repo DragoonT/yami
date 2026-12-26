@@ -147,6 +147,7 @@ impl App {
                         s.desk_icons = !s.desk_icons;
                         self.sync_desktop();
                     }
+                    "title_snap" => s.title_snap = !s.title_snap,
                     "desk_single_click" => s.desk_single_click = !s.desk_single_click,
                     "desk_label_bg" => {
                         s.desk_label_bg = !s.desk_label_bg;
@@ -238,6 +239,13 @@ impl App {
                     "dock_labels" => s.dock_labels = !s.dock_labels,
                     "dock_launcher" => s.dock_launcher = !s.dock_launcher,
                     "dock_trash" => s.dock_trash = !s.dock_trash,
+                    "dock_sep" => s.dock_sep = !s.dock_sep,
+                    "dock_badges" => s.dock_badges = !s.dock_badges,
+                    "dock_fill" => s.dock_fill = !s.dock_fill,
+                    "dock_urgent" => s.dock_urgent = !s.dock_urgent,
+                    "dock_border" => s.dock_border = !s.dock_border,
+                    "dock_shadow" => s.dock_shadow = !s.dock_shadow,
+                    "dock_blur" => s.dock_blur = !s.dock_blur,
                     "float_pip" => s.float_pip = !s.float_pip,
                     "game_fullscreen" => s.game_fullscreen = !s.game_fullscreen,
                     "game_vrr" => s.game_vrr = !s.game_vrr,
@@ -486,10 +494,6 @@ impl App {
                 }
                 "open_setup" => self.welcome_open("modules"),
                 "open_welcome" => self.welcome_open("hello"),
-                "dock_anim" => {
-                    s.dock_anim = cycle(&[("grow", ""), ("wave", ""), ("lift", ""), ("none", "")], &s.dock_anim).into();
-                    self.settings_changed();
-                }
                 "font_size" => {
                     s.font_size = match s.font_size {
                         0 => 16,
@@ -557,37 +561,6 @@ impl App {
                     };
                     self.settings_changed();
                     self.apply_cursor();
-                }
-                "dock_side" => {
-                    s.dock_side = match s.dock_side.as_str() {
-                        "bottom" => "left",
-                        "left" => "right",
-                        "right" => "top",
-                        _ => "bottom",
-                    }
-                    .into();
-                    // край сменился — пересоздать
-                    for k in [SKind::Dock, SKind::DockEdge] {
-                        for id in self.find(&k) {
-                            self.destroy(id);
-                        }
-                    }
-                    self.settings_changed();
-                }
-                "dock_hide" => {
-                    let s = &mut self.st.set;
-                    s.dock_hide = match s.dock_hide.as_str() {
-                        "smart" => "always",
-                        "always" => "never",
-                        _ => "smart",
-                    }
-                    .into();
-                    for k in [SKind::Dock, SKind::DockEdge] {
-                        for id in self.find(&k) {
-                            self.destroy(id);
-                        }
-                    }
-                    self.settings_changed();
                 }
                 "kb_apply" => {
                     self.st.set.kb_layout = self.st.keys.lay.text.trim().to_string();
@@ -800,6 +773,7 @@ impl App {
                 }
                 self.settings_changed();
             }
+            Act::SPick(key, v) => self.dock_pick(key, v),
             Act::DockPin(id, _) => {
                 if self.st.set.dock_locked {
                     return true;

@@ -773,6 +773,26 @@ pub fn tray_menu_click(svc: &str, path: &str, id: i32) {
 
 /// notif, tray: шелл — сервер уведомлений и хозяин трея (настройки → службы); выключенное
 /// отдаётся другим (mako, dunst, waybar)
+/// счётчик программы (libunity): «application://id.desktop» и словарь свойств. Приходят только
+/// изменившиеся свойства, но на деле программы шлют их все вместе — состояние не копим
+fn launcher_entry(m: &zbus::Message, sender: &str) -> Option<(String, crate::dock::Badge)> {
+    let body = m.body();
+    let (uri, p): (String, HashMap<String, Value>) = body.deserialize().ok()?;
+    let id = uri.trim_start_matches("application://").trim_end_matches(".desktop");
+    if id.is_empty() || id.len() > 128 {
+        return None;
+    }
+    let on = |k: &str| matches!(p.get(k), Some(Value::Bool(true)));
+    let num = match p.get("count") {
+        Some(Value::I64(n)) => Some(*n),
+        Some(Value::I32(n)) => Some(*n as i64),
+        Some(Value::U32(n)) => Some(*n as i64),
+        _ => None,
+    };
+    let progress = if let Some(Value::F64(v)) = p.get("progress") { Some(*v as f32) } else { None };
+    Some((id.into(), crate::dock::Badge { owner: sender.into(), count: num.filter(|_| on("count-visible")), progress: progress.filter(|v| v.is_finite() && on("progress-visible")), urgent: on("urgent") }))
+}
+
 pub fn spawn(tx: Sender<Msg>, notif: bool, tray: bool) {
     std::thread::Builder::new()
         .name("dbus".into())
@@ -836,7 +856,10 @@ pub fn spawn(tx: Sender<Msg>, notif: bool, tray: bool) {
                 zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.DBus").and_then(|b| b.interface("org.freedesktop.DBus")).and_then(|b| b.member("NameOwnerChanged")).map(|b| b.build()),
                 zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.kde.StatusNotifierItem").map(|b| b.build()),
                 zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.kde.StatusNotifierWatcher").map(|b| b.build()),
+                // счётчики на значках дока: их шлют Telegram, почта, браузеры, Steam
+                zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("com.canonical.Unity.LauncherEntry").and_then(|b| b.member("Update")).map(|b| b.build()),
             ];
+            let mut badge_owners = std::collections::HashSet::new();
             if let Ok(dbus_proxy) = zbus::blocking::fdo::DBusProxy::new(&c) {
                 for r in rules.into_iter().flatten() {
                     let _ = dbus_proxy.add_match_rule(r);
@@ -862,6 +885,12 @@ pub fn spawn(tx: Sender<Msg>, notif: bool, tray: bool) {
                             refresh.push(r.bus, r.path);
                         }
                     }
+                    ("com.canonical.Unity.LauncherEntry", "Update") => {
+                        if let Some((id, b)) = launcher_entry(&m, &sender) {
+                            badge_owners.insert(sender);
+                            let _ = tx.send(Msg::Badge(id, Some(b)));
+                        }
+                    }
                     ("org.kde.StatusNotifierWatcher", "StatusNotifierItemRegistered") if !own && !watcher_owner.is_empty() && sender == watcher_owner => {
                         if let Ok(s) = m.body().deserialize::<String>() {
                             adopt(&c, &items, &refresh, &s);
@@ -881,6 +910,9 @@ pub fn spawn(tx: Sender<Msg>, notif: bool, tray: bool) {
                                 watcher_owner = new.clone();
                             }
                             if new.is_empty() {
+                                if badge_owners.remove(&name) {
+                                    let _ = tx.send(Msg::Badge(name.clone(), None));
+                                }
                                 // чужой наблюдатель ушёл — подхватываем роль хозяина трея сами
                                 if !own && name == "org.kde.StatusNotifierWatcher" {
                                     own = c.request_name_with_flags("org.kde.StatusNotifierWatcher", RequestNameFlags::DoNotQueue.into()).is_ok();

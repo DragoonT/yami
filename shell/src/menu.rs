@@ -19,9 +19,13 @@ pub enum MAct {
     WidgetEdit,
     MaskEdit,
     Dock(String, &'static str),
+    /// действие программы из её .desktop: id и команда
+    DockRun(String, String),
     DeskOp(String),
     DeskApp(String),
     DeskItemOp(String, &'static str),
+    /// открыть файл стола программой: ключ, id
+    DeskWith(String, String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -301,6 +305,7 @@ impl App {
                 self.settings_changed();
             }
             MAct::Dock(id, op) => self.dock_op(&id, op),
+            MAct::DockRun(id, exec) => self.dock_run(&id, &exec),
             MAct::WidgetDel(id) => {
                 self.st.set.widgets.retain(|w| w.id != id);
                 self.settings_changed();
@@ -337,6 +342,10 @@ impl App {
             MAct::DeskItemOp(key, op) => {
                 self.close_menu();
                 self.desktop_item_op(&key, op);
+            }
+            MAct::DeskWith(key, app) => {
+                self.close_menu();
+                self.desk_open_with(&key, &app);
             }
         }
     }

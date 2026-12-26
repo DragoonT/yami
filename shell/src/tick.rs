@@ -13,7 +13,7 @@ impl App {
             || self.st.osd.is_some()
             || self.st.upd.busy.is_some()
             || self.st.dock_leave.is_some()
-            || !self.st.dock_bounce.is_empty();
+            || !self.st.dock.bounce.is_empty();
         // мигание курсора раз в 500 мс — не будим цикл 10 раз/с ради замка или поля ввода
         let blink = self.st.field_focus.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher);
         let ms = if fast { 100 } else if blink { 500 } else { 1000 };
@@ -44,6 +44,8 @@ impl App {
     }
 
     pub(crate) fn tick(&mut self) {
+        self.wlr_tick();
+        self.old_kb.retain(|k| k.1.elapsed().as_secs() < 5);
         reap_inherited();
         let now = Instant::now();
         // старт позади (конфиги, темы значков, шрифты, все модули) или окно закрыто полминуты

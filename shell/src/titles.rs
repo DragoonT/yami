@@ -216,6 +216,32 @@ fn piece(id: u64, out: &str, r: R, above: &[R]) -> Option<Want> {
     Some(Want { id, out: out.to_string(), r, vis: vis.iter().map(local).collect(), cov })
 }
 
+/// куда встанет окно, если отпустить его с курсором в p: верх — вся область, бока — половины, углы —
+/// четверти; не у края — никуда
+fn snap_zone(a: R, (ow, oh): (i32, i32), (x, y): (i32, i32)) -> Option<R> {
+    const EDGE: i32 = 8;
+    let (hw, hh) = (a.w / 2, a.h / 2);
+    if x <= EDGE || x >= ow - 1 - EDGE {
+        let left = if x <= EDGE { a.x } else { a.x + a.w - hw };
+        // у бока верхняя и нижняя пятые части экрана — это уже углы
+        return Some(if y < oh / 5 {
+            R::new(left, a.y, hw, hh)
+        } else if y > oh * 4 / 5 {
+            R::new(left, a.y + a.h - hh, hw, hh)
+        } else {
+            R::new(left, a.y, hw, a.h)
+        });
+    }
+    (y <= a.y + EDGE).then_some(a)
+}
+
+/// подсказка у края: сюда встанет окно
+pub fn draw_snap(ui: &mut Ui, w: i32, h: i32) {
+    let (t, r) = (ui.t, R::new(6, 6, w - 12, h - 12));
+    ui.cv.fill(r, t.selection.alpha(0.34));
+    ui.cv.outline(r, t.red, 2);
+}
+
 impl App {
     /// рабочая область монитора (без бара и закреплённого дока) для идеального «развернуть» в DE
     pub fn work_area(&self, out: &str) -> R {
@@ -241,7 +267,6 @@ impl App {
             self.st.niri.act(json!({"MaximizeColumn": {}}));
             return;
         }
-        let th = title_h(&self.st);
         let out = self
             .st
             .niri
@@ -250,24 +275,31 @@ impl App {
             .find(|x| Some(x.id) == w.ws)
             .map(|x| x.output.clone())
             .unwrap_or_else(|| self.focus_out());
+        // SetFixed у niri — от рабочей области (без бара), а места окон в событиях — от края экрана
+        let area = self.work_area(&out);
         if let Some((ox, oy, ow, oh)) = self.st.saved_max.remove(&id) {
             // вернуть прежний размер и позицию
             self.st.niri.act(json!({"SetWindowWidth": {"id": id, "change": {"SetFixed": ow.max(MIN_W)}}}));
             self.st.niri.act(json!({"SetWindowHeight": {"id": id, "change": {"SetFixed": oh.max(MIN_H)}}}));
-            self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"SetFixed": ox as f64}, "y": {"SetFixed": oy as f64}}}));
+            self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"SetFixed": (ox - area.x) as f64}, "y": {"SetFixed": (oy - area.y).max(title_h(&self.st)) as f64}}}));
             self.dirty_where(|k| matches!(k, SKind::Title(wid) if *wid == id));
             return;
         }
-        // сохранить текущую геометрию и развернуть в рабочую область, оставив сверху место под шапочку
-        let tr = tile(&w);
-        let area = self.work_area(&out);
+        self.de_place(id, area, area);
+    }
+
+    /// поставить плавающее окно в область `area` вместе с шапочкой; прежнее место помним — вернёт
+    /// «развернуть» ещё раз, а размер — и просто оттащив окно
+    fn de_place(&mut self, id: u64, area: R, work: R) {
+        let Some(tr) = self.st.niri.win(id).map(tile) else { return };
+        let th = title_h(&self.st);
         if tr.w > 0 && tr.h > 0 {
-            self.st.saved_max.insert(id, (tr.x, tr.y, tr.w, tr.h));
+            self.st.saved_max.entry(id).or_insert((tr.x, tr.y, tr.w, tr.h));
         }
         let target_w = area.w.max(MIN_W);
         let target_h = (area.h - th).max(MIN_H);
-        let target_x = area.x;
-        let target_y = area.y + th;
+        let target_x = area.x - work.x;
+        let target_y = area.y - work.y + th;
         self.st.niri.act(json!({"SetWindowWidth": {"id": id, "change": {"SetFixed": target_w}}}));
         self.st.niri.act(json!({"SetWindowHeight": {"id": id, "change": {"SetFixed": target_h}}}));
         self.st.niri.act(json!({"MoveFloatingWindow": {"id": id, "x": {"SetFixed": target_x as f64}, "y": {"SetFixed": target_y as f64}}}));
@@ -485,7 +517,33 @@ impl App {
         }
     }
 
+    /// окно тащат, курсор в (x, y) экрана: у края — показать, куда оно встанет
+    pub fn title_snap(&mut self, sid: u32, x: f64, y: f64) {
+        let Some(out) = self.surfs.get(&sid).map(|s| s.output.clone()).filter(|_| self.st.set.title_snap) else { return };
+        let to = snap_zone(self.work_area(&out), self.output_size(&out), (x as i32, y as i32));
+        if to == self.st.snap {
+            return;
+        }
+        for s in self.find(&SKind::Snap) {
+            self.destroy(s);
+        }
+        self.st.snap = to;
+        if let Some(r) = to {
+            self.mk(SKind::Snap, &out, Layer::Top, "yami-snap", Anchor::TOP | Anchor::LEFT, (r.w, r.h), (r.y, 0, 0, r.x), -1, KeyboardInteractivity::None);
+        }
+    }
+
     pub fn title_drag_end(&mut self, win: u64) {
+        if let Some(r) = self.st.snap.take() {
+            for s in self.find(&SKind::Snap) {
+                self.destroy(s);
+            }
+            self.tdrag = None;
+            let work = self.st.niri.win(win).map(|w| w.ws).and_then(|id| self.st.niri.ws.iter().find(|x| Some(x.id) == id)).map(|x| self.work_area(&x.output));
+            self.de_place(win, r, work.unwrap_or(r));
+            self.sync_titles();
+            return;
+        }
         if self.tdrag.map(|t| t.0) == Some(win) {
             self.tdrag = None;
         }
@@ -528,6 +586,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edges_snap_to_halves_quarters_and_full() {
+        let a = R::new(0, 32, 1920, 1000);
+        let at = |x, y| snap_zone(a, (1920, 1080), (x, y));
+        assert_eq!(at(960, 500), None);
+        assert_eq!(at(960, 34), Some(a));
+        assert_eq!(at(0, 500), Some(R::new(0, 32, 960, 1000)));
+        assert_eq!(at(1919, 500), Some(R::new(960, 32, 960, 1000)));
+        assert_eq!(at(2, 40), Some(R::new(0, 32, 960, 500)));
+        assert_eq!(at(1919, 1070), Some(R::new(960, 532, 960, 500)));
+    }
 
     #[test]
     fn clamp_bar_keeps_titlebar_visible_at_negative_and_top_edges() {

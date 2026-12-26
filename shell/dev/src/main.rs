@@ -9,12 +9,14 @@
 //   yami-dev changelog ВЕРСИЯ           «Unreleased» становится выпуском
 //   yami-dev nar-hash ПАПКА             sha256 архива NAR (как у nix)
 //   yami-dev flake-lock [МОДУЛИ]        flake.lock: модули по их тегам, без nix
+//   yami-dev input ШxВ                 виртуальные мышь и клавиатура для tools/nest.sh
 //   yami-dev shots …                    помощники tools/readme-shots.sh
 
 mod art;
 mod docs;
 mod flake;
 mod i18n;
+mod input;
 mod shots;
 #[path = "../../src/recolor_data.rs"]
 #[allow(dead_code)]
@@ -43,9 +45,10 @@ fn main() {
         Some("changelog") => docs::changelog(rest),
         Some("nar-hash") => flake::run_nar(rest),
         Some("flake-lock") => flake::run_lock(rest),
+        Some("input") => input::run(rest),
         Some("shots") => shots::run(rest),
         _ => {
-            eprintln!("yami-dev: check-docs [-v] | check-i18n [DIR…] | i18n-todo CODE [DIR|installer] | i18n-add CODE FILE [DIR|installer] | readme-art [#accent] | changelog VERSION | nar-hash DIR | flake-lock [MODULES] | shots …");
+            eprintln!("yami-dev: check-docs [-v] | check-i18n [DIR…] | i18n-todo CODE [DIR|installer] | i18n-add CODE FILE [DIR|installer] | readme-art [#accent] | changelog VERSION | nar-hash DIR | flake-lock [MODULES] | input WxH | shots …");
             2
         }
     });

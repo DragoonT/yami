@@ -53,5 +53,16 @@ strip = true
 panic = "unwind"
 
 # yami-dev never ships: skip heavy optimisation so `tools/check.sh` builds it quickly
+# debug builds draw hundreds of pictures in the checks: the drawing crate and the dependencies are optimised a
+# little, the shell itself compiles as fast as before; line tables are enough for a backtrace
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.yami-px]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.release.package.yami-dev]
 opt-level = 1

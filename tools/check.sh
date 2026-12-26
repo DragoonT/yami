@@ -2,9 +2,10 @@
 # Fast, factual pre-commit and developer check suite:
 #   tools/check.sh          full CI-equivalent check (release build, clippy -D warnings, unit tests,
 #                           i18n + docs, 8-lang + compositor shot --fit --dry, configs, installer dry runs)
-#   tools/check.sh --fast   skip the installer dry-run matrix
-#   tools/check.sh --dev    fast inner-loop developer check (debug build, clippy, unit tests,
-#                           i18n/docs, RU/EN/pt-BR shot --fit --dry, scripts — no release LTO rebuild)
+#   tools/check.sh --fast   before a commit: the same on the debug build (no release LTO rebuild),
+#                           without the installer dry-run matrix
+#   tools/check.sh --dev    inner loop: like --fast, but RU/EN/pt-BR and Hyprland renders only
+# Prints one line per step; a failed step shows its own errors, repeated ones once.
 # Touches nothing outside the repo and a temp dir.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,7 +18,7 @@ case "${1:-}" in
   --dev) MODE="dev" ;;
   "" ) ;;
   -h | --help)
-    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   *) echo "usage: tools/check.sh [--fast | --dev]" >&2; exit 2 ;;
@@ -58,6 +59,23 @@ EOF
   export FONTCONFIG_FILE="$TMP/fonts.conf"
 fi
 
+# shell scripts are checked next to the first compile step: reported in step 4
+shopt -s nullglob
+scripts=("$ROOT"/install.sh "$ROOT"/installer/*.sh "$ROOT"/installer/lang/*.sh "$ROOT"/tools/*.sh "$ROOT"/tools/nest/*.sh "$ROOT"/tools/release-test/*.sh "$ROOT"/packaging/*.sh)
+shopt -u nullglob
+lint() {
+  local f bad=0
+  for f in "${scripts[@]}"; do
+    bash -n "$f" || { echo "syntax: ${f#"$ROOT"/}"; bad=1; }
+  done
+  if ((bad == 0)) && command -v shellcheck >/dev/null; then
+    printf '%s\0' "${scripts[@]}" | xargs -0 -n 8 -P 4 shellcheck -S error -x -s bash || bad=1
+  fi
+  return "$bad"
+}
+lint >"$TMP/lint.log" 2>&1 &
+lint_pid=$!
+
 # 1. Clippy (-D warnings across all targets & workspace crates)
 step "clippy (-D warnings)"
 if cargo clippy --locked --workspace --all-targets --manifest-path "$ROOT/shell/Cargo.toml" -- -D warnings >"$TMP/clippy.log" 2>&1; then
@@ -87,9 +105,9 @@ if [[ $MODE != "dev" ]]; then
   fi
 fi
 
-# 3. Build binaries (debug in --dev for speed; release in --fast/full)
-if [[ $MODE == "dev" ]]; then
-  step "build (dev)"
+# 3. Build binaries (debug for --dev and --fast: clippy and the tests have warmed it up; release in full)
+if [[ $MODE != "full" ]]; then
+  step "build (debug)"
   out="$(cargo build --locked --workspace --message-format short --manifest-path "$ROOT/shell/Cargo.toml" 2>&1)"
   rc=$?
   BIN_DIR="$ROOT/shell/target/debug"
@@ -127,16 +145,9 @@ done
 "$DEV" check-i18n >"$TMP/i18n.log" 2>&1 && ok "static i18n" || { cat "$TMP/i18n.log"; bad "static i18n"; }
 "$DEV" check-docs >"$TMP/docs.log" 2>&1 && ok "docs EN/RU lockstep" || { cat "$TMP/docs.log"; bad "docs EN/RU (yami-dev check-docs)"; }
 
-shopt -s nullglob
-scripts=("$ROOT"/install.sh "$ROOT"/installer/*.sh "$ROOT"/installer/lang/*.sh "$ROOT"/tools/*.sh "$ROOT"/tools/release-test/*.sh "$ROOT"/packaging/*.sh)
-shopt -u nullglob
 sbad=0
-for f in "${scripts[@]}"; do
-  bash -n "$f" || { echo "syntax: ${f#"$ROOT"/}"; sbad=1; }
-done
-if ((sbad == 0)) && command -v shellcheck >/dev/null; then
-  shellcheck -S error -x "${scripts[@]}" || sbad=1
-fi
+wait "$lint_pid" || sbad=1
+cat "$TMP/lint.log"
 ((sbad)) && bad "shell scripts" || ok "scripts (${#scripts[@]} files clean)"
 
 if [[ -x $ROOT/tools/check.local.sh ]]; then
@@ -191,11 +202,12 @@ if [[ -x $BIN ]]; then
     log="$TMP/fit-${tag%-en}.log"
     [[ $tag == hyprland-en ]] && log="$TMP/fit-hypr.log"
     if ! wait "${pids[$i]}"; then
-      echo "[$tag]"
-      grep -E "layout:|untranslated|shot:" "$log" | head -12
+      grep -E "layout:|untranslated|shot:" "$log" | head -12 | sed "s/$/\t[$tag]/" >>"$TMP/fit-bad"
       fit=1
     fi
   done
+  # one line per problem, with every run it was seen in
+  ((fit)) && awk -F'\t' '{ if (!($1 in t)) o[++n] = $1; t[$1] = t[$1] " " $2 } END { for (i = 1; i <= n; i++) print o[i] " " t[o[i]] }' "$TMP/fit-bad"
   ((fit)) && bad "yami-shell shot --fit --dry" || ok "yami-shell shot --fit --dry (${#tags[@]} runs)"
 
   ag=0

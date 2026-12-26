@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Run the shell in a real compositor nobody sees: a headless sway, with niri nested inside it when asked,
+# a throwaway HOME, runtime dir and D-Bus. The live session is never touched, so it is safe at any time.
+# Usage:
+#   tools/nest.sh [--sway] [--size WxH] [--set JSON] [--bin PATH] [--keep DIR] SCRIPT
+# SCRIPT is a bash file sourced once the shell answers. It gets these helpers:
+#   shot NAME            screenshot of the whole output → $OUT/NAME.png
+#   app [ARGS…]          open a terminal window (foot, kitty or alacritty)
+#   move X Y | click X Y [left|right|middle] | down | up | drag X1 Y1 X2 Y2 | wheel N
+#   key [ctrl+shift+…]NAME… | text STR    a virtual keyboard: enter, esc, tab, f2, arrows, letters
+#   ipc ARGS…            yami-shell msg …     wm ARGS…   niri msg … or swaymsg …
+#   check NAME CMD…      print ✓ or ✗ and remember the failure for the exit code
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMP=niri SIZE=1280x720 SET='{}' BIN="" KEEP=""
+while (($#)); do
+  case $1 in
+    --sway) COMP=sway ;;
+    --size) SIZE=$2; shift ;;
+    --set) SET=$2; shift ;;
+    --bin) BIN=$2; shift ;;
+    --keep) KEEP=$2; shift ;;
+    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "nest: unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+  shift
+done
+SCRIPT=${1:?usage: tools/nest.sh [options] SCRIPT}
+SCRIPT="$(realpath "$SCRIPT")"
+for c in sway swaymsg grim dbus-run-session; do command -v $c >/dev/null || { echo "nest: no $c" >&2; exit 2; }; done
+[[ $COMP == niri ]] && ! command -v niri >/dev/null && { echo "nest: no niri" >&2; exit 2; }
+if [[ -z $BIN ]]; then
+  BIN="$ROOT/shell/target/debug/yami-shell"
+  [[ -x $BIN && $BIN -nt $ROOT/shell/target/release/yami-shell ]] || BIN="$ROOT/shell/target/release/yami-shell"
+fi
+DEV="$(dirname "$(realpath "$BIN")")/yami-dev"
+[[ -x $DEV ]] || DEV="$ROOT/shell/target/release/yami-dev"
+[[ -x $BIN && -x $DEV ]] || { echo "nest: build the shell first (cargo build --workspace)" >&2; exit 2; }
+
+NEST_DIR="$(mktemp -d --tmpdir yami-nest.XXXXXX)"
+readonly NEST_DIR
+OUT="${KEEP:-$NEST_DIR/out}"
+mkdir -p "$OUT" "$NEST_DIR/run" "$NEST_DIR/home/.config/yami" "$NEST_DIR/home/.config/niri" "$NEST_DIR/bin" "$NEST_DIR/home/Desktop"
+chmod 700 "$NEST_DIR/run"
+ln -s "$BIN" "$NEST_DIR/bin/yami-shell"
+pids=()
+cleanup() {
+  # only what this script started: the nested compositor takes its clients with it
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
+  sleep 0.2
+  for p in "${pids[@]}"; do kill -9 "$p" 2>/dev/null; done
+  rm -rf "$NEST_DIR"
+}
+trap cleanup EXIT
+
+export HOME="$NEST_DIR/home" XDG_RUNTIME_DIR="$NEST_DIR/run" PATH="$NEST_DIR/bin:$PATH" LANG="${LANG:-C.UTF-8}"
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
+unset DISPLAY WAYLAND_DISPLAY NIRI_SOCKET SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE NIRI_CONFIG
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME GTK_USE_PORTAL
+mkdir -p "$HOME/.local/share"
+[[ -d $ROOT/fonts ]] && ln -s "$ROOT/fonts" "$HOME/.local/share/fonts"
+printf '%s\n' "$SET" >"$HOME/.config/yami/shell.json"
+
+wait_for() { local i; for ((i = 0; i < ${2:-80}; i++)); do eval "$1" && return 0; sleep 0.05; done; return 1; }
+
+coproc BUS { exec dbus-daemon --session --nofork --print-address=1 2>/dev/null; }
+pids+=("$BUS_PID")
+read -r DBUS_SESSION_BUS_ADDRESS <&"${BUS[0]}"
+export DBUS_SESSION_BUS_ADDRESS
+
+{
+  echo "output HEADLESS-1 resolution $SIZE position 0 0"
+  echo "default_border none"
+  echo "seat seat0 fallback true"
+  echo "seat seat0 hide_cursor 0"
+  [[ $COMP == sway ]] && echo "bindsym Mod4+F12 nop"
+} >"$NEST_DIR/sway.conf"
+sway -c "$NEST_DIR/sway.conf" >"$OUT/sway.log" 2>&1 &
+pids+=($!)
+wait_for 'compgen -G "$NEST_DIR/run/sway-ipc.*.sock" >/dev/null && compgen -G "$NEST_DIR/run/wayland-*" >/dev/null' || { cat "$OUT/sway.log"; echo "nest: sway did not start" >&2; exit 1; }
+HOST_SOCK="$(compgen -G "$NEST_DIR/run/sway-ipc.*.sock" | head -1)"
+HOST_WL="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -v lock | head -1)")"
+
+if [[ $COMP == niri ]]; then
+  [[ -f $HOME/.config/niri/config.kdl ]] || cat >"$HOME/.config/niri/config.kdl" <<'K'
+hotkey-overlay { skip-at-startup; }
+prefer-no-csd
+include optional=true "~/.config/yami/niri/yami.kdl"
+K
+  WAYLAND_DISPLAY="$HOST_WL" LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=niri niri >"$OUT/niri.log" 2>&1 &
+  pids+=($!)
+  wait_for 'compgen -G "$NEST_DIR/run/niri.*.sock" >/dev/null' 160 || { tail -20 "$OUT/niri.log"; echo "nest: niri did not start" >&2; exit 1; }
+  export NIRI_SOCKET="$(compgen -G "$NEST_DIR/run/niri.*.sock" | head -1)" XDG_CURRENT_DESKTOP=niri
+  WAYLAND_DISPLAY="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -v lock | grep -vx "$NEST_DIR/run/$HOST_WL" | head -1)")"
+  wm() { niri msg "$@"; }
+else
+  export SWAYSOCK="$HOST_SOCK"
+  WAYLAND_DISPLAY="$HOST_WL"
+  wm() { swaymsg -s "$HOST_SOCK" "$@"; }
+fi
+export WAYLAND_DISPLAY
+
+ipc() { yami-shell msg "$@"; }
+shot() { WAYLAND_DISPLAY="$HOST_WL" grim "$OUT/$1.png"; }
+coproc INPUT { WAYLAND_DISPLAY="$HOST_WL" exec "$DEV" input "$SIZE" 2>>"$OUT/input.log"; }
+pids+=("$INPUT_PID")
+say() { local r; printf '%s\n' "$*" >&"${INPUT[1]}" && read -r -t 5 r <&"${INPUT[0]}"; }
+read -r -t 5 _ <&"${INPUT[0]}" || { cat "$OUT/input.log"; echo "nest: no virtual input" >&2; exit 1; }
+move() { say move "$1" "$2"; sleep 0.02; }
+down() { say down "${1:-left}"; sleep 0.02; }
+up() { say up "${1:-left}"; sleep 0.02; }
+click() { move "$1" "$2"; down "${3:-left}"; up "${3:-left}"; sleep 0.05; }
+wheel() { say wheel "$1"; }
+drag() {
+  move "$1" "$2"; down
+  local i n=12
+  for ((i = 1; i <= n; i++)); do move $(($1 + ($3 - $1) * i / n)) $(($2 + ($4 - $2) * i / n)); done
+  up
+}
+key() { local k; for k in "$@"; do say key "$k"; done; }
+text() { say text "$1"; }
+app() {
+  local t
+  for t in foot kitty alacritty; do
+    command -v $t >/dev/null || continue
+    case $t in kitty) set -- -o allow_remote_control=no "$@" ;; esac
+    LIBGL_ALWAYS_SOFTWARE=1 $t "$@" >"$OUT/$t.log" 2>&1 &
+    pids+=($!)
+    return 0
+  done
+  echo "nest: no terminal" >&2; return 1
+}
+FAILS=0
+check() { local n=$1; shift; if "$@"; then printf '✓ %s\n' "$n"; else printf '✗ %s\n' "$n"; FAILS=$((FAILS + 1)); fi; }
+
+yami-shell >"$OUT/shell.log" 2>&1 &
+SHELL_PID=$!
+pids+=("$SHELL_PID")
+wait_for 'ipc ping >/dev/null 2>&1' 200 || { tail -20 "$OUT/shell.log"; echo "nest: the shell did not start" >&2; exit 1; }
+sleep 0.6
+# shellcheck source=/dev/null
+. "$SCRIPT"
+exit $((FAILS > 0))

@@ -1587,8 +1587,12 @@ version = "3.1.0"
 dependencies = [
  "ab_glyph",
  "image",
+ "libc",
  "regex",
  "serde_json",
+ "wayland-client",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

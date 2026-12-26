@@ -24,6 +24,7 @@
 #   --no-wm-config         leave compositor configs and systemd PATH drop-ins untouched (autostart yami-shell yourself)
 # Modules (with --full or --apply): files view play shot connect login games fork (the services, yami-agents, come with the shell)
 #   --no-ID leaves one out, --ID takes it. --no-sudo: the home folder only, no packages.
+#   --power all|half|one   processor cores for the build: all, half, or one for a laptop that overheats
 # Rarely needed: --no-monocraft, --count (opt-in anonymous install counter; off by default), --keep-build, --no-anim, --print-packages,
 #   --prebuilt DIR|URL  (a folder or address with the release's archive and SHA256SUMS).
 # Run again over an installed yami: it updates and repairs, your choices and settings stay.
@@ -138,6 +139,13 @@ while (($#)); do
     --count) COUNT=1 ;;
     --no-wm-config) WM_CONFIG=0 ;;
     --keep-build) KEEP_BUILD=1 ;;
+    --power)
+      case "${2:-}" in
+        all | half | one) export YAMI_BUILD_POWER="$2" ;;
+        *) echo "--power: all | half | one" >&2; exit 2 ;;
+      esac
+      shift
+      ;;
     --no-monocraft) MONO=0 ;;
     --monocraft) MONO=1 ;;
     --uninstall) UNINSTALL=1 ;;

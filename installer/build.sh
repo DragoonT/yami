@@ -58,14 +58,21 @@ fast_linker_flags() {
 cargo_build() {
   # из папки проекта: там его .cargo/config.toml (локальные версии библиотек при разработке)
   local dir="${1%/*}" cmd=(cargo build --release --locked --target-dir "$CACHE/target" "${@:2}") env_extra=() ld=""
-  # a weak machine: thin LTO in 16 units instead of fat LTO in one. Measured with two jobs: the
-  # rustc peak is 1.3 GB instead of 2.4 GB (fat LTO links each binary with all its crates at once),
-  # so 4 GB does not swap; the binaries are ~20 % larger, the speed difference is not visible
-  ((LIGHT)) && env_extra+=(CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16)
+  # the profile in a module's Cargo.toml (whole-program LTO on one thread) is for release binaries. Built
+  # here: thin LTO in 16 units, on 12 threads 91 s instead of 223. A weak machine: no LTO at all, because
+  # thin LTO is fast by keeping every core busy, it costs the most processor time in total (758 s against
+  # 562 s), and two old cores pay for all of it. Such a shell draws about 12 % slower, lite mode makes up for it
+  if ((LIGHT)); then
+    env_extra+=(CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16)
+  else
+    env_extra+=(CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16)
+  fi
   [[ -z ${RUSTC_WRAPPER:-} ]] && command -v sccache >/dev/null 2>&1 && env_extra+=(RUSTC_WRAPPER=sccache)
   if [[ -z ${CARGO_ENCODED_RUSTFLAGS:-} ]] && ld="$(fast_linker_flags)"; then
     env_extra+=("RUSTFLAGS=${RUSTFLAGS:+$RUSTFLAGS }$ld")
   fi
+  # the desktop stays responsive while all cores build
+  command -v nice >/dev/null 2>&1 && cmd=(nice -n 10 "${cmd[@]}")
   # never expose SUDO_ASKPASS to cargo, build.rs scripts or proc-macros
   cmd=(env -u SUDO_ASKPASS "${env_extra[@]}" "${cmd[@]}")
   if [[ $FAM == nixos ]] && ! rust_ok; then

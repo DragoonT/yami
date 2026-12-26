@@ -23,7 +23,7 @@ pkgs: {
   ];
   tools = with pkgs; [
     wlsunset
-    (tesseract.override { enableLanguages = [ "eng" "rus" ]; })
+    (tesseract.override { enableLanguages = [ "eng" "rus" "ukr" "por" "spa" "deu" "fra" "pol" ]; })
     zbar
   ];
   look = with pkgs; [

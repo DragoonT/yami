@@ -53,11 +53,18 @@ detect_machine() {
   LIGHT=0
   ((MEM_GB < 6 || THREADS < 4)) && LIGHT=1
   FORK_ON=$((1 - LIGHT))
-  # rustc with fat LTO needs up to ~1.3 GB per job: on 4 GB four jobs swap for an hour, two finish
+  # how many cores the build takes: all of them, half (the machine stays free for work) or one (an old
+  # laptop that overheats). --power, YAMI_BUILD_POWER or settings → updates. A rustc job needs up to
+  # ~1.3 GB, so memory caps the number too: on 4 GB four jobs swap for an hour, two finish
   if [[ -z ${CARGO_BUILD_JOBS:-} ]]; then
-    j=$((MEM_GB * 2 / 3))
-    ((j < 1)) && j=1
-    ((j > THREADS)) && j=$THREADS
+    case "${YAMI_BUILD_POWER:-all}" in
+      half) j=$(((THREADS + 1) / 2)) ;;
+      one) j=1 ;;
+      *) j=$THREADS ;;
+    esac
+    v=$((MEM_GB * 2 / 3))
+    ((v < 1)) && v=1
+    ((j > v)) && j=$v
     export CARGO_BUILD_JOBS=$j
   fi
 

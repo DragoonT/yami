@@ -149,11 +149,12 @@ host_glibc="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
 # the crates' sources sit in the builder's home (~/.cargo): their paths in panic messages are mapped to
 # /cargo, so the binaries name no home folder and come out the same on any machine
 flags=("--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo")
-ENVS=()
+# the release archives: fat LTO in one unit, 15 % smaller to download; nobody waits for this build
+ENVS=("CARGO_PROFILE_RELEASE_LTO=fat" "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1")
 if ((CROSS)) || { ((SYSROOT)) && ver_gt "$host_glibc" "$GLIBC_MAX"; }; then
   make_sysroot
   flags+=(-C linker=clang -C "link-arg=--target=$GNU_TRIPLE" -C "link-arg=--sysroot=$SYS" -C link-arg=-fuse-ld=lld)
-  ENVS=("CC=clang" "CFLAGS=--target=$GNU_TRIPLE --sysroot=$SYS"
+  ENVS+=("CC=clang" "CFLAGS=--target=$GNU_TRIPLE --sysroot=$SYS"
     "PKG_CONFIG_SYSROOT_DIR=$SYS" "PKG_CONFIG_LIBDIR=$SYS/usr/lib/$GNU_TRIPLE/pkgconfig:$SYS/usr/share/pkgconfig" "PKG_CONFIG_ALLOW_CROSS=1")
 fi
 # one flag per field (\x1f): a path may hold spaces. With --target they reach only what goes into the result

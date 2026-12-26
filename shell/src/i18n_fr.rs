@@ -1924,7 +1924,7 @@ const FR: &[(&str, &str)] = &[
     ("mouse", "souris"),
     ("mouse and touchpad are configured in the compositor config", "souris et pavé tactile se règlent dans le compositeur"),
     ("mouse speed", "vitesse de la souris"),
-    ("move to trash", "mettre à la corbeille"),
+    ("move to trash", "vers la corbeille"),
     ("narrower", "plus étroit"),
     ("natural mouse scrolling", "défilement naturel de la souris"),
     ("nature", "nature"),

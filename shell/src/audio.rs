@@ -299,8 +299,39 @@ fn run_pactl(args: Vec<String>) {
 pub fn set_volume(v: f64) {
     run_pactl(vec!["set-sink-volume".into(), "@DEFAULT_SINK@".into(), format!("{}%", (v.clamp(0.0, 1.5) * 100.0).round())]);
 }
-pub fn step_volume(d: i32) {
-    run_pactl(vec!["set-sink-volume".into(), "@DEFAULT_SINK@".into(), format!("{}5%", if d > 0 { "+" } else { "-" })]);
+/// шаг колесом. У pactl «+5%» нет потолка (докручивалось до 285 %), поэтому шаг считает очередь команд от
+/// громкости на этот миг: состояние шелла при быстром кручении отстаёт. `boost` — усиление до 150 %
+pub fn step_volume(d: i32, boost: bool) {
+    run_pactl(vec![STEP.into(), if d > 0 { "5" } else { "-5" }.into(), if boost { "150" } else { "100" }.into()]);
+}
+const STEP: &str = "step";
+
+/// аргумент громкости для шага: внутри потолка — относительный (баланс каналов цел), иначе сам потолок
+fn step_arg(cur: i32, by: i32, max: i32) -> String {
+    if cur + by > max {
+        format!("{max}%")
+    } else {
+        format!("{by:+}%")
+    }
+}
+
+/// самый громкий канал из `pactl get-sink-volume`, в процентах
+fn loudest(out: &str) -> Option<i32> {
+    out.split_whitespace().filter_map(|w| w.strip_suffix('%')?.parse().ok()).max()
+}
+
+fn apply(a: &[String]) {
+    let mut c = pactl();
+    if a.first().is_some_and(|x| x == STEP) {
+        let n = |i: usize| a.get(i).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        let out = pactl().args(["get-sink-volume", "@DEFAULT_SINK@"]).output();
+        // громкость не узнать — не трогаем: шаг вслепую и был без потолка
+        let Some(cur) = out.ok().and_then(|o| loudest(&String::from_utf8_lossy(&o.stdout))) else { return };
+        c.args(["set-sink-volume", "@DEFAULT_SINK@", &step_arg(cur, n(1), n(2))]);
+    } else {
+        c.args(a);
+    }
+    let _ = c.status();
 }
 pub fn toggle_mute() {
     run_pactl(vec!["set-sink-mute".into(), "@DEFAULT_SINK@".into(), "toggle".into()]);
@@ -346,11 +377,11 @@ pub fn spawn(tx: Sender<Msg>) {
         while let Ok(mut a) = srx.recv() {
             while let Ok(b) = srx.try_recv() {
                 if !(coalescable(&a) && coalescable(&b) && b.first() == a.first() && b.get(1) == a.get(1)) {
-                    let _ = Command::new("pactl").args(&a).status();
+                    apply(&a);
                 }
                 a = b;
             }
-            let _ = Command::new("pactl").args(&a).status();
+            apply(&a);
         }
     });
     let tx2 = tx.clone();
@@ -567,6 +598,21 @@ fn viz_thread(tx: Sender<Msg>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wheel_stops_at_the_limit() {
+        use super::{loudest, step_arg};
+        assert_eq!(step_arg(50, 5, 100), "+5%");
+        assert_eq!(step_arg(95, 5, 100), "+5%");
+        assert_eq!(step_arg(98, 5, 100), "100%");
+        assert_eq!(step_arg(100, 5, 150), "+5%");
+        assert_eq!(step_arg(50, -5, 100), "-5%");
+        // громче потолка (выставила другая программа): любой шаг возвращает к нему
+        assert_eq!(step_arg(285, 5, 100), "100%");
+        assert_eq!(step_arg(285, -5, 100), "100%");
+        let o = "Volume: front-left: 186669 / 285% / 27,28 dB,   front-right: 65536 / 100% / 0,00 dB\n        balance 0,00";
+        assert_eq!(loudest(o), Some(285));
+        assert_eq!(loudest(""), None);
+    }
     /// наушники не воткнуты — выбирать не из чего; воткнуты — оба разъёма; выбранный виден всегда
     #[test]
     fn card_of_the_current_output() {

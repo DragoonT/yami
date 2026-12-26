@@ -62,8 +62,22 @@ pub fn parse(t: &str) -> Option<Need> {
     (!n.pkgs.is_empty() || n.login.is_some()).then_some(n)
 }
 
+/// файл пишет только установщик: поставленное с тех пор мимо него (руками, другой программой) отсюда уходит
 pub fn load() -> Option<Need> {
-    parse(&std::fs::read_to_string(path()).ok()?)
+    let mut n = parse(&std::fs::read_to_string(path()).ok()?)?;
+    if n.pm == "pacman" {
+        let have: Vec<String> =
+            std::fs::read_dir("/var/lib/pacman/local").into_iter().flatten().flatten().filter_map(|e| pacman_name(e.file_name().to_str()?)).collect();
+        n.pkgs.retain(|p| !have.contains(p));
+    }
+    (!n.pkgs.is_empty() || n.login.is_some()).then_some(n)
+}
+
+/// «gvfs-smb-1.62.0-3» → «gvfs-smb»: папка в базе pacman — имя, версия и сборка через дефис
+fn pacman_name(dir: &str) -> Option<String> {
+    let mut it = dir.rsplitn(3, '-');
+    let (_rel, _ver) = (it.next()?, it.next()?);
+    it.next().map(String::from)
 }
 
 impl Need {
@@ -170,6 +184,12 @@ pub fn cli(y: &crate::cmd::Sty, args: &[&str]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pacman_folders() {
+        assert_eq!(super::pacman_name("gvfs-smb-1.62.0-3").as_deref(), Some("gvfs-smb"));
+        assert_eq!(super::pacman_name("cliphist-1:0.7.0-2.1").as_deref(), Some("cliphist"));
+        assert_eq!(super::pacman_name("ALPM_DB_VERSION"), None);
+    }
     #[test]
     fn only_safe_names() {
         let n = super::parse("pm pacman\npkgs wlsunset zbar ;rm -rf --no-preserve-root $(id)\n").unwrap();

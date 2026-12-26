@@ -418,11 +418,11 @@ impl App {
     pub fn on_wheel(&mut self, a: Act, d: i32) {
         let up = d < 0;
         match a {
-            Act::Popup("sound" | "media") | Act::VolSlider | Act::VolMute => audio::step_volume(if up { 1 } else { -1 }),
+            Act::Popup("sound" | "media") | Act::VolSlider | Act::VolMute => audio::step_volume(if up { 1 } else { -1 }, self.st.set.vol_boost),
             Act::WallPick(_) | Act::WallsScroll => self.walls_scroll(if up { -1 } else { 1 }),
             Act::MaskCanvas => self.maskedit_wheel(d),
             // ползунки панели управления: шаг 5 %
-            Act::CtlVol => audio::step_volume(if up { 1 } else { -1 }),
+            Act::CtlVol => audio::step_volume(if up { 1 } else { -1 }, self.st.set.vol_boost),
             // яркость: колёсико над модулем бара, ползунками панели и всплывашки — шаг 5 %
             Act::CtlBright | Act::Popup("bright") => self.bright_cmd(if up { "up" } else { "down" }),
             // вертикальная рейка панели управления: колесо листает вкладки

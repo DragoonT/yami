@@ -52,6 +52,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 ### Fixed
 
 - **A correct password refused when installing modules**: a wrong one was tried several times at once, and the system locked the account for ten minutes. Now it is one try, the shell says how long the lock lasts, and password fields show the layout and Caps Lock.
+- **The wheel turned the volume up without end** (285 % and more). It stops at 100 %, or at 150 % with the boost on.
+- `yami doctor` and the updates tab listed packages as missing after they were installed by hand (pacman).
 - A crash of the whole shell, the lock screen included, when the last keyboard disappeared within a moment of a key press.
 - Blocky wallpaper on the second or a HiDPI screen (#83).
 - Settings closed when you took a screenshot of them (#84), and animation settings that do nothing were shown (#86).

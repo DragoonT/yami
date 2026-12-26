@@ -202,6 +202,7 @@ file for one run. The files are reread when they change.
 | `iconCell` | `0` | the size of a cell in pixels, 1–6; 0: chosen by the size of the icon |
 | `iconTint` | `false` | pixel icons in four tones of the palette instead of their own colours |
 | `fetchFull` | `true` | fastfetch with the hardware (kernel, packages, CPU, GPU, memory, disk, display); off: who, OS, wm, shell, terminal, uptime |
+| `fetchSpin` | `true` | the fastfetch logo turns in kitty; off: it stands still |
 | `lang` | `""` | `ru`, `en`, `pt-BR`, `es`, `de`, `fr`, `uk`, `pl`, or empty to follow `LC_ALL`, `LC_MESSAGES`, then `$LANG`; locale names such as `pt_BR.UTF-8`, `pt` or `de_AT` are also accepted; a line not translated yet shows in English |
 | `themeApps` | `[]` (opt-in) | other programs and compositor borders `yami recolor` styles (settings → colours → apps, `--restyle`): `gtk`, `qt`, `niri`, `hyprland` (live IPC borders, no config edits, cleanly restored on disable/exit), `kitty`, `ghostty`, `foot`, `alacritty`, `fuzzel`, `tmux`, `fastfetch`, `btop`, `firefox`, `mangohud`, `cava`, `starship`, `nvim`, `zed`, `vscode`, `yazi`, `bat`, `discord`, `telegram`, `spicetify`. Empty by default: yami leaves every external app untouched until enabled. |
 
@@ -244,13 +245,14 @@ Settings → style → «pixel look» moves these keys, `iconPixel` and `cursor`
 
 | Key | Default | Meaning |
 |---|---|---|
-| `fontShell` | `""` | the shell's font (any fontconfig family); empty: Tiny5. A font taller or wider than Tiny5 (monospaced ones, Monocraft) is fitted to its cap height and squeezed towards its width so layouts hold, and drawn by the system's FreeType with its auto-hinter (stems and heights on whole pixels, as crisp as GTK); letters the font lacks come from the system sans, not from Tiny5. Settings → fonts offers the regular fonts that are installed and have the letters of your language (Inter, Adwaita Sans, Noto Sans, Open Sans, Roboto, IBM Plex Sans, Cantarell…); pixel fonts other than Tiny5 do not fit the shell's layouts and are offered to apps and the terminal only. Any other installed family (Iosevka, a TTF of your own in `~/.local/share/fonts`): the «your own font» field at the bottom of the tab, for the shell, apps or the terminal |
+| `fontShell` | `""` | the shell's font (any fontconfig family); empty: Tiny5. A font taller or wider than Tiny5 (monospaced ones, Monocraft) is fitted to its cap height and squeezed towards its width so layouts hold, and drawn by the system's FreeType with its auto-hinter (stems and heights on whole pixels, as crisp as GTK); letters the font lacks come from the system sans, not from Tiny5. Settings → style → fonts lists every installed font that has the letters of your language, with a live sample, search and weights (`"Family:style=SemiBold"`); pixel fonts other than Tiny5 come last, as the shell has to refit them. «Add a file…» there puts a font of your own (ttf, otf, ttc, pcf, bdf or an archive of them) into `~/.local/share/fonts/yami-own` for the shell and all apps; the ✕ on its card moves it to the trash |
 | `fontFiles`, `fontView` | `""` | yami-files / yami-view; empty: as the shell |
 | `fontUi` | `""` | GTK/Qt apps: empty Tiny5 on its grid, `"sans"` the system sans, or a family (the installer's default is `"sans"`) |
 | `fontLock` | `""` | the clock on the lock screen: any installed font, `"Family"` or `"Family:style=Bold"`; empty: as the shell |
 | `fontPt` | `0` | size of a non-pixel `fontUi`, pt; 0: 11 |
 | `fontSize` | `0` | size of the pixel `fontUi`: 16, 24, 32 px, or 0 by screen height |
-| `fontMono` | `""` | terminal (kitty) and Qt fixed font; empty: Monocraft, else Terminess |
+| `fontMono` | `""` | terminal (kitty) and Qt fixed font; empty: Monocraft, else Terminess. The list has a button that downloads Monocraft (the Minecraft font, 31 MB, pinned by checksum) when it is missing |
+| `fontMonoPt` | `0` | terminal size, pt; 0: Monocraft and Terminess on their pixel grid, others as the apps, 11 at least |
 | `browserMenus` | `true` | Firefox-family browsers: right-click menus, dropdowns and tooltips in the palette (nothing else of the browser is touched) |
 | `browserFont` | `false` | and the pixel font in the browser's menus and toolbars (never on web pages) |
 

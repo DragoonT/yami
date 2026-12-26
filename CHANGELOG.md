@@ -13,10 +13,12 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 - **Settings rebuilt around what you want to do**: a home page with the everyday switches and big doors to the rest, fifteen pages instead of a wall of tabs, and a search that finds the row itself and lights it up. The terminal settings moved into colours → apps.
 - **Pixel icons drawn anew**: the picture keeps its shape and shine on the grid, with a soft outline and shadow. Settings → style → icons colours them: own colours, theme tones, two tones, greys or any accent, with sliders for strength and vividness and a choice of outline and cell size (`iconTone`, `iconMix`, `iconVivid`, `iconEdge`, `iconShade`, `iconCell`).
-- **Any font for the clock** (`clockFont`, `fontLock`): the clock widget and the lock screen take every installed font, picked from a list of live samples with its weights. Pixel fonts are drawn in whole cells, digits keep one step.
+- **Any font anywhere** (settings → style → fonts): the shell, files, image viewer, apps, terminal, lock screen and every clock widget (`clockFont`, `fontLock`) pick from all installed fonts, with live samples, search, weights and a size for apps and the terminal (`fontMonoPt`). Pixel fonts are drawn in whole cells, digits keep one step.
+- **Your own font files**: «add a file…» takes a font or an archive of them, checks it and hands it to the shell and all apps; the ✕ sends it to the trash.
+- **The Minecraft font in the terminal**: Monocraft downloads with one button, checked by its checksum.
 - **Icon and cursor sets can be removed**: the ✕ on a card or `yami icons remove NAME`. They go to the trash; sets of the system are left to the package manager.
 - **What is new, readable**: the changelog opens in settings → updates, by version, with filters for new, changed and fixed. The update card is redrawn too, and has «how to update» next to it.
-- **fastfetch in yami's look** by default: flat palette colours and the spinning 闇. A config of your own stays yours until you press «make it the main one».
+- **fastfetch in yami's look** by default: flat palette colours and the spinning 闇 (`fetchSpin` stops it). A config of your own stays yours until you press «make it the main one».
 - **Text from a screenshot in every language of the shell**: English, Russian, Ukrainian, Portuguese, Spanish, German, French and Polish. Missing languages are downloaded once, checked and without sudo (`yami ocr --setup`).
 - **Build power** (`--power all|half|one`, settings → updates): fewer cores for a quiet or an old laptop. A machine with little memory gets fewer jobs by itself.
 - **New dock** (settings → dock; based on the dock of Hikari by wioletowa): a wave under the pointer, dragging between pinned and open apps, unread counts and progress, app actions in the menu, four ready looks. «Smart» hiding looks at whether a window really covers the dock.
@@ -42,7 +44,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - The desktop name field is compact, grows with the name and shows the extension dimmed.
 - Other programs are recoloured only when you choose them, now 24 of them: `ghostty`, `alacritty`, `nvim`, `zed`, `vscode`, `discord`, `telegram` and others were added.
 - The first-run setup is 7 steps instead of 16.
-- The shell uses 30–40 MB less memory and wakes up far less often when idle.
+- The shell uses 30–40 MB less memory and wakes up far less often when idle. Screen-sized buffers are given back after three quiet seconds, and a font you tried and left is freed.
 - labwc, Wayfire, river and other compositors without their own backend get real workspaces, monitors going to sleep and logout; nothing is written to their configs.
 - Any font fits the shell (#85), and clocks do not jitter when digits change (from Hikari). Font weights work: `"Inter SemiBold"` (#53).
 - Spanish, German, French, Ukrainian and Polish cover the whole shell and the installer.

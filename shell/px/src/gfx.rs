@@ -110,6 +110,13 @@ pub struct Img {
     pub px: Vec<u32>,
 }
 
+/// подпись виджета (исходная строка), пояснение под ней и где он нарисован
+pub struct Label {
+    pub text: String,
+    pub hint: String,
+    pub r: R,
+}
+
 pub struct Canvas<'a> {
     pub buf: &'a mut [u32],
     pub w: i32,
@@ -126,6 +133,8 @@ pub struct Canvas<'a> {
     /// прокруткой узнаёт, сколько содержимого нарисовала вкладка. Текст тоже в счёт: пояснение под
     /// последней кнопкой иначе оставалось за краем, и докрутить до него было нельзя
     pub reach: i32,
+    /// подписи настроек с их местом: Some — виджеты записывают себя сюда (поиск по строкам)
+    pub labels: Option<Vec<Label>>,
     /// цвет жёсткой тени (из темы, set_shade)
     pub shade: C,
     /// тень у букв (виджеты прямо на обоях): каждая буква сначала этим цветом на «пиксель
@@ -283,7 +292,7 @@ fn hash(x: i32, y: i32) -> u32 {
 impl<'a> Canvas<'a> {
     pub fn new(buf: &'a mut [u32], w: i32, h: i32) -> Canvas<'a> {
         let (w, h) = if w > 0 && h > 0 && (w as usize).checked_mul(h as usize).is_some_and(|n| n <= buf.len()) { (w, h) } else { (0, 0) };
-        Canvas { buf, w, h, ox: 0, oy: 0, clip: R::new(0, 0, w, h), clips: vec![], opacity: 1.0, blur: vec![], reach: 0, shade: C(SHADE.load(std::sync::atomic::Ordering::Relaxed)), text_shade: None, style: crate::style::current() }
+        Canvas { buf, w, h, ox: 0, oy: 0, clip: R::new(0, 0, w, h), clips: vec![], opacity: 1.0, blur: vec![], reach: 0, labels: None, shade: C(SHADE.load(std::sync::atomic::Ordering::Relaxed)), text_shade: None, style: crate::style::current() }
     }
 
     /// проявление панели: при k клетка видна, если её порог ниже k. Узор — из настроек
@@ -1136,6 +1145,27 @@ impl<'a> Canvas<'a> {
             }
         }
         pen - x
+    }
+
+    /// цифры своим шрифтом (digits.rs): base — базовая линия, big — кегль шелла, под высоту которого они встают
+    pub fn digits(&mut self, d: &mut crate::digits::Digits, big: u16, (x, base): (i32, i32), s: &str, c: C) -> i32 {
+        let passes = [self.text_shade.map(|sh| (sh, (big as i32 / 14).max(1))), Some((c, 0))];
+        let mut w = 0;
+        for (c, off) in passes.into_iter().flatten() {
+            let col = self.eff(c);
+            let mut pen = x + off;
+            for ch in s.chars() {
+                let g = d.glyph(big, ch);
+                for (i, cov) in g.cov.iter().enumerate().filter(|(_, v)| **v > 0) {
+                    let p = if *cov == 255 { col } else { scale_premul(col, *cov as f32 / 255.0) };
+                    self.put(pen + g.left + i as i32 % g.w, base + off + g.top + i as i32 / g.w, p);
+                }
+                pen += g.adv;
+            }
+            w = pen - x - off;
+        }
+        self.reach = self.reach.max(base);
+        w
     }
 
     /// текст, отцентрированный по вертикали в r; обрезается многоточием по ширине r

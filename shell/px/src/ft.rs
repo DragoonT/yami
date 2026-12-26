@@ -102,6 +102,7 @@ struct Lib {
     select_size: Option<unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>,
     get_char_index: unsafe extern "C" fn(*mut FaceRec, c_ulong) -> c_uint,
     load_glyph: unsafe extern "C" fn(*mut FaceRec, c_uint, i32) -> c_int,
+    done_face: Option<unsafe extern "C" fn(*mut FaceRec) -> c_int>,
 }
 
 // SAFETY: все вызовы FreeType идут под одним замком (`LOCK`): библиотека и её лица не
@@ -111,6 +112,7 @@ unsafe impl Sync for Lib {}
 
 static LOCK: Mutex<()> = Mutex::new(());
 
+const LOAD_NO_HINTING: i32 = 1 << 1;
 const LOAD_RENDER: i32 = 1 << 2;
 const LOAD_NO_BITMAP: i32 = 1 << 3;
 /// FT_LOAD_FORCE_AUTOHINT с обычной целью: автохинтер прижимает к пикселям и высоты, и вертикальные
@@ -118,6 +120,7 @@ const LOAD_NO_BITMAP: i32 = 1 << 3;
 /// FreeType 2.7+ по горизонтали не слушает). Проверено на Noto, Open Sans, Cantarell, DejaVu
 const HINT: i32 = 1 << 5;
 const LOAD_COLOR: i32 = 1 << 20;
+const PIXEL_MODE_MONO: u8 = 1;
 const PIXEL_MODE_GRAY: u8 = 2;
 const PIXEL_MODE_BGRA: u8 = 7;
 
@@ -149,6 +152,7 @@ fn lib() -> Option<&'static Lib> {
                     select_size: sym("FT_Select_Size\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>(p)),
                     get_char_index: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_ulong) -> c_uint>(sym("FT_Get_Char_Index\0")?),
                     load_glyph: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_uint, i32) -> c_int>(sym("FT_Load_Glyph\0")?),
+                    done_face: sym("FT_Done_Face\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec) -> c_int>(p)),
                 };
                 let mut lib: P = std::ptr::null_mut();
                 if init(&mut lib) != 0 || lib.is_null() {
@@ -202,6 +206,26 @@ pub fn face_file(file: &str, index: u32) -> Option<&'static Face> {
     Some(f)
 }
 
+/// FT_Bitmap_Size: готовый размер растрового шрифта
+#[repr(C)]
+struct Strike {
+    height: c_short,
+    width: c_short,
+    size: c_long,
+    x_ppem: c_long,
+    y_ppem: c_long,
+}
+
+impl Drop for Face {
+    fn drop(&mut self) {
+        // лица из FACES живут всегда, сюда доходят только свои (Face::open)
+        let Some(done) = lib().and_then(|l| l.done_face) else { return };
+        let _g = LOCK.lock();
+        // SAFETY: лицо открыто этой библиотекой и больше никем не держится
+        unsafe { done(self.face) };
+    }
+}
+
 // SAFETY: лицо трогается только под `LOCK` (см. Lib)
 unsafe impl Send for Face {}
 unsafe impl Sync for Face {}
@@ -229,6 +253,73 @@ impl Face {
         // SAFETY: cpath — нуль-терминированный путь; FreeType сам управляет FILE*-потоком
         let e = unsafe { open(l.lib, cpath.as_ptr(), idx, &mut f) };
         (e == 0 && !f.is_null()).then(|| Face { face: f, size: std::sync::atomic::AtomicI64::new(0), kx: std::sync::atomic::AtomicU32::new(1f32.to_bits()) })
+    }
+
+    /// своё лицо, не общее: закрывается вместе со значением (digits.rs)
+    pub(crate) fn open(file: &str, index: u32) -> Option<Face> {
+        Face::from_file(file, index)
+    }
+
+    /// растровый шрифт: контуров нет, есть готовые размеры
+    pub(crate) fn strike(&self) -> bool {
+        // SAFETY: лицо живое, поля только читаются
+        unsafe { (*self.face).face_flags & 1 == 0 && (*self.face).num_fixed_sizes > 0 }
+    }
+
+    /// знак как в шрифте: без хинтинга, полутона не тронуты; em 0 — крупнейший размер растрового
+    pub(crate) fn plain(&self, em: f32, ch: char) -> Option<Glyph> {
+        let l = lib()?;
+        let strike = em == 0.0;
+        let _g = LOCK.lock().ok()?;
+        if strike {
+            if self.size.load(std::sync::atomic::Ordering::Relaxed) != -2 {
+                // SAFETY: available_sizes — массив из num_fixed_sizes записей FT_Bitmap_Size
+                let best = unsafe {
+                    let n = (*self.face).num_fixed_sizes;
+                    let a = (*self.face).available_sizes as *const Strike;
+                    if a.is_null() {
+                        return None;
+                    }
+                    (0..n).max_by_key(|i| (*a.add(*i as usize)).height)?
+                };
+                // SAFETY: номер размера — из этого же массива
+                if unsafe { (l.select_size?)(self.face, best) } != 0 {
+                    return None;
+                }
+                self.size.store(-2, std::sync::atomic::Ordering::Relaxed);
+            }
+        } else if !self.set(l, em) {
+            return None;
+        }
+        let flags = if strike { LOAD_RENDER } else { LOAD_RENDER | LOAD_NO_BITMAP | LOAD_NO_HINTING };
+        // SAFETY: лицо живое, под замком; slot и bitmap читаются сразу после загрузки
+        unsafe {
+            let gi = (l.get_char_index)(self.face, ch as c_ulong);
+            if gi == 0 || (l.load_glyph)(self.face, gi, flags) != 0 {
+                return None;
+            }
+            let sp = (*self.face).glyph;
+            if sp.is_null() {
+                return None;
+            }
+            let s = &*sp;
+            let adv = (s.advance[0].saturating_add(32) >> 6).clamp(0, 4096) as i32;
+            let b = &s.bitmap;
+            let (w, h) = (b.width as usize, b.rows as usize);
+            let cov = match b.pixel_mode {
+                PIXEL_MODE_GRAY => copy_bitmap(b.buffer, w, h, b.pitch),
+                // бит на точку, старший — слева
+                PIXEL_MODE_MONO => copy_bitmap(b.buffer, w.div_ceil(8), h, b.pitch).map(|bits| {
+                    let row = w.div_ceil(8);
+                    (0..w * h).map(|i| if bits[i / w * row + i % w / 8] >> (7 - i % w % 8) & 1 == 1 { 255 } else { 0 }).collect()
+                }),
+                _ => None,
+            };
+            Some(match cov {
+                Some(cov) => Glyph { w: w as i32, h: h as i32, left: s.bitmap_left, top: s.bitmap_top.saturating_neg(), adv, cov, rgba: vec![] },
+                None => Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] },
+            })
+        }
     }
 
     /// кегль em в пикселях; вызывается под замком

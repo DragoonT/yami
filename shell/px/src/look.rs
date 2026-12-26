@@ -30,6 +30,8 @@ pub struct Look {
     pub icon_pixel: bool,
     /// пиксельные значки в тонах палитры, а не в своих цветах
     pub icon_tint: bool,
+    /// пиксельные значки целиком: тона окраски, сила, обводка, клетка (Icons::set_pix)
+    pub pix: crate::pixel::PixStyle,
     /// шрифты: шелла и отдельно файлов и просмотрщика ("" — как у шелла)
     pub font_shell: String,
     pub font_files: String,
@@ -142,8 +144,11 @@ impl Look {
         }
         let lite = b("lite", false);
         let font = s("font");
+        let theme = theme.apply();
+        let pix = crate::pixel::PixStyle::from_json(v, &theme);
         Look {
-            theme: theme.apply(),
+            theme,
+            pix,
             style,
             lang: s("lang"),
             // лёгкий режим шелла (слабая или виртуальная машина) выключает анимации и здесь

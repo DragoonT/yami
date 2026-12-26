@@ -194,7 +194,7 @@ type FoundEntry = (String, Option<String>, (String, u32));
 /// только что поставленный шрифт найдётся со второй попытки
 static FOUND: std::sync::Mutex<Vec<FoundEntry>> = std::sync::Mutex::new(Vec::new());
 
-fn fc_find(pattern: &str, want: Option<&str>) -> Option<(String, u32)> {
+pub(crate) fn fc_find(pattern: &str, want: Option<&str>) -> Option<(String, u32)> {
     if let Some(hit) = FOUND.lock().ok()?.iter().find(|(p, w, _)| (p.as_str(), w.as_deref()) == (pattern, want)).map(|x| x.2.clone()) {
         return Some(hit);
     }

@@ -2,6 +2,7 @@
 // .desktop-файлов. Иконка рисуется один раз нужного размера и живёт в кэше.
 
 use crate::gfx::Img;
+use crate::pixel::{pixelate, PixStyle};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -17,13 +18,10 @@ pub struct Icons {
     dirs: Vec<ThemeDir>,
     found: HashMap<(String, i32), Option<PathBuf>>,
     imgs: HashMap<(String, i32), Option<std::rc::Rc<Img>>>,
-    /// тона палитры: обводка и 4 тона от тёмного к светлому (обводка пиксельных значков и тона
-    /// при tint, запасной значок)
-    ramp: [u32; 5],
+    /// вид пиксельных значков: тона (ими же рисуется запасной значок), окраска, обводка, клетка
+    pix: PixStyle,
     /// значки программ пиксельными (iconPixel)
     pixel: bool,
-    /// пиксельные — в тонах палитры, а не в своих цветах (iconTint)
-    tint: bool,
     /// пиксельные копии чужих картинок (значки трея) по отпечатку картинки и вида
     pixeled: HashMap<u64, std::rc::Rc<Img>>,
 }
@@ -75,7 +73,7 @@ pub fn system_theme() -> String {
 
 impl Icons {
     pub fn new(theme: &str) -> Icons {
-        let mut ic = Icons { dirs: vec![], found: HashMap::new(), imgs: HashMap::new(), ramp: [0xff000000, 0xff404040, 0xff808080, 0xffb0b0b0, 0xffe0e0e0], pixel: false, tint: false, pixeled: HashMap::new() };
+        let mut ic = Icons { dirs: vec![], found: HashMap::new(), imgs: HashMap::new(), pix: PixStyle::new([0xff000000, 0xff404040, 0xff808080, 0xffb0b0b0, 0xffe0e0e0]), pixel: false, pixeled: HashMap::new() };
         let roots = icon_roots();
         let mut order: Vec<String> = vec![];
         let mut queue: Vec<String> = vec![if theme.is_empty() { system_theme() } else { theme.to_string() }];
@@ -213,9 +211,14 @@ impl Icons {
 
     /// вид значков программ: тона палитры (ramp), пиксельные ли (iconPixel), в тонах палитры ли (iconTint)
     pub fn set_style(&mut self, ramp: [u32; 5], pixel: bool, tint: bool) {
+        self.set_pix(PixStyle { ramp, tint, ..self.pix }, pixel);
+    }
+
+    /// то же целиком: окраска и её сила, обводка, клетка (look.pix)
+    pub fn set_pix(&mut self, pix: PixStyle, pixel: bool) {
         let mode_changed = self.pixel != pixel;
-        if (self.ramp, self.pixel, self.tint) != (ramp, pixel, tint) {
-            (self.ramp, self.pixel, self.tint) = (ramp, pixel, tint);
+        if (self.pix, self.pixel) != (pix, pixel) {
+            (self.pix, self.pixel) = (pix, pixel);
             if mode_changed {
                 self.imgs.clear();
             } else {
@@ -231,9 +234,9 @@ impl Icons {
     pub fn pixeled(&mut self, img: &Img, size: i32) -> std::rc::Rc<Img> {
         let mut head = [0u8; 8];
         head[..4].copy_from_slice(&(size as u32).to_le_bytes());
-        head[4..].copy_from_slice(&(self.tint as u32).to_le_bytes());
-        let mut h = crate::fnv(crate::FNV0, &head);
-        for p in self.ramp.iter().chain(img.px.iter()) {
+        head[4..].copy_from_slice(&(img.w as u32).to_le_bytes());
+        let mut h = crate::fnv(crate::pixel::stamp(&self.pix), &head);
+        for p in img.px.iter() {
             h = crate::fnv(h, &p.to_le_bytes());
         }
         if let Some(i) = self.pixeled.get(&h) {
@@ -244,7 +247,7 @@ impl Icons {
             self.pixeled.clear();
             crate::trim_heap();
         }
-        let out = std::rc::Rc::new(pixelate(img, size, &self.ramp, self.tint));
+        let out = std::rc::Rc::new(pixelate(img, size, &self.pix));
         self.pixeled.insert(h, out.clone());
         out
     }
@@ -259,10 +262,9 @@ impl Icons {
         if let Some(i) = self.imgs.get(&key) {
             return i.clone();
         }
-        // исходник крупный и в кэш не идёт: 128² на программу — лишняя память
-        let (g, _) = grid(size);
-        let src = (g * 4).clamp(64, 128);
-        let img = self.app_path(name, src).and_then(|p| load_file(&p, src)).map(|r| std::rc::Rc::new(pixelate(&r, size, &self.ramp, self.tint))).or_else(|| self.generic(size));
+        // исходник крупный и в кэш не идёт: лишняя память на каждую программу
+        let src = crate::pixel::source_size(size, &self.pix);
+        let img = self.app_path(name, src).and_then(|p| load_art(&p, src)).map(|r| std::rc::Rc::new(pixelate(&r, size, &self.pix))).or_else(|| self.generic(size));
         self.cache_img(key, img.clone());
         img
     }
@@ -317,9 +319,9 @@ impl Icons {
             let pad = (size / 12).max(1);
             let rad = (size / 6).max(2);
             let r = crate::gfx::R::new(pad, pad, (size - pad * 2).max(1), (size - pad * 2).max(1));
-            cv.rounded(r, rad, crate::gfx::C(0xff000000 | self.ramp[0]));
-            cv.rounded(crate::gfx::R::new(r.x + 1, r.y + 1, (r.w - 2).max(1), (r.h - 2).max(1)), (rad - 1).max(1), crate::gfx::C(0xff000000 | self.ramp[1]));
-            cv.rounded(crate::gfx::R::new(r.x + 2, r.y + 2, (r.w - 4).max(1), (r.h / 4).max(3)), (rad - 2).max(1), crate::gfx::C(0xff000000 | self.ramp[3]));
+            cv.rounded(r, rad, crate::gfx::C(0xff000000 | self.pix.ramp[0]));
+            cv.rounded(crate::gfx::R::new(r.x + 1, r.y + 1, (r.w - 2).max(1), (r.h - 2).max(1)), (rad - 1).max(1), crate::gfx::C(0xff000000 | self.pix.ramp[1]));
+            cv.rounded(crate::gfx::R::new(r.x + 2, r.y + 2, (r.w - 4).max(1), (r.h / 4).max(3)), (rad - 2).max(1), crate::gfx::C(0xff000000 | self.pix.ramp[3]));
             let img = std::rc::Rc::new(Img { w: size, h: size, px });
             self.imgs.insert(key, Some(img.clone()));
             return Some(img);
@@ -329,10 +331,10 @@ impl Icons {
         for (y, row) in ART.iter().enumerate() {
             for (x, ch) in row.bytes().enumerate() {
                 let c = match ch {
-                    b'o' => self.ramp[0],
-                    b'1' => self.ramp[1],
-                    b'2' => self.ramp[2],
-                    _ => self.ramp[3],
+                    b'o' => self.pix.ramp[0],
+                    b'1' => self.pix.ramp[1],
+                    b'2' => self.pix.ramp[2],
+                    _ => self.pix.ramp[3],
                 } | 0xff000000;
                 for dy in 0..cell {
                     for dx in 0..cell {
@@ -353,201 +355,6 @@ impl Icons {
         self.imgs.clear();
         self.found.clear();
     }
-}
-
-/// сетка пиксельного значка размера size: (клеток по стороне, px в клетке). Клетка растёт
-/// ступенями, чтобы значок в любом месте читался как рисунок 16–30 клеток, а не как мыло
-pub fn grid(size: i32) -> (i32, i32) {
-    let cell = match size {
-        ..=29 => 1,
-        30..=59 => 2,
-        60..=89 => 3,
-        _ => 4,
-    };
-    ((size / cell).max(1), cell)
-}
-
-/// картинка → чистый пиксельный значок size×size. Сетка из grid(size) усреднением по площади
-/// (не выборкой: края не рвутся), жёсткий силуэт без одиночных выступов и дырок, свои цвета
-/// значка, сведённые медианным сечением к 5–10, или 4 тона палитры (tint) — без дизеринга,
-/// тёмная обводка снаружи (ramp[0]); клетки по целому множителю, по центру
-pub fn pixelate(src: &Img, size: i32, ramp: &[u32; 5], tint: bool) -> Img {
-    if size <= 0 || size > 4096 {
-        return Img { w: 0, h: 0, px: vec![] };
-    }
-    let (g, cell) = grid(size);
-    let (w, h) = (src.w.max(1), src.h.max(1));
-    let gu = g as usize;
-    // 1. усреднение по площади (предумноженные каналы) с сохранением пропорций неквадратных значков
-    let side = w.max(h) as i64;
-    let ox = (side - w as i64) / 2;
-    let oy = (side - h as i64) / 2;
-    let mut cells = vec![[0u32; 4]; gu * gu];
-    for ty in 0..g {
-        let sy0 = (ty as i64 * side) / g as i64 - oy;
-        let sy1 = (((ty + 1) as i64 * side) / g as i64 - oy).max(sy0 + 1);
-        let (y0, y1) = (sy0.clamp(0, h as i64) as i32, sy1.clamp(0, h as i64) as i32);
-        if y0 >= y1 {
-            continue;
-        }
-        for tx in 0..g {
-            let sx0 = (tx as i64 * side) / g as i64 - ox;
-            let sx1 = (((tx + 1) as i64 * side) / g as i64 - ox).max(sx0 + 1);
-            let (x0, x1) = (sx0.clamp(0, w as i64) as i32, sx1.clamp(0, w as i64) as i32);
-            if x0 >= x1 {
-                continue;
-            }
-            let mut s = [0u32; 4];
-            let mut n = 0u32;
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let p = src.px.get((y * src.w + x) as usize).copied().unwrap_or(0);
-                    s[0] += p >> 24;
-                    s[1] += (p >> 16) & 255;
-                    s[2] += (p >> 8) & 255;
-                    s[3] += p & 255;
-                    n += 1;
-                }
-            }
-            cells[ty as usize * gu + tx as usize] = if n > 0 { s.map(|v| v / n) } else { [0; 4] };
-        }
-    }
-    // 2. силуэт: половина покрытия; одиночные выступы срезать, одиночные дырки залить
-    let raw: Vec<bool> = cells.iter().map(|c| c[0] >= 128).collect();
-    let at = |m: &[bool], x: i32, y: i32| x >= 0 && y >= 0 && x < g && y < g && m[(y * g + x) as usize];
-    let n4 = |m: &[bool], x: i32, y: i32| at(m, x - 1, y) as u8 + at(m, x + 1, y) as u8 + at(m, x, y - 1) as u8 + at(m, x, y + 1) as u8;
-    let mut solid = raw.clone();
-    for y in 0..g {
-        for x in 0..g {
-            let k = n4(&raw, x, y);
-            let i = (y * g + x) as usize;
-            if raw[i] && k <= 1 {
-                solid[i] = false;
-            } else if !raw[i] && k >= 3 {
-                solid[i] = true;
-            }
-        }
-    }
-    // 3. цвета: свои (без предумножения), медианное сечение до k
-    let mut cols: Vec<[u8; 3]> = Vec::new();
-    let mut at_col: Vec<usize> = vec![usize::MAX; gu * gu];
-    for (i, c) in cells.iter().enumerate() {
-        if solid[i] {
-            let a = c[0].max(1);
-            let un = |v: u32| (v * 255 / a).min(255) as u8;
-            at_col[i] = cols.len();
-            cols.push([un(c[1]), un(c[2]), un(c[3])]);
-        }
-    }
-    let k = (g / 3).clamp(5, 10) as usize;
-    let (pal, which) = median_cut(&cols, k);
-    let lum = |c: &[u8; 3]| 299 * c[0] as u32 + 587 * c[1] as u32 + 114 * c[2] as u32;
-    let tone: Vec<u32> = if tint {
-        // тона по яркости: самый тёмный цвет значка — ramp[1], самый светлый — ramp[4]
-        let mut idx: Vec<usize> = (0..pal.len()).collect();
-        idx.sort_by_key(|&i| lum(&pal[i]));
-        let n = idx.len().max(2) - 1;
-        let mut t = vec![0u32; pal.len()];
-        for (r, &i) in idx.iter().enumerate() {
-            t[i] = ramp[1 + (r * 3 + n / 2) / n] | 0xff000000;
-        }
-        t
-    } else {
-        pal.iter().map(|c| 0xff000000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect()
-    };
-    // 4. клетки по cell px, обводка снаружи силуэта
-    let edge = ramp[0] | 0xff000000;
-    let off = (size - g * cell) / 2;
-    let Some(len) = (size as usize).checked_mul(size as usize) else {
-        return Img { w: 0, h: 0, px: vec![] };
-    };
-    let mut px = vec![0u32; len];
-    for y in 0..g {
-        for x in 0..g {
-            let i = (y * g + x) as usize;
-            let c = if solid[i] {
-                which.get(at_col[i]).and_then(|&j| tone.get(j)).copied().unwrap_or(edge)
-            } else if at(&solid, x - 1, y) || at(&solid, x + 1, y) || at(&solid, x, y - 1) || at(&solid, x, y + 1) {
-                edge
-            } else {
-                continue;
-            };
-            for dy in 0..cell {
-                let row = (off + y * cell + dy) * size + off + x * cell;
-                for dx in 0..cell {
-                    if let Some(p) = px.get_mut((row + dx) as usize) {
-                        *p = c;
-                    }
-                }
-            }
-        }
-    }
-    Img { w: size, h: size, px }
-}
-
-/// медианное сечение: до k цветов (среднее каждой коробки) и номер коробки у каждого цвета
-fn median_cut(cols: &[[u8; 3]], k: usize) -> (Vec<[u8; 3]>, Vec<usize>) {
-    if cols.is_empty() {
-        return (vec![], vec![]);
-    }
-    let range = |b: &[usize]| {
-        (0..3)
-            .map(|ch| {
-                let (lo, hi) = b.iter().fold((255u8, 0u8), |(lo, hi), &i| (lo.min(cols[i][ch]), hi.max(cols[i][ch])));
-                (hi.saturating_sub(lo), ch)
-            })
-            .max()
-            .unwrap_or((0, 0))
-    };
-    let mut boxes: Vec<Vec<usize>> = vec![(0..cols.len()).collect()];
-    while boxes.len() < k {
-        // делится коробка с самым широким разбросом: редкие, но яркие цвета получают свою
-        let Some((bi, (r, ch))) = boxes.iter().enumerate().filter(|(_, b)| b.len() > 1).map(|(i, b)| (i, range(b))).max_by_key(|(_, (r, _))| *r) else { break };
-        if r < 8 {
-            break;
-        }
-        let mut b = boxes.swap_remove(bi);
-        b.sort_by_key(|&i| cols[i][ch]);
-        let rest = b.split_off(b.len() / 2);
-        boxes.push(b);
-        boxes.push(rest);
-    }
-    let mut which = vec![0usize; cols.len()];
-    for (bi, b) in boxes.iter().enumerate() {
-        for &i in b {
-            which[i] = bi;
-        }
-    }
-    // средние коробок, потом три прохода k-средних: каждый цвет — к ближайшему, а не к своей
-    // коробке (иначе редкий блик смешивался с соседями в бурую кашу)
-    let mut pal = vec![[0u8; 3]; boxes.len()];
-    let dist = |a: &[u8; 3], b: &[u8; 3]| {
-        let d = |c: usize, w: i32| w * (a[c] as i32 - b[c] as i32).pow(2);
-        d(0, 3) + d(1, 4) + d(2, 2)
-    };
-    for pass in 0..4 {
-        let mut sum = vec![[0u32; 4]; pal.len()];
-        for (i, c) in cols.iter().enumerate() {
-            let s = &mut sum[which[i]];
-            for ch in 0..3 {
-                s[ch] += c[ch] as u32;
-            }
-            s[3] += 1;
-        }
-        for (j, s) in sum.iter().enumerate() {
-            if let Some(c) = std::num::NonZeroU32::new(s[3]) {
-                let d = c.get();
-                pal[j] = [s[0] / d, s[1] / d, s[2] / d].map(|v| v as u8);
-            }
-        }
-        if pass == 3 {
-            break;
-        }
-        for (i, c) in cols.iter().enumerate() {
-            which[i] = (0..pal.len()).min_by_key(|&j| dist(c, &pal[j])).unwrap_or(0);
-        }
-    }
-    (pal, which)
 }
 
 /// потолки для картинок со стороны (значки уведомлений, обложки, значки трея): файл и память декодера
@@ -639,6 +446,35 @@ pub fn load_file(p: &Path, size: i32) -> Option<Img> {
         return svg(&data, size);
     }
     Some(fit(decode(&data, MAX_DECODE)?.to_rgba8(), size))
+}
+
+/// исходник для пиксельного значка: растр — как есть (его сетку видно только без пересчёта), кроме
+/// огромных. Мелкий рисунок в пиксель на клетку (16×16 из темы) растёт клетками, чтобы сетка узналась
+fn load_art(p: &Path, size: i32) -> Option<Img> {
+    if p.extension().is_some_and(|e| e == "svg" || e == "svgz") {
+        return load_file(p, size);
+    }
+    let img = decode(&crate::paths::read_capped(p, MAX_FILE)?, MAX_DECODE)?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w != h || w > 256 {
+        return Some(fit(img, size));
+    }
+    let mut colours = std::collections::HashSet::new();
+    let art = w <= 48 && img.pixels().all(|p| (p[3] == 0 || p[3] == 255) && (p[3] == 0 || {
+        colours.insert(p.0);
+        colours.len() <= 32
+    }));
+    let k = if art { 2 } else { 1 };
+    let n = (w * k) as i32;
+    let px = (0..n * n)
+        .map(|i| {
+            let p = img.get_pixel(i as u32 % (w * k) / k, i as u32 / (w * k) / k);
+            let a = p[3] as u32;
+            let m = |v: u8| (v as u32 * a + 127) / 255;
+            a << 24 | m(p[0]) << 16 | m(p[1]) << 8 | m(p[2])
+        })
+        .collect();
+    Some(Img { w: n, h: n, px })
 }
 
 #[cfg(feature = "svg")]

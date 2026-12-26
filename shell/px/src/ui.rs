@@ -309,9 +309,33 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         }
     }
 
+    /// виджет записывает себя для поиска по настройкам (Canvas::labels), обычно ничего не делает
+    pub fn note(&mut self, text: &str, hint: &str, r: R) {
+        if let Some(l) = self.cv.labels.as_mut().filter(|_| !text.is_empty()) {
+            l.push(crate::gfx::Label { text: text.into(), hint: hint.into(), r });
+        }
+    }
+
     pub fn text(&mut self, face: Face, x: i32, y: i32, s: &str, c: C) -> i32 {
         let s = (self.tr)(s);
         self.cv.text(self.f, face, x, y, s, c)
+    }
+    /// ширина цифр часов: своим шрифтом d или шрифтом шелла
+    pub fn num_w(&mut self, d: Option<&mut crate::digits::Digits>, big: u16, s: &str) -> i32 {
+        match d {
+            Some(d) => d.width(big, s),
+            None => self.w(font::px(big), s),
+        }
+    }
+    /// цифры часов; y — верх строки шрифта шелла: свой шрифт встаёт на ту же базовую линию
+    pub fn num(&mut self, d: Option<&mut crate::digits::Digits>, big: u16, (x, y): (i32, i32), s: &str, c: C) -> i32 {
+        match d {
+            Some(d) => {
+                let base = y + self.f.ascent(font::px(big));
+                self.cv.digits(d, big, (x, base), s, c)
+            }
+            None => self.text(font::px(big), x, y, s, c),
+        }
     }
     pub fn text_in(&mut self, face: Face, r: R, s: &str, c: C) -> i32 {
         let s = (self.tr)(s);
@@ -344,6 +368,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
     /// жёсткая тень; при нажатии вдавливается на пиксель
     #[allow(clippy::too_many_arguments)]
     pub fn button(&mut self, r: R, text: &str, icon: &str, tone: Tone, selected: bool, enabled: bool, act: A) -> bool {
+        self.note(text, "", r);
         let t = self.t;
         let hov = enabled && self.hover(r);
         let down = hov && self.down;
@@ -447,6 +472,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
 
     /// пиксельный флажок: квадрат с «лампочкой» внутри и подпись
     pub fn toggle(&mut self, r: R, text: &str, hint: &str, on: bool, act: A) {
+        self.note(text, hint, r);
         let t = self.t;
         let hov = self.hover(r);
         let b = R::new(r.x, r.y + 4, 16, 16);
@@ -466,6 +492,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
     /// ползунок из клеток: подпись, значение справа, шкала под ними
     #[allow(clippy::too_many_arguments)]
     pub fn slider(&mut self, r: R, text: &str, v: f32, vtext: &str, segments: i32, act: A) {
+        self.note(text, "", r);
         let t = self.t;
         let vw = self.w(font::PX, vtext).min(r.w * 2 / 3);
         let lw = (r.w - vw - 10).max(24);
@@ -520,6 +547,38 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         }
         self.cv.pop_clip();
         self.zone(r, act, Cur::Text);
+    }
+
+    /// поле пароля: то же поле, а справа — чем он сейчас набирается: раскладка (layout, «» — не
+    /// показывать) и Caps Lock. Пароля не видно, и русская раскладка или Caps иначе не заметны:
+    /// неверный ввод три раза подряд — и система запирает учётку. Нелатинские буквы в набранном —
+    /// раскладка загорается предупреждением
+    #[allow(clippy::too_many_arguments)]
+    pub fn secret(&mut self, r: R, f: &Field, placeholder: &str, focused: bool, caps: bool, layout: &str, act: A) {
+        let t = self.t;
+        let odd = !f.text.is_ascii();
+        let layout = if layout.is_empty() && odd { "а-я?" } else { layout };
+        let mut chips: Vec<(&str, C)> = vec![];
+        if !layout.is_empty() {
+            chips.push((layout, if odd { t.warn } else { t.text_faint }));
+        }
+        if caps {
+            chips.push(("CAPS", t.warn));
+        }
+        let widths: Vec<i32> = chips.iter().map(|(s, _)| self.f.width(font::PX, s) + 12).collect();
+        let total: i32 = widths.iter().map(|w| w + 4).sum();
+        self.field(r, f, placeholder, focused, true, act);
+        // длинный пароль уходит под значки: их подложка — цвет самого поля
+        if total > 0 && total < r.w / 2 {
+            self.cv.fill(R::new(r.right() - total - 6, r.y + 2, total + 4, r.h - 4), t.code_bg);
+            let mut x = r.right() - total - 2;
+            for ((s, c), w) in chips.into_iter().zip(widths) {
+                let b = R::new(x, r.cy() - 9, w, 18);
+                self.cv.pxbox(b, &BoxStyle::new(c.alpha(0.12), c.alpha(0.7)));
+                self.cv.text_center(self.f, font::PX, b, s, c);
+                x += w + 4;
+            }
+        }
     }
 
     /// шапка панели: квадрат-маркер, заголовок, справа — кнопки

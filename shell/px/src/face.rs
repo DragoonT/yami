@@ -60,15 +60,20 @@ pub fn backdrop_with<A: Action>(ui: &mut Ui<A>, wall: Option<&Img>, w: i32, h: i
 
 /// большие часы и дата по центру чуть выше середины; возвращает низ даты
 pub fn clock<A: Action>(ui: &mut Ui<A>, w: i32, h: i32) -> i32 {
+    clock_in(ui, w, h, None)
+}
+
+/// то же, цифры — шрифтом d
+pub fn clock_in<A: Action>(ui: &mut Ui<A>, w: i32, h: i32, mut d: Option<&mut crate::digits::Digits>) -> i32 {
     let t = ui.t;
     let tm = local_now();
     let big = font::px(128);
     let s = format!("{:02}:{:02}", tm.hour, tm.min);
-    let cw = ui.w(big, &s);
+    let cw = ui.num_w(d.as_deref_mut(), 128, &s);
     let cy = h / 2 - 150;
     // тень-сдвиг на 4 px, как у панелей
-    ui.text(big, (w - cw) / 2 + 4, cy + 4, &s, t.blood.fade(0.8));
-    ui.text(big, (w - cw) / 2, cy, &s, t.text);
+    ui.num(d.as_deref_mut(), 128, ((w - cw) / 2 + 4, cy + 4), &s, t.blood.fade(0.8));
+    ui.num(d, 128, ((w - cw) / 2, cy), &s, t.text);
     let (day, mon) = ((ui.tr)(RU_DAY_FULL[tm.wday as usize % 7]), (ui.tr)(RU_MON[(tm.mon as usize).clamp(1, 12) - 1]));
     let date = crate::i18n::long_date(day, tm.day, (tm.mon as usize).clamp(1, 12) - 1, mon);
     let dy = cy + ui.f.line(big) + 6;

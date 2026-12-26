@@ -3,6 +3,8 @@
 // приложений (файлы, диалог выбора файлов), чтобы они выглядели как одно целое.
 
 pub mod face;
+pub mod faillock;
+pub mod digits;
 pub mod font;
 mod ft;
 pub mod gfx;
@@ -11,6 +13,7 @@ pub mod icons;
 pub mod install;
 pub mod look;
 pub mod paths;
+pub mod pixel;
 pub mod style;
 pub mod theme;
 pub mod time;

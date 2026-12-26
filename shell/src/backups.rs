@@ -183,6 +183,25 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         y += 50;
     }
     y += 6;
+    // что лежит снаружи и как это убрать одним нажатием
+    y = title(ui, b.x, y, b.w, "yami в чужих конфигах");
+    if st.bak.outside.is_empty() {
+        ui.text_in(PX, R::new(b.x, y, b.w, 20), "ничего: yami пишет только в свои папки", t.text_faint);
+        y += 28;
+    } else {
+        for (what, path, how) in &st.bak.outside {
+            ui.text_in(PX, R::new(b.x, y, 116, 20), what, t.text_hi);
+            let pw = ui.text_in(PX, R::new(b.x + 124, y, b.w - 124 - 190, 20), path, t.text_dim);
+            let x = b.x + 124 + pw + 14;
+            ui.text_in(PX, R::new(x, y, b.right() - x, 20), how, t.text_faint);
+            y += 22;
+        }
+        y += 6;
+        let sure = st.bak.sure.as_deref() == Some("outside");
+        ui.button(R::new(b.x, y, 260, 28), if sure { "точно: вернуть их как были" } else { "отпустить чужие конфиги" }, if sure { "check" } else { "rotl" }, if sure { Tone::Danger } else { Tone::Plain }, false, !st.bak.busy, Act::BakOutside);
+        ui.wrap(PX, R::new(b.x + 274, y - 5, b.w - 274, 40), "перед этим снимется копия; строка в конфиге композитора останется: в ней клавиши", t.text_faint, 2);
+        y += 44;
+    }
     ui.wrap(PX, R::new(b.x, y, b.w, 80), "внутри: настройки шелла и файлов, свои клавиши, niri user.kdl, скрипты бара, обои; ключи телефона и пароли — нет. Вернуть копию — значит заменить нынешние настройки; нынешние перед этим тоже сохраняются (перед импортом)", t.text_faint, 4);
 }
 
@@ -198,6 +217,8 @@ pub struct Bak {
     pub sure: Option<String>,
     /// «удалить» нажато один раз: путь, ждущий подтверждения
     pub sure_del: Option<String>,
+    /// следы yami вне своих папок (outside.rs): что, где, как
+    pub outside: Vec<(String, String, String)>,
 }
 
 /// образец для `shot settings:backups`
@@ -205,11 +226,13 @@ pub fn mock(st: &mut State) {
     let now = 1_794_600_000;
     let e = |at: i64, kind: &'static str, label: &str, size: u64| Entry { path: PathBuf::from(format!("/tmp/{at}-{kind}.json")), kind, label: label.into(), at, size, yami: "3.1.0".into() };
     st.bak.list = vec![e(now, "manual", "before the new bar", 1_840_000), e(now - 3600 * 5, "daily", "", 1_830_000), e(now - 86_400 * 2, "import", "", 24_000), e(now - 86_400 * 3, "daily", "", 1_790_000)];
+    st.bak.outside = [("niri", "~/.config/niri/config.kdl", "одна строка include, остальное твоё"), ("kitty", "~/.config/kitty", "строка include в kitty.conf")].map(|(a, b, c)| (a.into(), b.into(), crate::i18n::tr(c).to_string())).into();
     st.bak.sure = Some(format!("/tmp/{}-daily.json", now - 3600 * 5));
 }
 
 impl App {
     pub fn bak_open(&mut self) {
+        self.st.bak.outside = crate::outside::traces(&self.st.set).into_iter().map(|t| (t.what, t.path, t.how)).collect();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Backups(list(), None));
@@ -217,6 +240,9 @@ impl App {
     }
 
     pub fn bak_got(&mut self, l: Vec<Entry>, r: Option<Result<String, String>>) {
+        if r.is_some() {
+            self.st.bak.outside = crate::outside::traces(&crate::config::Settings::load()).into_iter().map(|t| (t.what, t.path, t.how)).collect();
+        }
         let b = &mut self.st.bak;
         b.list = l;
         if let Some(r) = r {
@@ -263,6 +289,11 @@ impl App {
                 let keep = self.st.set.backup_keep as usize;
                 self.bak_job(move || make("manual", &label, keep).map(|_| crate::tf!("копия сохранена", "backup saved", "cópia salva")));
             }
+            Act::BakOutside if self.st.bak.sure.as_deref() != Some("outside") => {
+                self.st.bak.sure = Some("outside".into());
+                self.dirty(&SKind::Modal);
+            }
+            Act::BakOutside => self.bak_job(|| crate::outside::off(false)),
             Act::BakAuto => {
                 self.st.set.backup_daily = !self.st.set.backup_daily;
                 self.settings_changed();

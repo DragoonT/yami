@@ -195,6 +195,8 @@ pub enum Msg {
     PortalTest(crate::portals::Test),
     /// прицел niri: app-id выбранного окна (пусто — отменили)
     CastPicked(String),
+    /// цвет под пипеткой (dropper.rs); None — отменили
+    Picked(Result<Option<[u8; 3]>, String>),
     Pam(u64, bool),
     Prof(crate::profile::Prof),
     /// предел заряда батареи после фоновой записи (sys.rs): фактическое значение из sysfs
@@ -425,6 +427,8 @@ pub struct State {
     /// «не засыпать» (caffeine, #52): гасит таймеры простоя и держит logind Inhibit
     pub caffeine: bool,
     pub caffeine_until: Option<Instant>,
+    pub timers: Vec<crate::timer::Timer>,
+    pub tasks: crate::tasks::Tasks,
     pub caffeine_gen: u64,
     /// момент переключения ящика `drawer` в баре — для короткой анимации искр
     pub bar_drawer_at: Option<Instant>,
@@ -752,6 +756,8 @@ impl State {
             lock_status: String::new(),
             caffeine: false,
             caffeine_until: None,
+            timers: vec![],
+            tasks: Default::default(),
             caffeine_gen: 0,
             bar_drawer_at: None,
             gyro_ok: false,
@@ -1019,6 +1025,7 @@ pub fn run() {
     crate::prefs::write_style(&app.st.set);
     // кто отвечает за порталы, зависит от поставленных модулей
     app.portals_start();
+    app.st.timers = crate::timer::load();
     // обои: при старте палитра обычно та же, recolor не запускается — готовим картинку сами
     app.sync_wall();
     app.write_fx();

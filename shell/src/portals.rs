@@ -66,11 +66,17 @@ fn ours(p: &std::path::Path) -> bool {
     std::fs::read_to_string(p).is_ok_and(|t| t.starts_with("# yami:"))
 }
 
+/// свои файлы порталов, что лежат сейчас
+pub fn ours_list() -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir()) else { return vec![] };
+    let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-portals.conf") && ours(p)).collect();
+    v.sort();
+    v
+}
+
 /// убрать все свои файлы порталов; чужие остаются. true — что-то убрали
 pub fn remove_ours() -> bool {
-    let Ok(rd) = std::fs::read_dir(dir()) else { return false };
-    let mine: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-portals.conf") && ours(p)).collect();
-    mine.iter().filter(|p| std::fs::remove_file(p).is_ok()).count() > 0
+    ours_list().iter().filter(|p| std::fs::remove_file(p).is_ok()).count() > 0
 }
 
 /// привести файлы порталов к настройкам; true — файл этого сеанса изменился и службе нужен перезапуск

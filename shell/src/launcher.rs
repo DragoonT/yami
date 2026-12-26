@@ -38,6 +38,10 @@ pub enum Kind {
     Sys(&'static str),
     /// ответ калькулятора (текст, который копируется)
     Calc(String),
+    /// поставить таймер: секунды и подпись
+    Timer(u64, String),
+    /// снять идущий: время его конца
+    TimerOff(u64),
     /// открытое окно niri
     Win(u64),
     /// вкладка настроек
@@ -178,6 +182,7 @@ const SYS: &[(&str, &str, &str)] = &[
     ("maskedit", "обвести объект на обоях", "lasso"),
     ("desk-icons", "значки рабочего стола", "desk"),
     ("weather", "погода", "cloudsun"),
+    ("pick-color", "пипетка", "dropper"),
 ];
 
 fn clip_dir() -> std::path::PathBuf {
@@ -382,8 +387,17 @@ impl LState {
             }
             scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(apps[a.1].name.cmp(&apps[b.1].name)));
             if !q.is_empty() {
-                if crate::calc::looks_like(&q) {
-                    out.extend(calc_item(&q));
+                let calc = crate::calc::looks_like(&q).then(|| calc_item(&q)).flatten();
+                if let (None, Some((s, label))) = (&calc, crate::timer::query(self.field.text.trim())) {
+                    let name = crate::tf!("таймер {}", "timer {}", "temporizador {}", crate::timer::show(s));
+                    out.push(Item { kind: Kind::Timer(s, label.clone()), name, sub: if label.is_empty() { "Enter — поставить".into() } else { label }, icon: "timer".into() });
+                }
+                out.extend(calc);
+                if crate::timer::is_word(&q) {
+                    for t in crate::timer::load() {
+                        let name = if t.label.is_empty() { crate::i18n::tr("таймер").to_string() } else { t.label.clone() };
+                        out.push(Item { kind: Kind::TimerOff(t.end), name, sub: crate::tf!("осталось {} · Enter — снять", "{} left · Enter drops it", "faltam {} · Enter remove", crate::timer::show(t.left())), icon: "timer".into() });
+                    }
                 }
                 for (id, name, icon) in SYS {
                     if score(name, &q) >= 60 || score(crate::i18n::tr(name), &q) >= 60 {
@@ -715,6 +729,8 @@ impl App {
             Kind::Calc(s) => {
                 std::thread::spawn(move || wl_copy(s.into_bytes(), "text/plain;charset=utf-8"));
             }
+            Kind::Timer(s, label) => self.timer_add(s, label),
+            Kind::TimerOff(end) => self.timer_drop(end),
             Kind::Win(id) => self.st.niri.focus_window(id),
             Kind::Setting(tab) => {
                 self.close_modal();
@@ -753,6 +769,7 @@ impl App {
             "maskedit" => self.maskedit_open(false),
             "desk-icons" => self.ipc("desk-icons"),
             "weather" => self.ipc("popup weather"),
+            "pick-color" => self.dropper(),
             _ => {}
         }
     }
@@ -989,7 +1006,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
                 ui.cv.icon("pin", x, cy - 7, 2, t.red);
                 x += 24;
             }
-            Kind::Sys(_) | Kind::Calc(_) | Kind::Setting(_) | Kind::Cmd(_) | Kind::File(_) => {
+            Kind::Sys(_) | Kind::Calc(_) | Kind::Timer(..) | Kind::TimerOff(_) | Kind::Setting(_) | Kind::Cmd(_) | Kind::File(_) => {
                 ui.cv.icon(&it.icon, x, cy - 7, 2, t.red);
                 x += 26;
             }

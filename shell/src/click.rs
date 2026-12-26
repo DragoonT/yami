@@ -274,11 +274,13 @@ impl App {
             Act::BtForget(path) => net::bt_forget(&self.st.bt.adapter.clone(), &path, self.tx.clone(), self.st.bt.clone()),
             Act::CastStop(id) => self.st.niri.act(serde_json::json!({"StopCast": {"session_id": id}})),
             Act::CastPick => self.cast_pick(),
+            Act::TaskEnd(n) => self.task_end(n),
+            Act::TimerDrop(end) => self.timer_drop(end),
             Act::OpenTab(tab) => {
                 self.close_popup();
                 self.open_settings_tab(if tab == "bar" { "bar-look" } else { tab });
             }
-            a @ (Act::BakSave | Act::BakAuto | Act::BakKeep | Act::BakSure(_) | Act::BakRestore(_) | Act::BakExport(_) | Act::BakDelete(_) | Act::BakImport) => self.bak_click(a),
+            a @ (Act::BakSave | Act::BakAuto | Act::BakOutside | Act::BakKeep | Act::BakSure(_) | Act::BakRestore(_) | Act::BakExport(_) | Act::BakDelete(_) | Act::BakImport) => self.bak_click(a),
             a @ (Act::Phone(_)
             | Act::PhonePair(_)
             | Act::PhoneDev(..)

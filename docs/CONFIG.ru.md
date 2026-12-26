@@ -66,6 +66,8 @@ yami msg <command>                        # сырая команда шеллу
 yami msg launcher TEXT                    # лаунчер с уже набранным текстом: ?настройка, /файл, >команда (для клавиши)
 yami msg bright up|down|+N|-N|N           # яркость: экран ноутбука, иначе монитор с фокусом по DDC/CI (клавиши яркости)
 yami msg control                          # центр управления (Mod+A)
+yami msg timer 10m чай                    # таймер (10m, 1h30m, 1:30); off — снять все. То же — набрать «10м чай» в лаунчере
+yami msg pick-color                       # пипетка: hex точки экрана — в буфер обмена
 yami msg emoji                            # пиксельный выбор эмодзи (Mod+Period)
 yami msg autorotate                       # переключить автоповорот по iio-sensor-proxy
 yami msg touchpad on|off                  # показать OSD состояния тачпада
@@ -80,6 +82,7 @@ yami-shell config check                   # негодные значения и
 yami-shell config kdl                     # что шелл пишет в ~/.config/yami/niri/rules.kdl
 yami-shell config lite-auto               # лёгкий режим, если машина слабая или виртуальная (так делает установщик)
 yami-shell binds list | print | write     # сочетания клавиш
+yami outside [off [--all]]                # что yami пишет вне своих папок, по строке; off снимает копию и отпускает всё (--all — и строку композитора)
 yami niri status | connect [--replace] | disconnect | write    # строка yami в config.kdl niri
 yami hypr status | connect [--replace] | disconnect | write    # то же для hyprland.lua Hyprland
 ```

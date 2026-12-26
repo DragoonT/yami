@@ -91,7 +91,8 @@ if cargo test --locked --workspace --manifest-path "$ROOT/shell/Cargo.toml" >"$T
   passed="$(grep -oE '[0-9]+ passed' "$TMP/test.log" | awk '{s+=$1} END {print s+0}')"
   ok "cargo test ($passed passed, 0 failed)"
 else
-  tail -35 "$TMP/test.log"
+  # only what failed: panics and compile errors, without the list of passed tests
+  { sed -n '/^failures:$/,/^test result/p' "$TMP/test.log"; grep -E -A6 '^error' "$TMP/test.log"; } | grep -v '^$\|RUST_BACKTRACE' | head -40
   bad "cargo test failed"
 fi
 

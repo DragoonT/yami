@@ -193,6 +193,7 @@ impl App {
                     self.privacy_dirty();
                 }
             }
+            Msg::Picked(r) => self.dropped(r),
             Msg::CastPicked(id) => self.cast_picked(id),
             Msg::PortalTest(r) => {
                 self.st.portal_test = Some(r);

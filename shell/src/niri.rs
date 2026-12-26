@@ -133,9 +133,14 @@ fn socket() -> Option<String> {
 }
 
 pub fn request(req: &Value) -> Option<Value> {
+    ask(req, 2)
+}
+
+/// запрос, на который отвечает человек (прицел: окно, цвет): ответа ждём `secs` секунд
+pub fn ask(req: &Value, secs: u64) -> Option<Value> {
     use std::io::Read;
     let mut s = UnixStream::connect(socket()?).ok()?;
-    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(secs)));
     let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(2)));
     let mut line = req.to_string();
     line.push('\n');

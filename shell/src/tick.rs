@@ -122,6 +122,8 @@ impl App {
             self.welcome_tick();
             self.skwd_tick();
             self.caffeine_tick();
+            self.timer_tick();
+            self.tasks_tick();
             self.fx_sync();
             self.flow_tick();
             // гирлянда мигает раз в две секунды

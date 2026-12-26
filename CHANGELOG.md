@@ -11,6 +11,10 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### New
 
+- **Timers**: type «10m tea» in the launcher or run `yami msg timer 10m tea`. The time left is in the clock popup, and a timer survives a restart and sleep.
+- **Colour picker** (`yami msg pick-color`, «colour picker» in the launcher): click a point on the screen, its hex is in the clipboard.
+- **What eats the machine**: the system popup lists the five heaviest programs with their processor and memory, and can end one.
+- **What yami writes into other configs, in one list** (settings → updates → backups, `yami outside`): each file with what is in it. One button takes a backup and puts them back as they were.
 - **Settings rebuilt around what you want to do**: a home page with the everyday switches and big doors to the rest, fifteen pages instead of a wall of tabs, and a search that finds the row itself and lights it up. The terminal settings moved into colours → apps.
 - **Pixel icons drawn anew**: the picture keeps its shape and shine on the grid, with a soft outline and shadow. Settings → style → icons colours them: own colours, theme tones, two tones, greys or any accent, with sliders for strength and vividness and a choice of outline and cell size (`iconTone`, `iconMix`, `iconVivid`, `iconEdge`, `iconShade`, `iconCell`).
 - **Any font anywhere** (settings → style → fonts): the shell, files, image viewer, apps, terminal, lock screen and every clock widget (`clockFont`, `fontLock`) pick from all installed fonts, with live samples, search, weights and a size for apps and the terminal (`fontMonoPt`). Pixel fonts are drawn in whole cells, digits keep one step.
@@ -55,6 +59,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- **Picking a window to hide from screen sharing** no longer gives up after two seconds.
 - **File dialogs of yami-files open right after the switch is turned on**: the portal service used to read its config only at login, so the old dialog kept coming. One switch now turns everything on, «check» opens a real dialog, and `yami doctor` names a service that works by an old config.
 - **Desk-mode title bars are part of the window**: one frame around both, no double lines, and the bar goes past the screen edge and under the shell bar together with its window. Apps with a header of their own (Discord, Steam, GNOME) get none (`titleOff`). Maximize, snap and restore keep the exact size and place, and sway draws its title bars in the theme colours.
 - **Renaming on the desktop takes the keyboard at once**, from the menu and by F2; a click elsewhere accepts the name, Esc cancels. The trash is no longer highlighted all the time: a full one has its own icon.

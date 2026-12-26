@@ -84,7 +84,7 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
         "bright" => crate::control::bright_size(st),
         "phone" => crate::phone::popup_size(st),
         "bt" => (380, 44 + 40 + if st.bt.msg.is_empty() { 0 } else { 24 } + if st.bt.powered { st.bt.devices.len().clamp(1, 8) as i32 * 34 } else { 30 } + 50),
-        "sys" => (440, 44 + (4 + if st.sys.swap_total > 0.0 || st.sys.zram_total > 0.0 { 1 } else { 0 }) * 74 + 40 + 50),
+        "sys" => (440, 44 + (4 + if st.sys.swap_total > 0.0 || st.sys.zram_total > 0.0 { 1 } else { 0 }) * 74 + 40 + crate::tasks::height() + 50),
         "tray" => (300, 66 + tray_items(st).count().clamp(1, 12) as i32 * 32),
         // погода: шапка с кнопками, поиск города (если открыт или города нет), сейчас, почасовой, 5 дней
         "weather" => {
@@ -290,6 +290,16 @@ fn cal(ui: &mut Ui, st: &State, b: R) {
     ui.text(face, b.x, b.y - 2, &format!("{:02}:{:02}", now.hour, now.min), t.text);
     let date = yami_px::i18n::long_date(crate::i18n::tr(crate::clock::RU_DAY_FULL[now.wday as usize]), now.day as u32, (now.mon - 1) as usize, crate::i18n::tr(crate::clock::RU_MON[(now.mon - 1) as usize]));
     ui.text_in(PX, R::new(b.x, b.y + 34, 300, 20), &date, t.text_dim);
+    // идущие таймеры — справа от часов: ближний целиком, остальные — числом
+    if let Some(k) = st.timers.first() {
+        let r = R::new(b.x + 140, b.y, 150, 30);
+        ui.cv.pxbox(r, &BoxStyle::new(t.surface, t.border));
+        ui.cv.icon("timer", r.x + 7, r.y + 8, 2, t.red);
+        let tw = ui.cv.text_in(ui.f, PX, R::new(r.x + 27, r.y, 64, r.h), &crate::timer::show(k.left()), t.text_hi);
+        let more = if st.timers.len() > 1 { format!("+{}", st.timers.len() - 1) } else { k.label.clone() };
+        ui.cv.text_in(ui.f, PX, R::new(r.x + 33 + tw, r.y, r.w - 33 - tw - 26, r.h), &more, t.text_dim);
+        ui.ghost(R::new(r.right() - 24, r.y + 6, 20, 18), "close", Act::TimerDrop(k.end));
+    }
     let cr = R::new(b.x, b.y + 66, 290, b.h - 66);
     widgets::calendar(ui, st, cr, st.cal_month, t.red, true);
     // уведомления
@@ -881,6 +891,7 @@ fn sys(ui: &mut Ui, st: &State, b: R) {
     ui.text_in(PX, R::new(b.x, y, 140, 20), "диск /", t.text_dim);
     ui.cv.gauge(R::new(b.x + 90, y + 4, b.w - 150, 12), 24, s.disk, t.red, t.surface.lerp(t.border, 0.3), 2);
     ui.text_right(PX, R::new(b.x, y, b.w, 20), &format!("{:.0}%", s.disk * 100.0), t.text);
+    crate::tasks::draw(ui, st, R::new(b.x, y + 30, b.w, crate::tasks::height()));
     ui.button(R::new(b.x, b.bottom() - 28, b.w, 28), "процессы", "cpu", Tone::Plain, false, true, Act::SysMon);
 }
 

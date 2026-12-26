@@ -65,6 +65,8 @@ yami msg <command>                        # raw shell command (yami help msg)
 yami msg launcher TEXT                    # the launcher with the text typed in: ?setting, /file, >command (for a key)
 yami msg bright up|down|+N|-N|N           # brightness: the laptop screen, else the monitor in focus over DDC/CI (the brightness keys)
 yami msg control                          # the control center (Mod+A)
+yami msg timer 10m tea                    # a timer (10m, 1h30m, 1:30); off drops them all. The same by typing «10m tea» in the launcher
+yami msg pick-color                       # colour picker: the hex of a point on the screen goes to the clipboard
 yami msg emoji                            # pixel emoji picker (Mod+Period)
 yami msg autorotate                       # toggle auto-rotation via iio-sensor-proxy
 yami msg touchpad on|off                  # show touchpad status OSD
@@ -79,6 +81,7 @@ yami-shell config check                   # bad values and unknown keys
 yami-shell config kdl                     # what the shell writes to ~/.config/yami/niri/rules.kdl
 yami-shell config lite-auto               # lite mode on if this machine is weak or virtual (the installer runs it)
 yami-shell binds list | print | write     # keybindings
+yami outside [off [--all]]                # what yami writes outside its own folders, one line each; off takes a backup and lets go of all of it (--all: the compositor line too)
 yami niri status | connect [--replace] | disconnect | write    # yami's line in niri's config.kdl
 yami hypr status | connect [--replace] | disconnect | write    # the same for Hyprland's hyprland.lua
 ```

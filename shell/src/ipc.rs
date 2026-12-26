@@ -139,6 +139,8 @@ impl crate::app::App {
                 self.show_osd(if on { "touchpad-on" } else { "touchpad-off" });
             }
             "caffeine" => self.caffeine_toggle(),
+            "pick-color" => self.dropper(),
+            c if c.starts_with("timer ") => self.timer_msg(c["timer ".len()..].trim()),
             c if c.starts_with("caffeine ") => {
                 let a = c["caffeine ".len()..].trim();
                 match a {

@@ -234,6 +234,8 @@ pub enum Act {
     /// и вернуть), сохранить в файл (пусто — снять сейчас), удалить, вернуть из файла
     BakSave,
     BakAuto,
+    /// отпустить чужие конфиги: первое нажатие спрашивает, второе делает
+    BakOutside,
     BakKeep,
     BakSure(String),
     BakRestore(String),
@@ -257,6 +259,10 @@ pub enum Act {
     NotifAct(u32, String),
     NotifClick(u32),
     SysMon,
+    /// завершить программу из списка «кто ест»: по имени
+    TaskEnd(String),
+    /// снять таймер: время его конца
+    TimerDrop(u64),
     // заголовки окон
     TDrag(u64),
     TMin(u64),

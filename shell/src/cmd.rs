@@ -99,6 +99,7 @@ fn help(y: &Sty, me: &str) {
     y.row("export | import FILE", &crate::tf!("все настройки одним файлом: переезд на новую систему", "every setting as one file: move to a new system", "todas as configurações num arquivo: migrar para outro sistema"));
     y.row("config …", &crate::tf!("все настройки: list get set reset check path kdl files split merge", "every setting: list get set reset check path kdl files split merge", "todas as configurações: list get set reset check path kdl files split merge"));
     y.row("binds …", &crate::tf!("клавиши: list print write", "keybindings: list print write", "atalhos: list print write"));
+    y.row("outside [off]", &crate::tf!("что yami пишет в чужие конфиги; off — отпустить всё", "what yami writes into configs of others; off lets go of all of it", "o que o yami escreve em configurações alheias; off solta tudo"));
     y.row("niri [connect|disconnect]", &crate::tf!("часть yami в конфиге niri: подключить одной строкой, убрать, состояние", "yami in niri's config: connect with one line, take out, status", "o yami na configuração do niri: conectar com uma linha, remover, estado"));
     y.row("hypr [connect|disconnect]", &crate::tf!("часть yami в конфиге Hyprland: подключить одной строкой, убрать, состояние", "yami in Hyprland's config: connect with one line, take out, status", "o yami na configuração do Hyprland: conectar com uma linha, remover, estado"));
     y.section(&crate::tf!("обслуживание", "maintenance", "manutenção"));
@@ -141,6 +142,8 @@ fn help_msg(y: &Sty) {
         ("touchpad on|off", "OSD состояния тачпада", "touchpad status OSD"),
         ("caffeine [on|off|toggle|30m]", "не засыпать (caffeine)", "stay awake (caffeine)"),
         ("control", "центр управления", "control center"),
+        ("timer 10m [TEXT] | off", "таймер: 10m, 1h30m, 1:30; off — снять все", "a timer: 10m, 1h30m, 1:30; off drops them all"),
+        ("pick-color", "пипетка: цвет точки экрана — в буфер", "colour picker: a point of the screen into the clipboard"),
         ("bright up|down|+N|-N|N", "яркость: экран ноутбука, иначе монитор по DDC/CI", "brightness: the laptop screen, else a monitor over DDC/CI"),
         ("reload | restart | quit", "перечитать настройки / перезапуск / выход", "reload settings / restart / quit"),
         ("ping", "жив ли шелл: ответит pong", "is the shell alive: answers pong"),
@@ -187,7 +190,8 @@ pub fn msg_ok(cmd: &str) -> bool {
     match head {
         // лаунчер с набранным текстом: любые слова
         "launcher" => true,
-        "clipboard" | "emoji" | "power" | "lock" | "bar" | "stacking" | "win-drag" | "minimize" | "restore" | "edit" | "reload" | "quit" | "ping" | "restart" | "profile" | "night" | "autorotate" | "walls" | "cast-hide" | "control" => one(&mut w),
+        "clipboard" | "emoji" | "power" | "lock" | "bar" | "stacking" | "win-drag" | "minimize" | "restore" | "edit" | "reload" | "quit" | "ping" | "restart" | "profile" | "night" | "autorotate" | "walls" | "cast-hide" | "control" | "pick-color" => one(&mut w),
+        "timer" => crate::timer::valid(cmd["timer".len()..].trim()),
         "touchpad" => w.next().is_some_and(|a| matches!(a, "on" | "off" | "1" | "0" | "true" | "false")) && one(&mut w),
         // яркость: up, down, +N, -N, N (проценты, «%» можно)
         "bright" => w.next().is_some_and(|a| matches!(a, "up" | "down") || a.trim_end_matches('%').trim_start_matches(['+', '-']).parse::<u32>().is_ok_and(|n| n <= 100)) && one(&mut w),
@@ -947,6 +951,7 @@ pub fn run(args: &[String], me: &str) -> i32 {
         Some("shot") => crate::shot::run(&args[1..]),
         Some("config") => crate::cli::config(&args[1..]),
         Some("binds") => crate::cli::binds(&args[1..]),
+        Some("outside") => crate::outside::cli(&y, &a[1..]),
         Some("niri") => crate::niricfg::cli(&y, &a[1..]),
         Some("hypr" | "hyprland") => crate::hyprcfg::cli(&y, &a[1..]),
         Some(c) => {

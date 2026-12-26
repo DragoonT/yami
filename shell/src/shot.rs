@@ -271,6 +271,9 @@ pub fn run(args: &[String]) -> i32 {
     st.apps = mock_apps();
     mock_tray(&mut st);
     st.sys.sample();
+    let task = |name: &str, cpu: f32, mb: f32| crate::tasks::Task { name: name.into(), cpu, mb, pids: vec![] };
+    st.tasks.top = vec![task("cargo", 0.41, 812.0), task("firefox", 0.06, 2380.0), task("Discord", 0.03, 640.0), task("niri", 0.02, 96.0), task("kitty", 0.0, 58.0)];
+    st.timers = vec![crate::timer::Timer { end: crate::clock::unix_now() as u64 + 245, label: "tea".into() }];
     mock_sys(&mut st.sys);
     let dry = DRY.load(std::sync::atomic::Ordering::Relaxed);
     if !dry && std::fs::create_dir_all(&out).is_err() {

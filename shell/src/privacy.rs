@@ -263,7 +263,7 @@ impl App {
         self.st.cast_pick = Some(back);
         let tx = self.tx.clone();
         let ok = std::thread::Builder::new().name("pick-window".into()).spawn(move || {
-            let r = crate::niri::request(&serde_json::json!("PickWindow"));
+            let r = crate::niri::ask(&serde_json::json!("PickWindow"), 120);
             let id = r.and_then(|v| v["Ok"]["PickedWindow"]["app_id"].as_str().map(str::to_string)).unwrap_or_default();
             let _ = tx.send(Msg::CastPicked(id));
         });

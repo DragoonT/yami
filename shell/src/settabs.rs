@@ -29,19 +29,20 @@ pub(crate) fn tab_color(ui: &mut Ui, st: &State, b: R) {
         _ => {}
     }
     let mut y = title(ui, b.x, b.y, tw, "палитра");
-    let cw = (b.w - 6 * 8) / 7;
+    // по пять в ряд: имя влезает на любом языке
+    let cw = (b.w - 4 * 8) / 5;
     for (i, p) in PRESETS.iter().enumerate() {
-        let r = R::new(b.x + i as i32 * (cw + 8), y, cw, 64);
+        let r = R::new(b.x + i as i32 % 5 * (cw + 8), y + i as i32 / 5 * 60, cw, 52);
         let sel = s.accent.is_empty() && s.palette == p.id;
         let hov = ui.hover(r);
         ui.cv.pxbox(r, &BoxStyle::new(if sel { t.selection } else { t.surface }, if sel { t.ember } else if hov { t.red } else { t.border }).bevel(true).shadow(2));
-        let sw = R::new(r.x + 8, r.y + 8, r.w - 16, 26);
+        let sw = R::new(r.x + 8, r.y + 7, r.w - 16, 18);
         let c = C(0xff000000 | p.accent);
         ui.cv.pxbox(sw, &BoxStyle::new(c, c.lerp(WHITE, 0.3)).bevel(true));
-        ui.text_center(PX, R::new(r.x, r.y + 38, r.w, 22), p.name, if sel { t.text_hi } else { t.text_dim });
+        ui.text_center(PX, R::new(r.x, r.y + 28, r.w, 20), p.name, if sel { t.text_hi } else { t.text_dim });
         ui.zone(r, Act::SPreset(i), Cur::Pointer);
     }
-    y += 76;
+    y += PRESETS.len().div_ceil(5) as i32 * 60 + 10;
     // палитра из обоев (#26): акцент из картинки, от него фон, панели, рамки и 16 цветов терминала;
     // та же галочка, что во вкладке «обои», пресет её снимает
     let ph = if s.wall_skwd && s.wall_skwd_colors { "палитру ведёт skwd-wall" } else { "акцент из картинки, с новыми обоями — заново" };

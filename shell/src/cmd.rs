@@ -195,11 +195,13 @@ pub fn msg_ok(cmd: &str) -> bool {
         "welcome" => w.next().is_none_or(crate::welcome::has_step) && one(&mut w),
         "popup" => w.next().is_some_and(|k| crate::popups::KINDS.contains(&k)) && one(&mut w),
         "screenshot" => w.next().is_none_or(|m| matches!(m, "area" | "window" | "screen")) && w.next().is_none_or(|d| d.parse::<u32>().is_ok()) && one(&mut w),
+        "fireworks" => one(&mut w),
         "curtain" => w.next().is_none_or(|a| matches!(a, "on" | "off" | "toggle")) && one(&mut w),
         "caffeine" => w.next().is_none_or(|a| matches!(a, "on" | "off" | "toggle") || a.strip_suffix('m').unwrap_or(a).parse::<u32>().is_ok_and(|m| m > 0 && m <= 1440)) && one(&mut w),
         "media" => w.next().is_some_and(|a| matches!(a, "play-pause" | "play" | "pause" | "stop" | "next" | "previous" | "player")) && one(&mut w),
         // путь к картинке (с пробелами) или пусто — пиксельные из палитры
         "wallpaper" => true,
+        "wallpaper-output" => w.next().is_some(),
         h => h.starts_with("update-"),
     }
 }
@@ -932,10 +934,18 @@ pub fn run(args: &[String], me: &str) -> i32 {
         Some("login") => crate::login::cli(&a[1..]),
         Some("palette") => palette(&y, &a[1..]),
         Some("wallpaper") => {
+            // своя картинка монитора: yami wallpaper --output DP-2 [путь]
+            let (out, rest) = match (a.get(1).copied(), a.get(2)) {
+                (Some("--output"), Some(o)) => (Some(o.to_string()), &a[3..]),
+                _ => (None, &a[1..]),
+            };
             // шелл живёт в другой папке: путь — абсолютный
-            let p = a[1..].join(" ");
+            let p = rest.join(" ");
             let p = if p.is_empty() { p } else { std::fs::canonicalize(&p).map(|x| x.display().to_string()).unwrap_or(p) };
-            send(&y, format!("wallpaper {p}").trim())
+            send(&y, &match out {
+                Some(o) => format!("wallpaper-output {o} {p}").trim().to_string(),
+                None => format!("wallpaper {p}").trim().to_string(),
+            })
         }
         Some("update") => update(&y, &a[1..]),
         Some("cutout") => crate::cutout::cli(&a[1..]),

@@ -18,13 +18,23 @@ impl App {
                 let mut casts = false;
                 for e in evs {
                     match e {
-                        niri::Ev::KbSwitched => self.show_osd("layout"),
+                        niri::Ev::KbSwitched => {
+                            self.show_osd("layout");
+                            // под замком раскладка подписана на кнопке у края
+                            for l in self.lock_surfs.iter_mut() {
+                                l.dirty = true;
+                            }
+                        }
                         niri::Ev::NewWindow(id) => self.on_new_window(id),
                         niri::Ev::Casts => casts = true,
                         niri::Ev::Changed => {}
                     }
                 }
                 if casts {
+                    // началась трансляция: код с паролем Wi-Fi — прочь с экрана
+                    if self.st.wifi_qr.take().is_some() {
+                        self.dirty(&SKind::Popup);
+                    }
                     self.casts_changed();
                 }
                 if !layout_only {
@@ -123,8 +133,13 @@ impl App {
                     self.st.field_focus = Some("wifi");
                 }
                 self.st.net = n;
+                if self.st.wifi_qr.as_ref().is_some_and(|w| crate::qr::target(&self.st).is_none_or(|n| n.ssid != w.0)) {
+                    self.st.wifi_qr = None;
+                }
                 self.dirty_where(|k| *k == SKind::Popup || (tab && *k == SKind::Modal));
             }
+            Msg::ShotDone => self.modal_keys(true),
+            Msg::WifiQr(ssid, code) => self.wifi_qr_got(ssid, code),
             Msg::Bt(mut b) => {
                 // сигналы BlueZ не знают, что идёт сопряжение: его состояние держим до ответа
                 if !b.op {
@@ -220,12 +235,12 @@ impl App {
                     self.dirty(&SKind::Modal);
                 }
             }
-            Msg::Wall(n, img, accent) => self.wall_ready(n, img, accent),
+            Msg::Wall(n, img, accent, by) => self.wall_ready(n, img, accent, by),
             Msg::Cut(n, r) => self.cut_ready(n, r),
             Msg::CutDl(g, r) => self.cut_dl(g, r),
             Msg::WallsListed(gen, dir, files, more) => self.walls_listed(gen, dir, files, more),
             Msg::WallThumb(gen, i, img) => self.walls_thumb(gen, i, img),
-            Msg::WallsAsked(folder, got, back) => self.walls_asked(folder, got, back),
+            Msg::WallsAsked(folder, got, back, out) => self.walls_asked(folder, got, back, out),
             Msg::WallDir(got) => self.wall_dir_picked(got),
             Msg::SkwdLayers(drawn) => self.skwd_layers(drawn),
             Msg::Curtain(n, imgs) => self.curtain_ready(n, imgs),

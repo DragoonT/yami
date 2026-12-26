@@ -25,7 +25,7 @@ impl App {
         if self.surfs.values().any(|s| s.kind == SKind::Popup && s.dirty && !s.closing) {
             self.resize_popup();
         }
-        let mut ids: Vec<u32> = self.surfs.iter().filter(|(_, s)| s.dirty && s.configured && s.pending_size.is_none() && !s.frame_pending && !under(s)).map(|(i, _)| *i).collect();
+        let mut ids: Vec<u32> = self.surfs.iter().filter(|(_, s)| s.dirty && s.configured && s.pending_size.is_none() && !s.frame_pending && !under(s) && !matches!(s.kind, SKind::WallFx | SKind::Fireworks)).map(|(i, _)| *i).collect();
         // обои отложены в копии (wall_park): поверхность обоев ждёт полную картинку, шторка
         // рисуется сразу (её видят зрители) и станет чёткой, когда та придёт
         if self.st.wall_parked && ids.iter().any(|i| matches!(self.surfs[i].kind, SKind::Wall | SKind::Curtain)) {
@@ -64,13 +64,16 @@ impl App {
         }
         // Dim/Catcher рисуются 1×1 только при наличии wp_viewporter
         let scaled = matches!(s.kind, SKind::Dim | SKind::Catcher) && s.viewport.is_some();
-        let (bw, bh) = if scaled { (1, 1) } else { (s.w, s.h) };
+        // обои и объект на них — картинка под физические пиксели: рисуется прямо в буфер, без
+        // логического холста (уменьшение и увеличение обратно давали «пиксельную» картинку, #83)
+        let native = matches!(s.kind, SKind::Wall | SKind::WallObj) && s.viewport.is_some();
+        let (bw, bh) = if scaled { (1, 1) } else if native { crate::gfx::phys(s.w, s.h, s.scale) } else { (s.w, s.h) };
         if bw <= 0 || bh <= 0 {
             self.surfs.insert(id, s);
             return;
         }
         // HiDPI: буфер в физических пикселях, холст — логический, потом увеличение
-        let (pw, ph) = if scaled || s.viewport.is_none() || s.scale == 1.0 { (bw, bh) } else { crate::gfx::phys(bw, bh, s.scale) };
+        let (pw, ph) = if scaled || native || s.viewport.is_none() || s.scale == 1.0 { (bw, bh) } else { crate::gfx::phys(bw, bh, s.scale) };
         if pw <= 0 || ph <= 0 {
             self.surfs.insert(id, s);
             return;
@@ -157,8 +160,8 @@ impl App {
             ui.cv.oy = if moves { rise - ((1.0 - k) * rise as f32).round() as i32 } else { rise };
             let (w, h) = (s.w, s.h - rise);
             match &s.kind {
-                SKind::Wall => crate::wall::draw(&mut ui, st, w, h),
-                SKind::WallObj => crate::wallobj::draw(&mut ui, st, w, h),
+                SKind::Wall => crate::wall::draw(&mut ui, st, &s.output, bw, bh, bw as f32 / s.w.max(1) as f32),
+                SKind::WallObj => crate::wallobj::draw(&mut ui, st, bw, bh),
                 SKind::Desktop => crate::desktop::draw(&mut ui, st, &s.output, w, h),
                 SKind::Bar => crate::bar::draw(&mut ui, st, &s.output, w, h),
                 SKind::Dim => {
@@ -189,7 +192,7 @@ impl App {
                 SKind::EditBar => crate::widgets::draw_editbar(&mut ui, st, w, h),
                 SKind::EditGrid => crate::widgets::draw_grid(&mut ui, st, w, h),
                 SKind::Dock => crate::dock::draw(&mut ui, st, w, h),
-                SKind::DockEdge => {}
+                SKind::DockEdge | SKind::WallFx | SKind::Fireworks => {}
                 SKind::Curtain => crate::curtain::draw(&mut ui, st, &s.output, w, h),
                 SKind::CurtainBadge => crate::curtain::draw_badge(&mut ui, w, h),
             }

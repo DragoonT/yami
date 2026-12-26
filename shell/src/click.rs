@@ -238,6 +238,7 @@ impl App {
             }
             Act::Sink(name) => audio::set_sink(&name),
             Act::SinkPort(sink, port) => audio::set_port(&sink, &port),
+            Act::CardProfile(card, profile) => audio::set_card_profile(&card, &profile),
             Act::Source(name) => audio::set_source(&name),
             Act::MediaPlay => self.media_ctl("play-pause"),
             Act::MediaNext => self.media_ctl("next"),
@@ -253,6 +254,14 @@ impl App {
                     let _ = tx.send(crate::app::Msg::Net(net::query_wifi(true)));
                 });
             }
+            Act::Fireworks => self.fireworks(),
+            Act::WallFx(i) => {
+                if let Some(f) = crate::festive::FX.get(i) {
+                    self.st.set.wall_fx = f.0.into();
+                    self.settings_changed();
+                }
+            }
+            Act::WifiQr => self.wifi_qr_toggle(),
             Act::NetConn(uuid, active) => net::conn_toggle(&uuid, active, self.tx.clone(), self.st.net.clone()),
             Act::NetAuto(uuid, on) => net::conn_auto(&uuid, on, self.tx.clone(), self.st.net.clone()),
             Act::NetForget(uuid) => net::conn_forget(&uuid, self.tx.clone(), self.st.net.clone()),

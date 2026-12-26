@@ -62,6 +62,8 @@ pub struct Walls {
     pub cur: usize,
     /// первая видимая строка
     pub top: usize,
+    /// выбирают картинку одному монитору (wallOutputs); пусто — всем
+    pub out: String,
     /// открыт из настроек: туда и вернуться
     pub back: bool,
     /// сколько картинок не поместилось в MAX
@@ -179,7 +181,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let loading = wl.tiles.is_empty();
     let fr = R::new(0, 0, w - 6, h - 6);
     ui.frame(fr, false);
-    ui.header(R::new(1, 1, fr.w - 2, 30), "image", "обои", "");
+    ui.header(R::new(1, 1, fr.w - 2, 30), "image", "обои", &wl.out);
     ui.ghost(R::new(fr.right() - 28, 5, 24, 22), "close", Act::WallsBack);
     // папка — как есть (путь не переводится), кнопки справа
     let (b1, b2) = (126, 156);
@@ -194,7 +196,10 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     // сетка: под клетками — зона для колеса
     let grid = R::new(GX, GY, COLS as i32 * (TW + GAP) - GAP, ROWS as i32 * (TH + GAP) - GAP);
     ui.zone(grid, Act::WallsScroll, Cur::Default);
-    let own = crate::wall::own(&st.set);
+    let own = match st.set.wall_outputs.get(&wl.out) {
+        Some(p) => Some(yami_px::paths::expand(p)),
+        None => crate::wall::own(&st.set),
+    };
     let skwd = st.skwd_drives();
     let mut hovered = None;
     for i in window(wl.top, wl.tiles.len(), 0) {
@@ -277,12 +282,17 @@ impl App {
             self.walls_back();
             return;
         }
-        self.walls_start(back);
+        self.walls_start(back, String::new());
+    }
+
+    /// выбор картинки одному монитору
+    pub fn walls_open_for(&mut self, out: String) {
+        self.walls_start(true, out);
     }
 
     /// открыть (уже открытый — заново, на новой папке): папку читает нить, клетки придут в
     /// walls_listed. Wayland-нить диск не ждёт: в ~/Pictures бывают тысячи фото, папка — сетевой
-    fn walls_start(&mut self, back: bool) {
+    fn walls_start(&mut self, back: bool, out: String) {
         if self.st.modal != Some(Modal::Walls) {
             self.toggle_modal(Modal::Walls, false);
             if self.st.modal != Some(Modal::Walls) {
@@ -290,7 +300,7 @@ impl App {
             }
         }
         let gen = self.st.walls.gen + 1;
-        self.st.walls = Walls { gen, back, pick: crate::proc::have("yami-files"), ..Default::default() };
+        self.st.walls = Walls { gen, back, out, pick: crate::proc::have("yami-files"), ..Default::default() };
         let (wd, cur, tx) = (self.st.set.wall_dir.clone(), crate::wall::own(&self.st.set), self.tx.clone());
         let _ = std::thread::Builder::new().name("walls-list".into()).spawn(move || {
             let d = dir(&wd, cur.as_deref());
@@ -308,14 +318,18 @@ impl App {
             return;
         }
         let tiles: Arc<[PathBuf]> = std::iter::once(crate::wall::generated()).chain(files).collect();
-        let own = crate::wall::own(&self.st.set);
+        let out = std::mem::take(&mut self.st.walls.out);
+        let own = match self.st.set.wall_outputs.get(&out) {
+            Some(p) => Some(yami_px::paths::expand(p)),
+            None => crate::wall::own(&self.st.set),
+        };
         let cur = own.and_then(|p| tiles.iter().skip(1).position(|t| *t == p).map(|i| i + 1)).unwrap_or(0);
         let top = (cur / COLS + 1).saturating_sub(ROWS);
         let q = Arc::new((Mutex::new(Q { top, have: vec![false; tiles.len()], stop: false }), Condvar::new()));
         let tx = self.tx.clone();
         spawn(tiles.clone(), q.clone(), move |i, img| tx.send(Msg::WallThumb(gen, i, img)).is_ok());
         let (back, pick) = (self.st.walls.back, self.st.walls.pick);
-        self.st.walls = Walls { gen, dir, tiles, cur, top, back, pick, more, worker: Some(Worker(q)), ..Default::default() };
+        self.st.walls = Walls { gen, dir, tiles, cur, top, back, out, pick, more, worker: Some(Worker(q)), ..Default::default() };
         self.dirty(&SKind::Modal);
     }
 
@@ -397,7 +411,11 @@ impl App {
     }
 
     /// поставить обои отсюда (пусто — пиксельные): выбор здесь главнее skwd-wall
-    fn walls_set(&mut self, p: &str) {
+    fn walls_set(&mut self, out: &str, p: &str) {
+        if !out.is_empty() {
+            self.set_wall_on(out, if p.is_empty() { crate::wall::PIXEL } else { p });
+            return;
+        }
         if self.st.skwd_drives() {
             self.st.set.wall_skwd = false;
         }
@@ -407,14 +425,15 @@ impl App {
     /// клетка выбрана: пиксельные (0) или картинка
     pub fn walls_pick(&mut self, i: usize) {
         let Some(p) = self.st.walls.tiles.get(i).cloned() else { return };
-        self.walls_set(&if i == 0 { String::new() } else { p.to_string_lossy().to_string() });
+        let out = self.st.walls.out.clone();
+        self.walls_set(&out, &if i == 0 { String::new() } else { p.to_string_lossy().to_string() });
         self.walls_back();
     }
 
     /// другая папка или файл — через окно выбора yami-files. Выбор обоев на это время закрыт
     /// (он слой поверх окон, окно выбора открылось бы под ним), потом открывается снова
     pub fn walls_ask(&mut self, folder: bool) {
-        let back = self.st.walls.back;
+        let (back, out) = (self.st.walls.back, self.st.walls.out.clone());
         let from = self.st.walls.dir.clone();
         self.close_modal();
         let tx = self.tx.clone();
@@ -427,7 +446,7 @@ impl App {
                 let filter = format!("Images|{}|image/png;image/jpeg;image/webp", pats.join(";"));
                 crate::proc::files_pick("open", &from, &["--title", &title, "--filter", &filter])
             };
-            let _ = tx.send(Msg::WallsAsked(folder, got, back));
+            let _ = tx.send(Msg::WallsAsked(folder, got, back, out));
         });
     }
 
@@ -449,7 +468,7 @@ impl App {
         match got {
             Some(d) => {
                 self.st.set.wall_dir = d;
-                self.walls_start(true);
+                self.walls_start(true, String::new());
             }
             None => self.open_settings_tab("wall"),
         }
@@ -469,20 +488,20 @@ impl App {
     }
 
     /// ответ окна выбора: папка — открыть выбор на ней, файл — поставить обои, отмена — назад в выбор
-    pub fn walls_asked(&mut self, folder: bool, got: Option<String>, back: bool) {
+    pub fn walls_asked(&mut self, folder: bool, got: Option<String>, back: bool, out: String) {
         match (folder, got) {
             (true, Some(d)) => {
                 // сохранится само (flush); пересобирать тему и обои ради папки незачем
                 self.st.set.wall_dir = d;
-                self.walls_start(back);
+                self.walls_start(back, out);
             }
             (false, Some(p)) => {
-                self.walls_set(&p);
+                self.walls_set(&out, &p);
                 if back {
                     self.open_settings_tab("wall");
                 }
             }
-            (_, None) => self.walls_start(back),
+            (_, None) => self.walls_start(back, out),
         }
     }
 

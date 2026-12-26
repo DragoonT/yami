@@ -129,6 +129,7 @@ impl crate::app::App {
             "launcher" => self.toggle_modal(Modal::Launcher, false),
             c if c.starts_with("launcher ") => self.launcher_with(c["launcher ".len()..].trim()),
             "night" => self.night_toggle(),
+            "fireworks" => self.fireworks(),
             "autorotate" => {
                 self.st.set.auto_rotate = !self.st.set.auto_rotate;
                 self.settings_changed();
@@ -244,8 +245,20 @@ impl crate::app::App {
                     return;
                 }
                 let Some(a) = screenshot_argv(c) else { return };
-                self.close_all();
-                crate::app::App::spawn(&a);
+                // настройки остаются на экране: их и снимают (#84), остальное закрывается
+                if self.st.modal != Some(Modal::Settings) {
+                    self.close_all();
+                    crate::app::App::spawn(&a);
+                    return;
+                }
+                self.close_popup();
+                self.close_menu();
+                self.modal_keys(false);
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let _ = std::process::Command::new(&a[0]).args(&a[1..]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+                    let _ = tx.send(Msg::ShotDone);
+                });
             }
             // следующий профиль питания (для хоткея)
             "profile" => self.prof_step(1),
@@ -273,6 +286,11 @@ impl crate::app::App {
                 let (ow, oh) = self.output_size(&out);
                 let side = crate::bar::geo(&self.st.set, if crate::bar::vert(&self.st.set) { oh } else { ow }).1;
                 self.open_popup(kind, &out, (ow - side - 260, oh - side - 260));
+            }
+            // своя картинка монитора: имя выхода и путь; без пути — снова общие
+            c if c.starts_with("wallpaper-output ") => {
+                let (out, p) = c["wallpaper-output ".len()..].trim().split_once(' ').unwrap_or((c["wallpaper-output ".len()..].trim(), ""));
+                self.set_wall_on(out, p);
             }
             // свои обои: путь; без пути — пиксельные из палитры
             c if c == "wallpaper" || c.starts_with("wallpaper ") => self.set_wall(&c["wallpaper".len()..]),

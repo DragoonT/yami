@@ -119,16 +119,25 @@ pub fn reserve(st: &State) -> i32 {
     sz + 24 + MARGIN
 }
 
+/// самая длинная подсказка: 260 текста и поля
+const TIP_W: i32 = 278;
+
+/// длина панели вдоль края
+fn plate_len(st: &State) -> i32 {
+    let n = items(st).len();
+    slots(st, n) * cell_for(st, n).0 + 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 }
+}
+
 /// размер поверхности (длина вдоль края, толщина поперёк; +4 px справа/снизу под жёсткую тень)
 pub fn size(st: &State) -> (i32, i32) {
-    let n = items(st).len();
-    let (c, sz) = cell_for(st, n);
-    let len = slots(st, n) * c + 16 + if st.set.dock_launcher { 9 } else { 0 } + if st.set.dock_trash { 9 } else { 0 };
+    let (_, sz) = cell_for(st, items(st).len());
+    let len = plate_len(st);
     let thick = sz + 24 + SPARE;
     if vertical(st) {
         (thick + 140, len + 4)
     } else {
-        (len.max(120) + 4, thick + 4)
+        // док из пары значков уже подсказки: поверхность шире панели, иначе имя окна резалось (#75)
+        (len.max(if st.set.dock_labels { TIP_W } else { 120 }) + 4, thick + 4)
     }
 }
 
@@ -136,11 +145,13 @@ pub fn size(st: &State) -> (i32, i32) {
 pub fn panel(st: &State, w: i32, h: i32) -> R {
     let (_, sz) = cell_for(st, items(st).len());
     let th = sz + 24;
+    let pw = plate_len(st).max(120).min(w - 4);
+    let px = (w - 4 - pw) / 2;
     match st.set.dock_side.as_str() {
-        "top" => R::new(0, 0, w - 4, th),
+        "top" => R::new(px, 0, pw, th),
         "left" => R::new(0, 0, th, h - 4),
         "right" => R::new(w - th - 4, 0, th, h - 4),
-        _ => R::new(0, h - th - 4, w - 4, th),
+        _ => R::new(px, h - th - 4, pw, th),
     }
 }
 
@@ -162,6 +173,9 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let p = panel(st, w, h);
     let vert = vertical(st);
     ui.cv.pxbox(p.inset(0), &BoxStyle::new(t.glass_bg(), t.border).shadow(4));
+    if crate::festive::on(st) {
+        crate::festive::cap(ui, p);
+    }
     ui.zone(p, Act::Block, Cur::Default);
     let list = items(st);
     let (c, sz) = cell_for(st, list.len());

@@ -123,19 +123,22 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(b.x, y, half, 26), "анимации", "", s.animations, Act::SBool("animations"));
     ui.toggle(R::new(x2, y, half, 26), "анимация закрытия", "", s.anim_close, Act::SBool("anim_close"));
     y += 34;
+    // анимаций нет — их ручкам не на что влиять: вместо них причина и выключатель (#86)
+    if !s.anim() {
+        if s.lite {
+            ui.text_in(PX, R::new(b.x, y, b.w, 20), "лёгкий режим: анимаций нет (настройки → вид)", t.warn);
+            ui.toggle(R::new(b.x, y + 26, half, 26), "лёгкий режим", "", true, Act::SBool("lite"));
+        } else {
+            ui.text_in(PX, R::new(b.x, y, b.w, 20), "анимации выключены: всё открывается сразу", t.text_faint);
+        }
+        return;
+    }
     ui.slider(R::new(b.x, y, b.w, 40), "скорость анимаций (меньше — быстрее)", (s.anim_speed - 0.3) / 1.7, &format!("×{:.1}", s.anim_speed), 17, Act::SSlider("anim_speed", 0.3, 2.0, 17));
     y += 50;
     // общий узор: у групп «как везде» и во всех программах yami
     opt_btn(ui, R::new(b.x, y, half, 26), "узор", reveal_name(&s.reveal), Act::SCycle("reveal"));
     num_btn(ui, R::new(x2, y, half, 26), "размер клеток", s.num("reveal_grain"), "reveal_grain");
     y += 32;
-    if s.lite {
-        ui.text_in(PX, R::new(b.x, y, b.w, 20), "лёгкий режим: анимаций нет (настройки → вид)", t.warn);
-        y += 22;
-    } else if !s.animations {
-        ui.text_in(PX, R::new(b.x, y, b.w, 20), "анимации выключены: всё открывается сразу", t.text_faint);
-        y += 22;
-    }
     y += 8;
     y = title(ui, b.x, y, b.w, "по панелям");
     ui.text_in(PX, R::new(b.x, y, b.w, 20), "щелчок по образцу покажет, как это выглядит", t.text_faint);

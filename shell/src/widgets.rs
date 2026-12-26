@@ -850,7 +850,7 @@ pub fn wall_luma(img: &crate::gfx::Img, ow: i32, oh: i32, r: R) -> Option<f32> {
             n += 1;
         }
     }
-    (n > 0).then(|| sum / n as f32)
+    (n > 0).then_some(sum / n as f32)
 }
 
 /// виджет прямо на обоях: тема под их яркость (светлая — тёмный текст) и тень у букв в
@@ -886,6 +886,9 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
         ui.zone(r, Act::WQuickMenu(id), Cur::Default);
     }
     panel(ui, w, r, c);
+    if w.frame && crate::festive::on(st) {
+        crate::festive::cap(ui, r);
+    }
     ui.cv.push_clip(r);
     match w.kind.as_str() {
         "clock" => draw_clock(ui, st, w, r, c),
@@ -1248,7 +1251,7 @@ impl App {
         for s in self.surfs.values() {
             let SKind::Widget(id) = s.kind else { continue };
             let r = R::new(s.margin.0, s.margin.1, s.w, s.h);
-            let luma = match &self.st.wall {
+            let luma = match crate::wall::shown(&self.st, &out) {
                 Some(img) => wall_luma(img, ow, oh, r),
                 None => Some(if self.st.t.light { 0.9 } else { 0.1 }),
             };

@@ -116,6 +116,12 @@ impl App {
             self.welcome_tick();
             self.skwd_tick();
             self.caffeine_tick();
+            self.fx_sync();
+            self.flow_tick();
+            // гирлянда мигает раз в две секунды
+            if self.st.set.anim() && lt.sec.is_multiple_of(2) && crate::festive::on(&self.st) {
+                self.dirty(&SKind::Bar);
+            }
             // ночной свет упал сам — значок в баре гаснет
             let n = self.st.night.running();
             if n != self.st.night.on {

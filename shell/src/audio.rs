@@ -41,6 +41,20 @@ pub struct Stream {
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
+pub struct CardProfile {
+    pub name: String,
+    pub desc: String,
+}
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Card {
+    pub name: String,
+    pub desc: String,
+    pub active: String,
+    pub profiles: Vec<CardProfile>,
+}
+
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct AudioState {
     pub ready: bool,
     pub volume: f64,
@@ -52,6 +66,7 @@ pub struct AudioState {
     pub mic: f64,
     pub mic_muted: bool,
     pub streams: Vec<Stream>,
+    pub cards: Vec<Card>,
 }
 
 /// pactl, чей вывод разбирается: свои слова pactl (события subscribe, «not available» у разъёмов) и числа
@@ -117,6 +132,49 @@ pub fn label(set: &crate::config::Settings, d: &Dev) -> String {
     set.audio_names.get(&d.name).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| d.desc.clone())
 }
 
+impl AudioState {
+    /// карта выхода по умолчанию, если у неё есть из чего выбрать профиль. Имена PipeWire парные:
+    /// «alsa_card.pci-0000_00_1f.3» → «alsa_output.pci-0000_00_1f.3.analog-stereo», «bluez_card.AA_BB» → «bluez_output.AA_BB.1»
+    pub fn card(&self) -> Option<&Card> {
+        self.cards.iter().find(|c| {
+            let id = c.name.split_once('.').map_or("", |x| x.1);
+            let out = self.sink.split_once('.').map_or("", |x| x.1);
+            c.profiles.len() > 1 && !id.is_empty() && out.strip_prefix(id).is_some_and(|r| r.is_empty() || r.starts_with('.'))
+        })
+    }
+}
+
+fn cards() -> Vec<Card> {
+    pactl_json(&["list", "cards"]).as_array().map(|a| a.iter().map(card).collect()).unwrap_or_default()
+}
+
+fn card(v: &Value) -> Card {
+    let props = &v["properties"];
+    let desc = props["device.description"]
+        .as_str()
+        .or(props["device.nick"].as_str())
+        .or(v["name"].as_str())
+        .unwrap_or("")
+        .into();
+    let active = v["active_profile"].as_str().unwrap_or("").to_string();
+    let mut profiles: Vec<(i64, CardProfile)> = v["profiles"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(name, p)| {
+                    let available = p["available"].as_bool().unwrap_or(true);
+                    let prio = p["priority"].as_i64().unwrap_or(0);
+                    (available || *name == active).then(|| (prio, CardProfile { name: name.clone(), desc: p["description"].as_str().unwrap_or(name).into() }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // выбранный — первым: во всплывашке видны только пять
+    profiles.sort_by(|a, b| (b.1.name == active).cmp(&(a.1.name == active)).then(b.0.cmp(&a.0)).then_with(|| a.1.name.cmp(&b.1.name)));
+    let profiles = profiles.into_iter().map(|(_, p)| p).collect();
+    Card { name: v["name"].as_str().unwrap_or("").into(), desc, active, profiles }
+}
+
 fn defaults() -> (String, String) {
     let info = pactl_json(&["info"]);
     (info["default_sink_name"].as_str().unwrap_or("").to_string(), info["default_source_name"].as_str().unwrap_or("").to_string())
@@ -178,6 +236,7 @@ fn facility(l: &str) -> u8 {
 fn refresh(mut a: AudioState, what: u8) -> AudioState {
     if what & SERVER != 0 {
         (a.sink, a.source) = defaults();
+        a.cards = cards();
     }
     if what & (SINK | SERVER) != 0 {
         a.sinks = sinks();
@@ -263,6 +322,9 @@ pub fn move_stream(idx: u32, sink: &str) {
 }
 pub fn set_port(sink: &str, port: &str) {
     run_pactl(vec!["set-sink-port".into(), sink.into(), port.into()]);
+}
+pub fn set_card_profile(card: &str, profile: &str) {
+    run_pactl(vec!["set-card-profile".into(), card.into(), profile.into()]);
 }
 pub fn set_sink(name: &str) {
     run_pactl(vec!["set-default-sink".into(), name.into()]);
@@ -506,6 +568,19 @@ fn viz_thread(tx: Sender<Msg>) {
 #[cfg(test)]
 mod tests {
     /// наушники не воткнуты — выбирать не из чего; воткнуты — оба разъёма; выбранный виден всегда
+    #[test]
+    fn card_of_the_current_output() {
+        let v = serde_json::json!({"name": "bluez_card.AA_BB", "active_profile": "headset", "properties": {"device.description": "Buds"},
+            "profiles": {"off": {"description": "Off", "priority": 0}, "a2dp": {"description": "A2DP", "priority": 40}, "headset": {"description": "HSP", "priority": 1, "available": false}, "gone": {"priority": 99, "available": false}}});
+        let c = super::card(&v);
+        // выбранный — первым (даже пропавший), недоступные спрятаны
+        assert_eq!(c.profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["headset", "a2dp", "off"]);
+        let mut a = super::AudioState { cards: vec![c], sink: "bluez_output.AA_BB.1".into(), ..Default::default() };
+        assert_eq!(a.card().map(|c| c.desc.as_str()), Some("Buds"));
+        a.sink = "bluez_output.AA_BBC.1".into();
+        assert!(a.card().is_none());
+    }
+
     #[test]
     fn ports_you_can_pick() {
         let sink = |head: &str, active: &str| serde_json::json!({"active_port": active, "ports": [

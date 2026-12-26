@@ -26,10 +26,10 @@ fn is_look(k: &str) -> bool {
         "accent", "palette", "tint", "light", "glass", "lift", "inner", "dim", "blurShell", "blurTerm", "animations", "animSpeed", "animClose", "reveal", "revealGrain", "scanlines", "iconTheme", "iconPixel", "iconTint", "cursor", "cursorSize",
         "preset", "corners", "radius", "shadow", "colors", "anims", "themeGtk4", "kittyPixel",
         "curtainStyle", "curtainCell", "cpuStyle", "tempStyle", "trayMode", "clockDate", "clockSeconds", "taskWidth", "widgets", "widgetContrast", "titlebars", "fetchFull", "winGap", "winLeft", "winRight", "winTop", "winBottom", "winBorder", "winRadius",
-        "mediaViz", "mediaView", "workspaces",
+        "mediaViz", "mediaView", "workspaces", "festive",
     ];
     // barOutputs, dockPins, wallDir, wallSkwd — имена экранов, программы, папки и демон этой машины
-    EXACT.contains(&k) || ((k.starts_with("bar") || k.starts_with("wall") || k.starts_with("font") || k.starts_with("dock")) && !matches!(k, "dockPins" | "wallpaper" | "wallDir" | "wallSkwd" | "barOutputs"))
+    EXACT.contains(&k) || ((k.starts_with("bar") || k.starts_with("wall") || k.starts_with("font") || k.starts_with("dock")) && !matches!(k, "dockPins" | "wallpaper" | "wallOutputs" | "wallDir" | "wallSkwd" | "barOutputs"))
 }
 
 /// ключи, которые никуда не переносятся: откуда обновления и проверяются ли они
@@ -140,7 +140,7 @@ pub fn export(y: &Sty, file: &str, theme: bool) -> i32 {
 }
 
 /// ключи настроек, что запускают команды или ослабляют защиту (локскрин, приватность, службы): только с --yes
-const RUNS: &[&str] = &["customBinds", "binds", "phoneCustom", "lockAfter", "lockSleep", "screenOffAfter", "castHide", "agentNotif", "agentTray"];
+const RUNS: &[&str] = &["customBinds", "flows", "binds", "phoneCustom", "lockAfter", "lockSleep", "screenOffAfter", "castHide", "agentNotif", "agentTray"];
 
 /// какие файлы бывают в полном файле (ровно то, что пишет export) и запускает ли файл команды
 /// имена файлов до 3.0 → нынешние (старый файл настроек тоже импортируется)

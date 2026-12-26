@@ -181,6 +181,19 @@ pub fn conn_toggle(uuid: &str, active: bool, tx: Sender<Msg>, cur: NetState) {
     wifi_cmd(vec!["connection".into(), op.into(), "uuid".into(), uuid.into()], tx, cur);
 }
 
+/// пароль сохранённой сети (для QR): пусто — NetworkManager не отдал или его хранит агент
+pub fn wifi_psk(uuid: &str) -> String {
+    let mut raw = nmcli(&["-s", "-t", "-f", "802-11-wireless-security.psk", "connection", "show", "uuid", uuid]);
+    let psk = raw.lines().find_map(|l| l.strip_prefix("802-11-wireless-security.psk:")).map(unescape_nm).unwrap_or_default();
+    yami_px::ui::wipe(&mut raw);
+    psk
+}
+
+/// VPN и WireGuard среди сохранённых подключений (всплывашка vpn)
+pub fn vpns(s: &NetState) -> impl Iterator<Item = &SavedConn> {
+    s.saved.iter().filter(|c| c.kind == "vpn")
+}
+
 /// автоподключение сохранённого профиля
 pub fn conn_auto(uuid: &str, on: bool, tx: Sender<Msg>, cur: NetState) {
     wifi_cmd(vec!["connection".into(), "modify".into(), "uuid".into(), uuid.into(), "connection.autoconnect".into(), if on { "yes" } else { "no" }.into()], tx, cur);

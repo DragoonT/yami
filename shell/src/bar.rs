@@ -94,11 +94,17 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
         ui.cv.fill(R::new(0, 0, w, H), t.glass_panel());
         // линия — со стороны стола: снизу у верхнего бара, сверху у нижнего
         ui.cv.fill(R::new(0, if low(set) { 0 } else { H - 1 }, w, 1), t.border);
+        if crate::festive::on(st) {
+            crate::festive::garland(ui, R::new(0, if low(set) { 1 } else { H - 1 }, w, 1), false, if low(set) { 1 } else { -1 }, st.garland());
+        }
         w
     } else {
         // плашка: рамка со всех сторон, фаска на углах, жёсткая тень (место под неё — справа и снизу)
         let pw = w - SHADE;
         ui.cv.pxbox(R::new(0, 0, pw, H), &BoxStyle::new(t.glass_panel(), t.border).shadow(SHADE));
+        if crate::festive::on(st) {
+            crate::festive::garland(ui, R::new(2, if low(set) { 1 } else { H - 1 }, pw - 4, 1), false, if low(set) { 1 } else { -1 }, st.garland());
+        }
         pw
     };
 
@@ -568,6 +574,28 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             }
             14
         }
+        "vpn" => {
+            if !measure {
+                let r = R::new(x - 2, 0, 18, H - 1);
+                let hov = ui.hover(r);
+                ui.cv.icon("shield", x, cy - 7, 2, if hov { t.text_hi } else if st.sys.vpn { t.red } else { t.text_faint });
+                ui.zone(r, Act::Popup("vpn"), Cur::Pointer);
+            }
+            14
+        }
+        "newyear" => {
+            // до нового года: виден в декабре и первую неделю января, щелчок — салют
+            let Some(txt) = crate::festive::countdown(&yami_px::time::local_now()) else { return 0 };
+            let tw = ui.w(PX, &txt);
+            if !measure {
+                let r = R::new(x - 2, 0, 22 + tw, H - 1);
+                let hov = ui.hover(r);
+                ui.cv.icon("tree", x, cy - 7, 2, if hov { t.text_hi } else { t.ok });
+                ui.text_in(PX, R::new(x + 18, 0, tw, H - 1), &txt, if hov { t.text_hi } else { t.text });
+                ui.zone(r, Act::Fireworks, Cur::Pointer);
+            }
+            18 + tw
+        }
         "caffeine" => {
             // «не засыпать» (#52): значок чашки + остаток минут, если запущен с таймером (ПКМ)
             let left = st.caffeine.then(|| st.caffeine_until.and_then(|u| u.checked_duration_since(std::time::Instant::now())).map(|d| format!("{}m", d.as_secs().div_ceil(60)))).flatten();
@@ -726,6 +754,9 @@ fn draw_v(ui: &mut Ui, st: &State, out: &str, h: i32) {
         ui.cv.blur_rect(R::new(0, 0, H, h), 0);
         ui.cv.fill(R::new(0, 0, H, h), t.glass_panel());
         ui.cv.fill(R::new(if set.bar_pos == "right" { 0 } else { H - 1 }, 0, 1, h), t.border);
+        if crate::festive::on(st) {
+            crate::festive::garland(ui, R::new(if set.bar_pos == "right" { 1 } else { H - 1 }, 0, 1, h), true, if set.bar_pos == "right" { 1 } else { -1 }, st.garland());
+        }
         h
     } else {
         let ph = h - SHADE;
@@ -1142,6 +1173,17 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
             let c = if hov { t.text_hi } else if st.night.on { t.warn } else { t.text_faint };
             vstack(ui, st, y, "moon", c, "", c, Act::NightToggle, measure)
+        }
+        "vpn" => {
+            let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));
+            let c = if hov { t.text_hi } else if st.sys.vpn { t.red } else { t.text_faint };
+            vstack(ui, st, y, "shield", c, "", c, Act::Popup("vpn"), measure)
+        }
+        "newyear" => {
+            let Some(txt) = crate::festive::countdown(&yami_px::time::local_now()) else { return 0 };
+            let hov = !measure && ui.hover(R::new(x0, y - 2, W, 34));
+            let c = if hov { t.text_hi } else { t.text };
+            vstack(ui, st, y, "tree", if hov { c } else { t.ok }, txt.split(' ').next().unwrap_or(""), c, Act::Fireworks, measure)
         }
         "caffeine" => {
             let hov = !measure && ui.hover(R::new(x0, y - 2, W, 18));

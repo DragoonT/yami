@@ -442,6 +442,13 @@ pub struct Settings {
     pub icon_tint: bool,
     /// свои обои (путь); пусто — пиксельные обои из палитры
     pub wallpaper: String,
+    /// своя картинка у монитора: имя выхода (DP-2, eDP-1) → путь; чего нет — общие обои
+    pub wall_outputs: std::collections::BTreeMap<String, String>,
+    /// украшения (festive.rs): auto — в праздники, on, off
+    pub festive: String,
+    /// что сыплется поверх обоев (festive::FX) и насколько густо, 1–3
+    pub wall_fx: String,
+    pub wall_fx_density: i32,
     /// папка выбора обоев (walls.rs); пусто — ~/Pictures/Wallpapers, папка текущих обоев или ~/Pictures
     pub wall_dir: String,
     /// пикселизация своих обоев: 1 — как есть, дальше клетки крупнее (wall::cell)
@@ -673,6 +680,8 @@ pub struct Settings {
     pub binds: std::collections::BTreeMap<String, String>,
     /// свои команды на сочетания (spawn-sh)
     pub custom_binds: Vec<crate::keys::Custom>,
+    /// правила автоматизации (flow.rs)
+    pub flows: Vec<crate::flow::Flow>,
     /// fastfetch с железом (процессор, видеокарта, память, диск, экран); иначе — короткий
     pub fetch_full: bool,
     /// раскладки xkb через запятую («us,ru»); пусто — по языкам системы (keys::auto_layout)
@@ -768,7 +777,7 @@ fn group(m: &str) -> i32 {
         "workspaces" => 1,
         "mode" => 2,
         "tray" => 3,
-        "net" | "netspeed" | "bt" | "phone" | "kb" | "cpu" | "ram" | "swap" | "temp" | "bat" | "profile" | "night" | "caffeine" | "privacy" => 4,
+        "net" | "netspeed" | "vpn" | "bt" | "phone" | "kb" | "cpu" | "ram" | "swap" | "temp" | "bat" | "profile" | "night" | "caffeine" | "newyear" | "privacy" => 4,
         "vol" | "media" => 5,
         "clock" | "notif" | "settings" | "power" => 6,
         _ => 7,
@@ -784,6 +793,7 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("tray", "трей"),
     ("net", "сеть"),
     ("netspeed", "скорость сети"),
+    ("vpn", "vpn"),
     ("bt", "bluetooth"),
     ("phone", "телефон"),
     ("kb", "раскладка"),
@@ -800,6 +810,7 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
     ("profile", "профиль питания"),
     ("night", "ночной свет"),
     ("caffeine", "не засыпать"),
+    ("newyear", "до нового года"),
     ("privacy", "приватность"),
     ("clock", "часы"),
     ("drawer", "свернуть модули"),
@@ -851,6 +862,7 @@ pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("win_right", 0, 128, 2),
     ("win_top", 0, 128, 2),
     ("win_bottom", 0, 128, 2),
+    ("wall_fx_density", 1, 3, 1),
     ("bar_pad_l", 0, 64, 2),
     ("bar_pad_r", 0, 64, 2),
     ("bar_gap", 0, 32, 2),
@@ -936,6 +948,10 @@ impl Default for Settings {
             icon_pixel: true,
             icon_tint: false,
             wallpaper: String::new(),
+            wall_outputs: Default::default(),
+            festive: "auto".into(),
+            wall_fx: "off".into(),
+            wall_fx_density: 2,
             wall_dir: String::new(),
             wall_pixel: 1,
             wall_kanji: true,
@@ -1064,6 +1080,7 @@ impl Default for Settings {
             widget_contrast: true,
             binds: Default::default(),
             custom_binds: vec![],
+            flows: vec![],
             fetch_full: false,
             kb_layout: String::new(),
             kb_switch: "grp:alt_shift_toggle".into(),
@@ -1301,6 +1318,7 @@ impl Settings {
             self.cut_tier = "normal".into();
         }
         self.cut_over.retain(|k, _| !k.is_empty() && k.len() <= 64 && !k.chars().any(char::is_control));
+        self.wall_outputs.retain(|k, v| !v.trim().is_empty() && !k.is_empty() && k.len() <= 32 && k.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) && !v.chars().any(char::is_control));
         self.bar_outputs.dedup();
         self.bar_outputs.truncate(16);
         self.cursor_size = self.cursor_size.clamp(16, 96);
@@ -1367,6 +1385,7 @@ impl Settings {
         self.binds.retain(|_, k| k.is_empty() || crate::keys::key_ok(k));
         self.custom_binds.retain(|c| c.key.is_empty() || crate::keys::key_ok(&c.key));
         self.custom_binds.truncate(crate::keys::MAX_CUSTOM);
+        crate::flow::sanitize(&mut self.flows);
         // модули-скрипты: только имя файла в ~/.config/yami/scripts; «rec» (повтор) убран
         for l in [&mut self.bar_left, &mut self.bar_center, &mut self.bar_right] {
             l.retain(|m| m != "rec" && m.strip_prefix("x:").is_none_or(crate::plugins::name_ok));
@@ -1397,6 +1416,12 @@ impl Settings {
         }
         if !crate::notif::OSD_POS.iter().any(|(k, _)| *k == self.osd_pos) {
             self.osd_pos = "bottom".into();
+        }
+        if !crate::festive::MODES.iter().any(|(k, _)| *k == self.festive) {
+            self.festive = "auto".into();
+        }
+        if !crate::festive::FX.iter().any(|(k, _)| *k == self.wall_fx) {
+            self.wall_fx = "off".into();
         }
         if !crate::wall::SCHEMES.iter().any(|x| x.0 == self.wall_scheme) {
             self.wall_scheme = "tonal".into();
@@ -1497,6 +1522,7 @@ impl Settings {
     /// число в своих пределах (NUMS): в JSON руками можно вписать что угодно
     pub fn num(&self, k: &str) -> i32 {
         let v = match k {
+            "wall_fx_density" => self.wall_fx_density,
             "bar_pad_l" => self.bar_pad_l,
             "bar_pad_r" => self.bar_pad_r,
             "bar_gap" => self.bar_gap,
@@ -1530,6 +1556,7 @@ impl Settings {
         let Some(&(_, lo, hi, step)) = NUMS.iter().find(|n| n.0 == k) else { return };
         let v = (self.num(k) + d * step).clamp(lo, hi);
         match k {
+            "wall_fx_density" => self.wall_fx_density = v,
             "bar_pad_l" => self.bar_pad_l = v,
             "bar_pad_r" => self.bar_pad_r = v,
             "bar_gap" => self.bar_gap = v,

@@ -52,6 +52,22 @@ pub fn source(st: &State) -> Option<PathBuf> {
     }
 }
 
+/// wallOutputs: монитору — пиксельные обои из палитры, хотя у остальных картинка
+pub const PIXEL: &str = "pixel";
+
+/// картинка этого монитора: своя (другой размер, масштаб или wallOutputs) или общая
+pub fn shown<'a>(st: &'a State, out: &str) -> Option<&'a std::rc::Rc<Img>> {
+    st.wall_by.get(out).or(st.wall.as_ref())
+}
+
+/// мониторы, известные композитору: им можно дать свою картинку
+pub fn outputs(st: &State) -> Vec<String> {
+    let mut v: Vec<String> = st.niri.ws.iter().map(|w| w.output.clone()).filter(|o| !o.is_empty()).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
 /// акцент берётся из картинки: «палитра из обоев», если палитру не ведёт skwd-wall
 fn accent_from_image(s: &Settings) -> bool {
     s.wall_accent && !(s.wall_skwd && s.wall_skwd_colors)
@@ -104,6 +120,19 @@ impl Job {
             scheme: s.wall_scheme.clone(),
             ramp: [t.bg.0, t.dim.0, t.blood.0, t.red.0, t.ember.0, t.text.0],
         }
+    }
+
+    /// w×h — физические пиксели монитора с масштабом k: клетки остаются той же величины на глаз
+    fn scaled(mut self, k: f64) -> Job {
+        if self.cell > 1 {
+            self.cell = ((self.cell as f64 * k).round() as u32).max(1);
+        }
+        self
+    }
+
+    /// та же картинка годится: сгенерированная от размера монитора не зависит
+    fn same(&self, o: &Job) -> bool {
+        self.own == o.own && self.path == o.path && (!self.own || (self.w, self.h, self.cell) == (o.w, o.h, o.cell))
     }
 
     pub fn key(&self) -> String {
@@ -330,16 +359,19 @@ pub fn cover(ui: &mut Ui, img: &Img, w: i32, h: i32) {
     yami_px::face::cover(ui, img, w, h);
 }
 
-pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
+/// w×h — физические пиксели, k — сколько их в логическом
+pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32, k: f32) {
     let t = ui.t;
     ui.cv.fill(R::new(0, 0, w, h), t.bg);
-    if let Some(img) = &st.wall {
+    if let Some(img) = shown(st, out) {
         cover(ui, img, w, h);
     }
     if st.set.wall_kanji {
-        let face = font::jp(32);
+        let px = |v: i32| (v as f32 * k).round() as i32;
+        // шрифт пиксельный: кегль кратен 16, иначе клетки поплывут
+        let face = font::jp((px(32) as f32 / 16.0).round().max(1.0) as u16 * 16);
         let kw = ui.w(face, "闇");
-        ui.text(face, w - 40 - kw, h - 32 - ui.f.line(face), "闇", t.red.fade(0.45));
+        ui.text(face, w - px(40) - kw, h - px(32) - ui.f.line(face), "闇", t.red.fade(0.45));
     }
 }
 
@@ -357,6 +389,37 @@ pub(crate) fn preview(ui: &mut Ui, st: &State, pv: R) {
         ui.cv.image_scaled(img, R::new(inner.x + (inner.w - dw) / 2, inner.y + (inner.h - dh) / 2, dw, dh), 1.0);
     }
     ui.cv.pop_clip();
+}
+
+/// мониторов больше одного: каждому можно дать свою картинку (идея — из Hikari)
+fn tab_outputs(ui: &mut Ui, st: &State, b: R, y: i32) -> i32 {
+    let outs = outputs(st);
+    if outs.len() < 2 || st.set.wall_skwd {
+        return y;
+    }
+    let t = ui.t;
+    let mut y = title(ui, b.x, y, b.w, "по мониторам");
+    let (pw, rw) = (ui.w(PX, "своя картинка…") + 44, ui.w(PX, "как везде") + 20);
+    for (i, o) in outs.iter().enumerate() {
+        let r = R::new(b.x, y, b.w, 34);
+        ui.cv.fill(r, t.surface);
+        ui.cv.icon("screen", r.x + 10, r.cy() - 7, 2, t.text_dim);
+        let own = st.set.wall_outputs.get(o);
+        let nw = ui.cv.text_in(ui.f, PX, R::new(r.x + 34, r.y, 90, r.h), o, t.text);
+        let name = own.map(|p| if p == PIXEL { crate::i18n::tr("пиксельные").to_string() } else { Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() });
+        let right = r.right() - pw - 6 - if own.is_some() { rw + 6 } else { 0 };
+        let nr = R::new(r.x + 34 + nw + 12, r.y, right - r.x - 34 - nw - 20, r.h);
+        match &name {
+            Some(n) => ui.cv.text_in(ui.f, PX, nr, n, t.text_dim),
+            None => ui.text_in(PX, nr, "как везде", t.text_faint),
+        };
+        if own.is_some() {
+            ui.button(R::new(right, r.y + 4, rw, 26), "как везде", "", Tone::Ghost, false, true, Act::SWallOut(i, false));
+        }
+        ui.button(R::new(r.right() - pw - 4, r.y + 4, pw, 26), "своя картинка…", "folder", Tone::Plain, false, true, Act::SWallOut(i, true));
+        y += 38;
+    }
+    y + 6
 }
 
 pub fn tab(ui: &mut Ui, st: &State, b: R) {
@@ -426,6 +489,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     }
     ui.button(R::new(bx, y + 2, pw, 26), "выбрать папку…", "folder", Tone::Plain, false, st.mods_here.files, Act::SWall("dir"));
     y += 44;
+    y = tab_outputs(ui, st, b, y);
     y = title(ui, b.x, y, b.w, "как показывать");
     opt_btn(ui, R::new(b.x, y, half, 26), "подгонка", name_of(FITS, &s.wall_fit), Act::SWall("fit"));
     opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "окраска", name_of(TONES, &s.wall_tone), Act::SWall("tone"));
@@ -538,6 +602,14 @@ fn draw_depth_preview(ui: &mut Ui, st: &State, pv: R, behind: bool) {
 }
 
 impl App {
+    /// размер монитора в физических пикселях и масштаб: по нему и режутся обои
+    pub(crate) fn output_phys(&self, out: &str) -> (i32, i32, f64) {
+        let (w, h) = self.output_size(out);
+        let k = self.surfs.values().find(|s| s.kind == SKind::Wall && s.output == out && s.viewport.is_some()).map_or(1.0, |s| s.scale);
+        let (w, h) = crate::gfx::phys(w, h, k);
+        (w, h, k)
+    }
+
     /// пересчитать обои, если изменилось то, от чего они зависят (настройки, палитра, файл,
     /// размер экрана). Пока тянут ползунок обоев — ждём, когда отпустят.
     pub fn sync_wall(&mut self) {
@@ -548,12 +620,31 @@ impl App {
             self.wall_kanji = self.st.set.wall_kanji;
             self.dirty(&SKind::Wall);
         }
-        let (w, h) = self.output_size(&self.focus_out());
-        let job = Job::new(&self.st.set, &self.st.t, w, h, source(&self.st));
+        let focus = self.focus_out();
+        let (w, h, k) = self.output_phys(&focus);
+        let job = Job::new(&self.st.set, &self.st.t, w, h, source(&self.st)).scaled(k);
         let key = job.key();
+        // мониторы, которым общая картинка не подходит; одинаковые готовятся один раз
+        let mut by: Vec<(Vec<String>, Job)> = vec![];
+        for out in self.output_names() {
+            let src = match self.st.set.wall_outputs.get(&out).filter(|_| !self.st.set.wall_skwd) {
+                Some(p) if p == PIXEL => None,
+                Some(p) => Some(yami_px::paths::expand(p)),
+                None => source(&self.st),
+            };
+            let (w, h, k) = self.output_phys(&out);
+            let j = Job::new(&self.st.set, &self.st.t, w, h, src).scaled(k);
+            if j.same(&job) {
+                continue;
+            }
+            match by.iter_mut().find(|x| x.1.same(&j)) {
+                Some(x) => x.0.push(out),
+                None => by.push((vec![out], j)),
+            }
+        }
         // и обои экрана входа: сменили их вид — пересчитать, даже если стол прежний
         let lmode = crate::login::wall_mode(&self.st.set);
-        let full = format!("{key}|{lmode}");
+        let full = by.iter().fold(format!("{key}|{lmode}"), |a, (o, j)| format!("{a}|{}={}", o.join(","), j.key()));
         if full == self.wall_key {
             return;
         }
@@ -565,6 +656,7 @@ impl App {
         struct Req {
             n: u64,
             job: Job,
+            by: Vec<(Vec<String>, Job)>,
             key: String,
             lmode: String,
             ljob: Option<Job>,
@@ -589,7 +681,8 @@ impl App {
                 let (img, accent) = prepare(&req.job);
                 // экрану входа — та же картинка (или своя: greetWall); PNG пишется уже после отправки
                 let login = if req.lmode == "desktop" && crate::login::wanted(&req.key) { img.clone() } else { None };
-                let _ = req.tx.send(Msg::Wall(req.n, img, accent));
+                let by = req.by.into_iter().filter_map(|(o, j)| prepare(&j).0.map(|i| (o, i))).collect();
+                let _ = req.tx.send(Msg::Wall(req.n, img, accent, by));
                 if let Some(i) = login {
                     crate::login::wall(&i, &req.key);
                 } else if req.lmode != "desktop" {
@@ -599,13 +692,18 @@ impl App {
             s
         });
         let (mu, cv) = &**slot;
-        *mu.lock().unwrap_or_else(|e| e.into_inner()) = Some(Req { n, job, key, lmode: lmode.to_string(), ljob, tx });
+        *mu.lock().unwrap_or_else(|e| e.into_inner()) = Some(Req { n, job, by, key, lmode: lmode.to_string(), ljob, tx });
         cv.notify_one();
     }
 
-    pub fn wall_ready(&mut self, n: u64, img: Option<Img>, accent: Option<u32>) {
+    pub fn wall_ready(&mut self, n: u64, img: Option<Img>, accent: Option<u32>, by: Vec<(Vec<String>, Img)>) {
         if n != self.wall_job {
             return;
+        }
+        self.st.wall_by.clear();
+        for (outs, i) in by {
+            let i = std::rc::Rc::new(i);
+            self.st.wall_by.extend(outs.into_iter().map(|o| (o, i.clone())));
         }
         self.st.wall = img.map(std::rc::Rc::new);
         self.st.wall_parked = false;
@@ -642,15 +740,24 @@ impl App {
     /// блокировки и шторки. Полную пересчитывает wall_need, когда она снова нужна
     pub fn wall_park(&mut self) {
         let Some(img) = self.st.wall.as_ref() else { return };
-        if self.st.wall_parked || self.st.locked || self.st.curtain.is_some() || img.w.max(img.h) <= PARK {
+        let big = img.w.max(img.h) > PARK;
+        if self.st.wall_parked || self.st.locked || self.st.curtain.is_some() || (!big && self.st.wall_by.is_empty()) {
             return;
         }
         // пока обои не показаны (буфер ещё свой) или их только что сменили — рано
         if self.wall_at.elapsed().as_secs() < 20 || self.surfs.values().any(|s| s.kind == SKind::Wall && (s.dirty || s.pool.is_some())) {
             return;
         }
-        let small = shrink(img, PARK);
-        self.st.wall = Some(std::rc::Rc::new(small));
+        if big {
+            let small = shrink(img, PARK);
+            self.st.wall = Some(std::rc::Rc::new(small));
+        }
+        // у мониторов со своей картинкой остаётся её уменьшенная копия: первый кадр замка, замер под виджетами
+        let own = &self.st.set.wall_outputs;
+        self.st.wall_by.retain(|o, _| own.contains_key(o));
+        for i in self.st.wall_by.values_mut() {
+            *i = std::rc::Rc::new(shrink(i, PARK));
+        }
         self.st.wall_parked = true;
         yami_px::trim_heap();
     }
@@ -666,6 +773,23 @@ impl App {
         self.sync_wall();
     }
 
+    /// своя картинка монитора (пусто — снова общие обои); файл не читается — остаётся как было
+    pub fn set_wall_on(&mut self, out: &str, p: &str) {
+        let p = p.trim();
+        if p.is_empty() {
+            self.st.set.wall_outputs.remove(out);
+        } else if p == PIXEL {
+            self.st.set.wall_outputs.insert(out.to_string(), p.to_string());
+        } else {
+            let p = yami_px::paths::expand(p);
+            if !p.is_file() || !decodable(&p) || !self.output_names().iter().any(|o| o == out) {
+                return;
+            }
+            self.st.set.wall_outputs.insert(out.to_string(), p.to_string_lossy().to_string());
+        }
+        self.settings_changed();
+    }
+
     /// новый путь (пусто — пиксельные из палитры): из настроек, IPC и диалога выбора
     pub fn set_wall(&mut self, p: &str) {
         let p = p.trim();
@@ -677,6 +801,16 @@ impl App {
     }
 
     pub fn wall_click(&mut self, a: &Act) -> bool {
+        if let Act::SWallOut(i, pick) = a {
+            if let Some(o) = outputs(&self.st).get(*i).cloned() {
+                if *pick {
+                    self.walls_open_for(o);
+                } else {
+                    self.set_wall_on(&o, "");
+                }
+            }
+            return true;
+        }
         let Act::SWall(k) = a else { return false };
         let s = &mut self.st.set;
         match *k {

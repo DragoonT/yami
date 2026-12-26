@@ -436,6 +436,10 @@ impl App {
                     s.bar_sep_color = cycle(&[("border", ""), ("accent", ""), ("dim", "")], &s.bar_sep_color).into();
                     self.settings_changed();
                 }
+                "festive" => {
+                    s.festive = cycle(crate::festive::MODES, &s.festive).into();
+                    self.settings_changed();
+                }
                 "reveal" => {
                     s.reveal = cycle(&[("dither", ""), ("scan", ""), ("noise", ""), ("wipe", ""), ("blocks", ""), ("fade", ""), ("none", "")], &s.reveal).into();
                     self.settings_changed();
@@ -804,7 +808,11 @@ impl App {
                 self.st.set.dock_pins.retain(|p| *p != id);
                 self.settings_changed();
             }
+            Act::Flow(op, i) => self.flow_click(op, *i),
             Act::SField(k) => {
+                if *k != "flow" {
+                    self.flow_commit();
+                }
                 self.st.field_focus = Some(k);
                 if *k == "float_apps" && self.st.float_field.text.is_empty() {
                     let p = self.st.set.float_apps.clone();

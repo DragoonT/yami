@@ -182,20 +182,19 @@ pub fn style(ui: &mut Ui, st: &State, b: R) {
         ui.zone(r, act, Cur::Pointer);
     }
     y += 72;
-    // палитры-пресеты одним рядом
+    // палитры-пресеты по пять в ряд
     y = title(ui, b.x, y, b.w, "палитра");
-    let n = PRESETS.len() as i32;
-    let pw = (b.w - (n - 1) * 8) / n;
+    let pw = (b.w - 4 * 8) / 5;
     for (i, p) in PRESETS.iter().enumerate() {
-        let r = R::new(b.x + i as i32 * (pw + 8), y, pw, 72);
+        let r = R::new(b.x + i as i32 % 5 * (pw + 8), y + i as i32 / 5 * 46, pw, 40);
         let (on, hov) = (s.accent.is_empty() && s.palette == p.id, ui.hover(r));
         ui.cv.pxbox(r, &BoxStyle::new(if on { t.surface_hi } else { t.surface }, if on { t.red } else if hov { t.ember } else { t.border }).shadow(2));
         let c = crate::gfx::C(0xff000000 | p.accent);
-        ui.cv.pxbox(R::new(r.x + 8, r.y + 8, r.w - 16, 34), &BoxStyle::new(c, c.lerp(crate::theme::WHITE, 0.3)).bevel(true));
-        ui.text_center(PX, R::new(r.x, r.y + 46, r.w, 20), p.name, if on { t.text_hi } else { t.text_dim });
+        ui.cv.pxbox(R::new(r.x + 8, r.y + 8, 24, 24), &BoxStyle::new(c, c.lerp(crate::theme::WHITE, 0.3)).bevel(true));
+        ui.text_in(PX, R::new(r.x + 40, r.y, r.w - 46, r.h), p.name, if on { t.text_hi } else { t.text_dim });
         ui.zone(r, Act::SPreset(i), Cur::Pointer);
     }
-    y += 84;
+    y += PRESETS.len().div_ceil(5) as i32 * 46 + 4;
     let ph = if s.wall_skwd && s.wall_skwd_colors { "палитру ведёт skwd-wall" } else { "акцент берётся из картинки" };
     ui.toggle(R::new(b.x, y, b.w, 40), "палитра из обоев", ph, s.wall_accent, Act::SWall("accent"));
 }

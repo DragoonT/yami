@@ -76,6 +76,8 @@ const TARGETS: &[&str] = &[
     "popup:media-none",
     "popup:net",
     "popup:wifi",
+    "popup:wifi-qr",
+    "popup:vpn",
     "popup:bt",
     "popup:privacy",
     "popup:control",
@@ -131,6 +133,14 @@ const TARGETS: &[&str] = &[
     "settings:bar-drag",
     "settings:keys",
     "settings:games",
+    "settings:fx",
+    "settings:flow",
+    "fx:snow",
+    "fx:rain",
+    "fx:leaves",
+    "fx:sakura",
+    "fx:fireflies",
+    "fx:fireworks",
     "settings:fonts",
     "settings:terminal",
     "settings:keys-rec",
@@ -188,6 +198,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut defaults = false;
     let mut fit = false;
     let mut mode: Option<bool> = None;
+    let mut font = String::new();
     let mut targets: Vec<String> = vec![];
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -197,10 +208,11 @@ pub fn run(args: &[String]) -> i32 {
             "--defaults" => defaults = true,
             "--fit" => fit = true,
             "--theme" => mode = it.next().map(|m| m == "light"),
+            "--font" => font = it.next().cloned().unwrap_or_default(),
             "--transparent" => CLEAR.store(true, std::sync::atomic::Ordering::Relaxed),
             "--dry" => DRY.store(true, std::sync::atomic::Ordering::Relaxed),
             "-h" | "--help" | "list" => {
-                println!("yami-shell shot [TARGET…] [--lang CODE] [--defaults] [--fit] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
+                println!("yami-shell shot [TARGET…] [--lang CODE] [--font FAMILY] [--defaults] [--fit] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
                 return 0;
             }
             t if TARGETS.contains(&t) => targets.push(t.to_string()),
@@ -220,6 +232,10 @@ pub fn run(args: &[String]) -> i32 {
     let mut set = if defaults { Settings::default() } else { Settings::load() };
     if !lang.is_empty() {
         set.lang = lang;
+    }
+    // вёрстка со своим шрифтом шелла (#85)
+    if !font.is_empty() {
+        set.font_shell = font;
     }
     if let Some(l) = mode {
         set.light = l;
@@ -541,6 +557,10 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.stab = "updates";
                 st.upd = crate::update::Upd::mock(arg);
             }
+            if arg == "flow" {
+                let f = |when: &str, arg: &str, act: &str, val: &str| crate::flow::Flow { when: when.into(), arg: arg.into(), act: act.into(), val: val.into(), ..Default::default() };
+                st.set.flows = vec![f("time", "22:00-07:00", "night", ""), f("app", "obs*", "dnd", ""), f("battery", "30", "saver", ""), f("time", "ночью", "run", "")]; // i18n-ok
+            }
             if let Some(k) = arg.strip_prefix("keys-") {
                 // запись сочетания в разгаре; свои команды с одной записью
                 st.stab = "keys";
@@ -617,8 +637,9 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.sys.bat = Some(crate::sys::Bat { pct: 47, charging: false, plugged: false, mins: Some(137), charge_limit: Some(80), health: Some(94) });
                 st.bat_hist = crate::bathist::BatHistory::mock(crate::bathist::now_unix());
             }
-            if arg == "net" || arg == "wifi" {
+            if arg == "net" || arg.starts_with("wifi") || arg == "vpn" {
                 mock_net(st, arg == "wifi");
+                st.wifi_qr = (arg == "wifi-qr").then(|| ("home".into(), crate::qr::Qr::new(b"WIFI:T:WPA;S:home;P:correct horse battery;;")));
             }
             if arg == "bt" {
                 mock_bt(st);
@@ -683,7 +704,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             // страница панели управления (#39): Wi-Fi со стрелкой назад
             let page = arg == "control-net";
             let arg = if page { "net" } else if arg.starts_with("media") { "media" } else if arg.starts_with("control") { "control" } else if arg.starts_with("phone") { "phone" } else if arg.starts_with("bright") { "bright" } else { arg };
-            let k = crate::popups::KINDS.iter().copied().find(|k| *k == arg).unwrap_or(if arg == "wifi" { "net" } else { "cal" });
+            let k = crate::popups::KINDS.iter().copied().find(|k| *k == arg).unwrap_or(if arg.starts_with("wifi") { "net" } else { "cal" });
             st.popup = Some(Popup { kind: k, at: (String::new(), 0, 0), back: page.then_some("control") });
             crate::popups::size(k, st)
         }
@@ -778,6 +799,11 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             let rows = (n + 9) / 10;
             (760, 28 + rows * 78)
         }
+        "fx" => {
+            st.set.wall_fx = arg.into();
+            st.wall = crate::wall::prepare(&crate::wall::Job::new(&st.set, &st.t, 1280, 720, None)).0.map(std::rc::Rc::new);
+            (1280, 720)
+        }
         "desktop" => {
             st.set.desk_icons = true;
             if st.wall.is_none() {
@@ -832,7 +858,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             "bar" => {
                 // боковой — столбец уже обоев: под ним просто стол, без кандзи обоев
                 if !crate::bar::vert(&st.set) {
-                    crate::wall::draw(&mut ui, st, w, h);
+                    crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 }
                 yami_px::gfx::text_layer();
                 if crate::bar::vert(&st.set) {
@@ -859,7 +885,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             "menu" => crate::menu::draw(&mut ui, st, w, h),
             "widget" => crate::widgets::draw(&mut ui, st, 900, w, h),
             "grid" => {
-                crate::wall::draw(&mut ui, st, w, h);
+                crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 yami_px::gfx::text_layer();
                 crate::widgets::draw_grid(&mut ui, st, w, h);
                 ui.cv.ox = (w - crate::widgets::EDITBAR_W) / 2;
@@ -870,12 +896,12 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             }
             "notif" => crate::notif::draw(&mut ui, st, w, h),
             "osd" => crate::notif::draw_osd(&mut ui, st, w, h),
-            "lock" => crate::lock::draw(&mut ui, st, w, h, true),
+            "lock" => crate::lock::draw(&mut ui, st, "", w, h, true),
             "curtain" if arg == "badge" => crate::curtain::draw_badge(&mut ui, w, h),
             "curtain" => crate::curtain::draw(&mut ui, st, "shot", w, h),
             "dock" => crate::dock::draw(&mut ui, st, w, h),
             "desktop" => {
-                crate::wall::draw(&mut ui, st, w, h);
+                crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 yami_px::gfx::text_layer();
                 crate::desktop::draw(&mut ui, st, "", w, h);
             }
@@ -889,6 +915,18 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 crate::titles::draw(&mut ui, st, 2, 616, crate::titles::title_h(st));
                 ui.cv.ox = 0;
                 ui.cv.oy = 0;
+            }
+            "fx" => {
+                crate::wall::draw(&mut ui, st, "", w, h, 1.0);
+                if arg == "fireworks" {
+                    let mut s = crate::festive::Show::new(w, h);
+                    (0..90).for_each(|_| s.step());
+                    s.paint(&mut ui);
+                } else if let Some(k) = crate::festive::kind(st) {
+                    let mut f = crate::festive::Field::new(k, w, h, 3);
+                    (0..3000).for_each(|_| f.step());
+                    f.paint(&mut ui.cv, &st.t);
+                }
             }
             "maskedit" => crate::maskedit::draw(&mut ui, st, w, h),
             "icons" => icons_grid(&mut ui, st),
@@ -1043,15 +1081,16 @@ fn mock_audio(st: &mut State) {
     use crate::audio::{AudioState, Dev, Port, Stream};
     let dev = |idx: u32, n: &str, d: &str| Dev { idx, name: n.into(), desc: d.into(), vol: 0.6, ..Default::default() };
     let port = |n: &str, d: &str| Port { name: n.into(), desc: d.into() };
-    let card = Dev { ports: vec![port("analog-output-lineout", "Line Out"), port("analog-output-headphones", "Headphones")], port: "analog-output-lineout".into(), ..dev(1, "speakers", "Built-in Audio Analog Stereo") };
+    let card = Dev { ports: vec![port("analog-output-lineout", "Line Out"), port("analog-output-headphones", "Headphones")], port: "analog-output-lineout".into(), ..dev(1, "alsa_output.pci-0.stereo", "Built-in Audio Analog Stereo") };
     st.audio = AudioState {
         ready: true,
         volume: 0.62,
-        sink: "speakers".into(),
+        sink: "alsa_output.pci-0.stereo".into(),
         sinks: vec![card, dev(2, "hdmi", "HDMI / DisplayPort")],
         source: "usb-mic".into(),
         sources: vec![dev(10, "built-in", "Built-in Audio Analog Stereo"), dev(11, "usb-mic", "USB Microphone")],
         mic: 0.8,
+        cards: vec![crate::audio::Card { name: "alsa_card.pci-0".into(), desc: "Built-in Audio".into(), active: "hifi".into(), profiles: ["hifi", "pro-audio", "off"].map(|n| crate::audio::CardProfile { name: n.into(), desc: n.into() }).to_vec() }],
         streams: vec![
             Stream { idx: 1, sink: 1, app: "mpv".into(), title: "Pixel Rain".into(), icon: "mpv".into(), vol: 1.0, muted: false },
             Stream { idx: 2, sink: 2, app: "Firefox".into(), title: "YouTube".into(), icon: "firefox".into(), vol: 0.72, muted: false },

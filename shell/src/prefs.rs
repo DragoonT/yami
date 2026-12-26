@@ -94,6 +94,7 @@ impl App {
         self.side_sync();
         crate::agents::write_portals(&self.st.set);
         self.sync_wall();
+        self.fx_sync();
         crate::keys::write(&self.st.set);
         crate::login::publish(&self.st.set);
         self.setup_idle();

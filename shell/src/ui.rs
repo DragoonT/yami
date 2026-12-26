@@ -79,6 +79,13 @@ pub enum Act {
     Curtain,
     /// вкладка «обои» (wall.rs)
     SWall(&'static str),
+    /// своя картинка монитора (номер в wall::outputs): выбрать или вернуть общую
+    SWallOut(usize, bool),
+    /// эффект поверх обоев (номер в festive::FX) и салют
+    /// правило автоматизации: что сделать и с каким
+    Flow(&'static str, usize),
+    WallFx(usize),
+    Fireworks,
     /// редактор вырезки объекта для часов за объектом (maskedit.rs)
     MaskCanvas,
     MaskOp(&'static str),
@@ -140,6 +147,8 @@ pub enum Act {
     Sink(String),
     /// разъём выхода (выход, разъём): колонки или наушники одной карты
     SinkPort(String, String),
+    /// профиль звуковой карты (карта, профиль)
+    CardProfile(String, String),
     /// микрофон по умолчанию (всплывашка звука, #10)
     Source(String),
     MicSlider,
@@ -162,6 +171,8 @@ pub enum Act {
     WifiRescan,
     /// сохранённый профиль сети: подключить/отключить, автоподключение, забыть (nettab.rs)
     NetConn(String, bool),
+    /// показать или спрятать QR текущей сети Wi-Fi
+    WifiQr,
     NetAuto(String, bool),
     NetForget(String),
     BtPower(bool),

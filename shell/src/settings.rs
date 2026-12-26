@@ -45,6 +45,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
             tab("wall", "обои", "image", "обои картинка фон папка миниатюры skwd skwd-wall видео обвести маска циферблат глубина объект wallpaper background image folder thumbnails picker video trace mask depth clock subject papel parede imagem fundo pasta miniaturas seletor vídeo", crate::wall::tab), // i18n-ok
             tab("look", "вид", "eye", "пиксельность пиксели лёгкий режим слабый тормозит виртуалка эффекты развёртка размытие значки иконки курсор pixel pixelation lite slow lag vm animation effects reveal scanlines blur icons cursor visual aparência pixels pixelização leve lento animação efeitos desfoque ícones cursor", tab_look), // i18n-ok
             tab("anim", "анимации", "spark", "анимации появление закрытие скорость длительность узор дизеринг развёртка шум диагональ блоки плавно сразу движение animations reveal open close speed duration pattern dither fade motion animações abrir fechar velocidade duração padrão movimento", crate::animtab::tab), // i18n-ok
+            tab("fx", "эффекты", "snow", "эффекты праздник новый год гирлянда снег снегопад дождь листья сакура светлячки салют обои погода сезон festive holiday new year garland snow rain leaves fireflies fireworks weather season effects efeitos festa ano novo neve chuva folhas fogos estação", crate::festive::tab), // i18n-ok
             tab("fonts", "шрифты", "text", "шрифт размер браузер fonts size browser fonte fontes tamanho navegador", crate::fonttab::tab), // i18n-ok
             tab("terminal", "терминал", "term", "терминал китти фастфетч kitty fastfetch terminal pixel", crate::fonttab::terminal_tab), // i18n-ok
         ],
@@ -82,6 +83,7 @@ pub const GROUPS: &[(&str, &[Tab])] = &[
         "система",
         &[
             tab("system", "система", "gear", "система язык сон блокировка ожидание ночной свет конфиг config system language idle sleep lock night light sistema idioma língua português brasileiro brasil suspender bloqueio inatividade luz noturna", tab_system), // i18n-ok
+            tab("flow", "автоматизация", "rotate", "автоматизация правила расписание когда сценарий время ночью батарея игра запуск программа automation rules schedule flow when night battery game autostart automação regras horário bateria jogo", crate::flow::tab), // i18n-ok
             tab("notif", "уведомления", "bell", "уведомления не беспокоить место история osd громкость яркость notifications do not disturb position history osd volume brightness notificações notificação perturbe posição histórico volume brilho", tab_notif), // i18n-ok
             tab("agents", "службы", "shield", "службы трей polkit порталы флешки телефоны автоподключение обложки тексты погода services tray portals automount drives phones covers lyrics weather serviços serviço bandeja portais discos telefones montagem capas letras clima", crate::agents::tab), // i18n-ok
             tab("login", "экран входа", "lock", "экран входа вход логин greetd пользователи пароль numlock вуаль менеджер входа login screen greeter display manager users password numlock veil tela de login entrada greetd usuários senha numlock véu gerenciador de login", crate::login::tab), // i18n-ok
@@ -365,7 +367,10 @@ impl App {
             match e.keysym {
                 Keysym::Escape => {
                     self.st.field_focus = None;
-                    if f == "set_search" {
+                    if f == "flow" {
+                        self.st.flow_at = None;
+                        self.st.flow_field.clear();
+                    } else if f == "set_search" {
                         self.st.set_search.clear();
                         self.st.stab_scroll = 0;
                     } else if f == "wifi" {
@@ -382,6 +387,8 @@ impl App {
                             self.tab_probe();
                         }
                         self.st.field_focus = None;
+                    } else if f == "flow" {
+                        self.flow_commit();
                     } else if f == "hex" {
                         self.apply_hex();
                     } else if f == "wifi" {
@@ -435,6 +442,7 @@ impl App {
                             self.st.stab_scroll = 0;
                             &mut self.st.set_search
                         }
+                        "flow" => &mut self.st.flow_field,
                         "hex" => &mut self.st.hex,
                         "shot_dir" => &mut self.st.shot_field,
                         "float_apps" => &mut self.st.float_field,

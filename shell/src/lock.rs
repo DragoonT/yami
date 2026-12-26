@@ -8,7 +8,7 @@ use crate::gfx::BoxStyle;
 use std::time::Instant;
 use crate::app::*;
 use crate::gfx::{Canvas, R};
-use crate::ui::{Act, Cur, Ui};
+use crate::ui::{Act, Cur, Tone, Ui};
 
 use smithay_client_toolkit::{
     seat::keyboard::{KeyEvent, Keysym},
@@ -17,10 +17,10 @@ use smithay_client_toolkit::{
 use wayland_client::protocol::wl_shm;
 
 
-pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, main: bool) {
+pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32, main: bool) {
     let t = ui.t;
     // то же лицо, что у экрана входа (yami-greet): обои под вуалью, часы, дата, 闇
-    yami_px::face::backdrop(ui, st.wall.as_deref(), w, h);
+    yami_px::face::backdrop(ui, crate::wall::shown(st, out).map(|i| &**i), w, h);
     let dy = yami_px::face::clock(ui, w, h) - 30;
     yami_px::face::kanji(ui, w, h);
     if !main {
@@ -67,6 +67,12 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, main: bool) {
     }
     ui.zone(R::new(0, 0, w, h), Act::Block, Cur::Default);
     ui.zone(fr, Act::LockField, Cur::Text);
+    // раскладка — как на экране входа: видно, на какой вводится пароль, щелчок переключает (#71)
+    if st.niri.kb_names.len() > 1 {
+        let label = st.niri.kb_short();
+        let bw = ui.w(PX, &label) + 44;
+        ui.button(R::new(24, h - 56, bw, 32), &label, "keys", Tone::Plain, false, true, Act::Kb);
+    }
 }
 
 /// метка «экран заперт» для других программ сеанса: yami-agents не подключает под ней чужие флешки.
@@ -321,7 +327,7 @@ impl App {
             blink: self.st.blink,
             tr: crate::i18n::tr,
         };
-        crate::lock::draw(&mut ui, &self.st, w, h, main);
+        crate::lock::draw(&mut ui, &self.st, &ls.output, w, h, main);
         let anim = ui.anim;
         ls.zones = std::mem::take(&mut ui.zones);
         drop(ui);

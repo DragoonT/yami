@@ -323,6 +323,10 @@ impl Dispatch<frac::WpFractionalScaleV1, u32> for App {
             if s.scale != v {
                 s.scale = v;
                 s.dirty = true;
+                // масштаб монитора известен: обои — под его физические пиксели
+                if s.kind == SKind::Wall {
+                    app.sync_wall();
+                }
             }
         }
     }

@@ -65,6 +65,9 @@ pub enum Modal {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SKind {
     Wall,
+    /// снег, дождь, листья поверх обоев и салют (festive.rs): рисуются мимо общего пути
+    WallFx,
+    Fireworks,
     /// вырезанный передний план обоев поверх часов «за объектом» (wallobj.rs)
     WallObj,
     /// рабочий стол DE: файлы, папки и ярлыки ~/Desktop (desktop.rs)
@@ -162,6 +165,8 @@ pub enum Msg {
     Tray(dbus::TrayEv),
     TrayMenu(String, Vec<menu::MItem>),
     Net(net::NetState),
+    /// QR текущей сети Wi-Fi (qr.rs): имя сети и код; None — пароля не дали
+    WifiQr(String, Option<crate::qr::Qr>),
     Bt(net::BtState),
     /// индикатор приватности: кто пишет микрофон, кто держит камеру, кто смотрит трансляцию
     Mic(Vec<String>),
@@ -226,7 +231,8 @@ pub enum Msg {
     /// кадры шторки готовы: номер включения, картинки по мониторам
     Curtain(u64, HashMap<String, crate::gfx::Img>),
     /// обои готовы (wall.rs): номер задания, картинка, акцент из неё
-    Wall(u64, Option<crate::gfx::Img>, Option<u32>),
+    /// и картинки мониторов, которым общая не подходит (другой размер, масштаб или своя картинка)
+    Wall(u64, Option<crate::gfx::Img>, Option<u32>, Vec<(Vec<String>, crate::gfx::Img)>),
     /// вырезка объектов на обоях готова (cutout.rs): номер задания, (маска + глубина, устройство) или ошибка
     Cut(u64, Result<(crate::cutout::Cut, String), String>),
     /// ход или завершение скачивания ONNX-моделей (cutout.rs)
@@ -236,7 +242,9 @@ pub enum Msg {
     /// миниатюра для выбора обоев (walls.rs): номер открытия, клетка, картинка
     WallThumb(u64, usize, Option<crate::gfx::Img>),
     /// ответ окна выбора yami-files из выбора обоев: папка ли, что выбрано, вернуться ли в настройки
-    WallsAsked(bool, Option<String>, bool),
+    /// yami-shot, запущенный поверх настроек, закрылся: клавиатура — снова им
+    ShotDone,
+    WallsAsked(bool, Option<String>, bool, String),
     /// папка обоев из окна выбора, открытого из настроек (None — отменили)
     WallDir(Option<String>),
     /// мониторы, где обои рисует skwd-paper (skwd.rs, слои niri)
@@ -353,6 +361,10 @@ pub struct State {
     pub bt: net::BtState,
     pub wifi_pass: Field,
     pub wifi_target: String,
+    pub wifi_qr: crate::qr::Share,
+    /// правится поле правила автоматизации: номер и сторона (условие или действие)
+    pub flow_field: crate::ui::Field,
+    pub flow_at: Option<(usize, bool)>,
     /// о низком заряде уже сказали: 1 — на 10%, 2 — на 5%; сбрасывается на зарядке
     pub bat_warn: u8,
     /// история заряда батареи (24 ч / 6 ч) для графика во всплывашке
@@ -379,6 +391,8 @@ pub struct State {
     pub cal_month: i32,
     pub blink: bool,
     pub wall: Option<std::rc::Rc<crate::gfx::Img>>,
+    /// обои мониторов, где они не те, что в wall: каждому — ровно под его физические пиксели (#83)
+    pub wall_by: HashMap<String, std::rc::Rc<crate::gfx::Img>>,
     /// вырезанный передний план обоев для часов «за объектом» (None, когда выключено — 0 RAM)
     pub wall_obj: Option<std::rc::Rc<crate::gfx::Img>>,
     /// вырезка объектов и глубины обоев (cutout.rs + ручной редактор maskedit.rs)
@@ -540,6 +554,14 @@ pub struct App {
     /// обои: ключ того, из чего собрана текущая картинка, и номер последнего задания
     pub wall_key: String,
     pub wall_job: u64,
+    /// живые поверхности festive.rs, что на них сыплется, идёт ли их таймер, год показанного салюта
+    pub fx: HashMap<u32, crate::festive::Live>,
+    pub fx_key: (Option<crate::festive::Kind>, i32),
+    pub fx_timer: bool,
+    pub fx_year: i32,
+    /// правила автоматизации, которые сейчас держатся (flow.rs); прочитаны ли с прошлого запуска
+    pub flow_held: Vec<crate::flow::Held>,
+    pub flow_loaded: bool,
     pub wall_obj_key: String,
     /// когда пришла последняя картинка обоев; идёт пересчёт отложенной (wall_need)
     pub wall_at: Instant,
@@ -635,6 +657,9 @@ impl State {
             bt: net::BtState::default(),
             wifi_pass: Field::default(),
             wifi_target: String::new(),
+            wifi_qr: None,
+            flow_field: Default::default(),
+            flow_at: None,
             bat_warn: 0,
             bat_hist: Default::default(),
             tray: vec![],
@@ -654,6 +679,7 @@ impl State {
             cal_month: 0,
             blink: true,
             wall: None,
+            wall_by: HashMap::new(),
             wall_obj: None,
             cut: Default::default(),
             mask_ed: None,
@@ -833,6 +859,12 @@ pub fn run() {
         palette_written: String::new(),
         wall_key: String::new(),
         wall_job: 0,
+        fx: HashMap::new(),
+        fx_key: (None, 0),
+        fx_timer: false,
+        fx_year: 0,
+        flow_held: vec![],
+        flow_loaded: false,
         wall_obj_key: String::new(),
         wall_at: Instant::now(),
         wall_reload: false,
@@ -1172,6 +1204,7 @@ impl App {
         self.sync_widgets();
         self.sync_dock();
         self.sync_lock_surfs();
+        self.fx_sync();
     }
 
     pub fn toggle_bar(&mut self) {

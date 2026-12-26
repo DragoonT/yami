@@ -138,6 +138,15 @@ impl App {
         }
     }
 
+    /// окно держит клавиатуру монопольно; пока поверх него снимают экран — отдаёт её yami-shot
+    pub fn modal_keys(&mut self, on: bool) {
+        let kb = if on { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
+        for s in self.surfs.values().filter(|s| s.kind == SKind::Modal && !s.closing) {
+            s.layer.set_keyboard_interactivity(kb);
+            s.layer.commit();
+        }
+    }
+
     pub fn close_modal(&mut self) {
         if self.st.modal.is_none() {
             return;
@@ -149,6 +158,7 @@ impl App {
             self.walls_free();
         }
         if self.st.modal == Some(Modal::Settings) {
+            self.flow_commit();
             self.sets_free();
             self.welcome_park();
             self.st.wifi_target.clear();
@@ -193,7 +203,7 @@ impl App {
         // модули бара рисуют, открыта ли их всплывашка (стрелка трея, календарь)
         self.dirty(&SKind::Bar);
         match kind {
-            "net" => net::refresh_wifi(self.tx.clone()),
+            "net" | "vpn" => net::refresh_wifi(self.tx.clone()),
             "bt" => net::refresh_bt(self.tx.clone()),
             "profile" => {
                 crate::profile::refresh(None, self.tx.clone());
@@ -257,6 +267,7 @@ impl App {
             self.st.field_focus = None;
             self.st.wifi_target.clear();
             self.st.wifi_pass.wipe();
+            self.st.wifi_qr = None;
             self.close_kind(&SKind::Popup);
             if self.st.menu.is_none() {
                 self.close_kind(&SKind::Catcher);

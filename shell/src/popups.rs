@@ -11,7 +11,7 @@ use crate::widgets;
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 
 /// виды всплывашек: `popup KIND`, `yami open KIND`, shot
-pub const KINDS: &[&str] = &["cal", "sound", "media", "net", "bt", "sys", "profile", "tray", "weather", "privacy", "control", "phone", "bright"];
+pub const KINDS: &[&str] = &["cal", "sound", "media", "net", "vpn", "bt", "sys", "profile", "tray", "weather", "privacy", "control", "phone", "bright"];
 
 impl State {
     /// открыта всплывашка этого вида
@@ -57,7 +57,8 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
             let list = |n: usize| if n > 1 { n.min(5) as i32 * 26 + 30 } else { 0 };
             let media = if sound_media(st) { 170 } else { 0 };
             let ports = sink_ports(st).map_or(0, |s| list(s.ports.len()));
-            (420, 44 + 56 + list(st.audio.sinks.len()) + ports + 60 + list(st.audio.sources.len()) + if apps > 0 { 30 + apps * 46 } else { 0 } + media + 50)
+            let profs = st.audio.card().map_or(0, |c| list(c.profiles.len()));
+            (420, 44 + 56 + list(st.audio.sinks.len()) + ports + profs + 60 + list(st.audio.sources.len()) + if apps > 0 { 30 + apps * 46 } else { 0 } + media + 50)
         }
         "media" => {
             let time = if st.media.length > 0.0 { 24 } else { 0 };
@@ -76,8 +77,9 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
         "net" => {
             let msg = if st.net.msg.is_empty() { 0 } else { 24 };
             let wifi = if st.net.wifi_present { 40 + msg + if st.net.wifi_on { st.net.nets.len().min(8) as i32 * 28 + if st.wifi_target.is_empty() { 0 } else { 44 } } else { 0 } } else { 0 };
-            (420, 44 + 24 + st.net.active.len().max(1) as i32 * 22 + 130 + wifi + 50)
+            (420, 44 + 24 + st.net.active.len().max(1) as i32 * 22 + 130 + wifi + crate::qr::height(st) + 50)
         }
+        "vpn" => (360, 44 + 24 + if st.net.msg.is_empty() { 0 } else { 24 } + crate::net::vpns(&st.net).count().clamp(1, 10) as i32 * 30 + 44),
         "privacy" => (380, crate::privacy::popup_h(st)),
         "control" => crate::control::size(st),
         "bright" => crate::control::bright_size(st),
@@ -144,6 +146,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         "sound" => sound(ui, st, body),
         "media" => media(ui, st, body),
         "net" => net(ui, st, body),
+        "vpn" => vpn(ui, st, body),
         "bt" => bt(ui, st, body),
         "privacy" => crate::privacy::popup(ui, st, body),
         "control" => crate::control::draw(ui, st, body),
@@ -362,6 +365,11 @@ fn sound(ui: &mut Ui, st: &State, b: R) {
         let rows: Vec<(&str, String)> = s.ports.iter().map(|p| (p.name.as_str(), p.desc.clone())).collect();
         y = pick(ui, b, y, "разъём", &rows, &s.port, |p| Act::SinkPort(s.name.clone(), p));
     }
+    // профиль карты этого выхода (A2DP / гарнитура, #73): первые пять, остальные карты и профили — в настройках
+    if let Some(c) = a.card() {
+        let rows: Vec<(&str, String)> = c.profiles.iter().map(|p| (p.name.as_str(), p.desc.clone())).collect();
+        y = pick(ui, b, y, "профиль", &rows, &c.active, |p| Act::CardProfile(c.name.clone(), p));
+    }
     // микрофон
     ui.button(R::new(b.x, y + 18, 26, 22), "", if a.mic_muted { "mute" } else { "mic" }, Tone::Ghost, a.mic_muted, true, Act::MicMute);
     let mv = if a.mic_muted { "выкл".to_string() } else { format!("{:.0}%", a.mic * 100.0) };
@@ -559,6 +567,29 @@ fn tray(ui: &mut Ui, st: &State, b: R) {
 }
 
 // ── сеть ────────────────────────────────────────────────────────────────────
+/// VPN и WireGuard из NetworkManager (#78): щелчок подключает или отключает
+fn vpn(ui: &mut Ui, st: &State, b: R) {
+    let t = ui.t;
+    let on = crate::net::vpns(&st.net).any(|c| c.active);
+    let mut y = head(ui, b, "shield", "vpn", if on { "защищено" } else { "отключено" });
+    if !st.net.msg.is_empty() {
+        ui.text_in(PX, R::new(b.x, y, b.w, 20), &st.net.msg, if st.net.busy { t.text_dim } else { t.warn });
+        y += 24;
+    }
+    if crate::net::vpns(&st.net).next().is_none() {
+        ui.text_in(PX, R::new(b.x, y, b.w, 20), if st.net.loaded { "профилей vpn нет: добавь в NetworkManager" } else { "смотрю…" }, t.text_faint);
+    }
+    let on_fg = yami_px::theme::contrast_fg(t.blood);
+    for c in crate::net::vpns(&st.net).take(10) {
+        let r = R::new(b.x, y, b.w, 26);
+        ui.button(r, "", "", Tone::Ghost, c.active, !st.net.busy, Act::NetConn(c.uuid.clone(), c.active));
+        ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), if c.active { on_fg } else { t.border });
+        ui.text_in(PX, R::new(r.x + 22, r.y, r.w - 30, r.h), &c.name, if c.active { on_fg } else { t.text });
+        y += 30;
+    }
+    ui.button(R::new(b.x, b.bottom() - 28, b.w, 28), "все подключения", "gear", Tone::Plain, false, true, Act::OpenTab("net"));
+}
+
 fn net(ui: &mut Ui, st: &State, b: R) {
     let t = ui.t;
     let s = &st.sys;
@@ -592,8 +623,13 @@ fn net(ui: &mut Ui, st: &State, b: R) {
         ui.toggle(R::new(b.x, y, 140, 26), "wi-fi", "", st.net.wifi_on, Act::Wifi(!st.net.wifi_on));
         if st.net.wifi_on {
             ui.button(R::new(b.right() - 110, y, 110, 24), "искать", "search", Tone::Ghost, false, !st.net.busy, Act::WifiRescan);
+            // поделиться сетью: QR с паролем для камеры телефона (qr.rs)
+            if crate::qr::target(st).is_some() {
+                ui.button(R::new(b.right() - 182, y, 66, 24), "QR", "qr", Tone::Ghost, st.wifi_qr.is_some(), true, Act::WifiQr);
+            }
         }
         y += 34;
+        y = crate::qr::draw(ui, st, b, y);
         if !st.net.msg.is_empty() {
             let c = if st.net.busy { t.text_dim } else { t.warn };
             ui.text_in(PX, R::new(b.x, y - 4, b.w, 20), &st.net.msg, c);

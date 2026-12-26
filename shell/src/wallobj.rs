@@ -160,7 +160,8 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
 impl App {
     /// пересобрать слой объекта из готовой маски cutout.rs и синхронизировать SKind::WallObj
     pub fn sync_wall_obj(&mut self) {
-        if !on(&self.st) {
+        // у монитора своя картинка: вырезка сделана по общим обоям и на ней ни к чему
+        if !on(&self.st) || self.st.set.wall_outputs.contains_key(&self.focus_out()) {
             for sid in self.find(&SKind::WallObj) {
                 self.destroy(sid);
             }
@@ -179,7 +180,8 @@ impl App {
         if out.is_empty() {
             return;
         }
-        let (ow, oh) = self.output_size(&out);
+        // в физических пикселях, как и сами обои
+        let (ow, oh, _) = self.output_phys(&out);
         let key = format!("{out}|{ow}x{oh}|{}|{}|{}|{:.0}|{:.0}", self.st.wall_stamp, self.st.cut.job, self.st.set.wall_fit, self.st.set.cut_edge, self.st.set.cut_soft);
         let changed = key != self.wall_obj_key || self.st.wall_obj.is_none();
         if changed {

@@ -505,9 +505,10 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.set.workspaces.insert(k, crate::workspaces::WsCfg { show: "fixed".into(), label: "roman".into(), icons: true, style: "flat".into(), click_active: "back".into(), ..Default::default() });
             }
             if arg == "bar-drag" {
-                // фишка «часы» в руке над правым рядом, щель раскрыта
+                // фишка «музыка» в руке над правым рядом, щель раскрыта
                 st.stab = "bar";
-                st.bar_ed.drag = Some(crate::settings::BDrag { from: None, name: "clock".into(), x: 430, y: 196, off: (20, 12), target: Some((2, 3)), at: Instant::now() - std::time::Duration::from_secs(1) });
+                st.still = true;
+                st.bar_ed.drag = Some(crate::settings::BDrag { from: None, name: "media".into(), x: 560, y: 292, off: (20, 12), target: Some((2, 3)), out: false });
             }
             if arg == "screens" && (crate::comp::niri() || crate::comp::hyprland()) {
                 st.disp.outs = crate::displays::mock();

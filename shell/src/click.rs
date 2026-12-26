@@ -255,6 +255,9 @@ impl App {
                 });
             }
             Act::Fireworks => self.fireworks(),
+            Act::SModDrag(si, i) if button == RMB => {
+                self.settings_click(&Act::SModDel(si, i));
+            }
             Act::WallFx(i) => {
                 if let Some(f) = crate::festive::FX.get(i) {
                     self.st.set.wall_fx = f.0.into();

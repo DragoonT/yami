@@ -1007,10 +1007,10 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
         let grip = R::new(r.right() - 20, r.bottom() - 20, 18, 18);
         let gh = ui.hover(grip);
         ui.cv.pxbox(grip, &BoxStyle::new(if gh { t.ember } else { t.red }, t.ember));
-        for k in 0..3 {
-            let off = 4 + k * 4;
-            ui.cv.fill(R::new(grip.x + off, grip.bottom() - 4 - (2 - k) * 4, 2, 2), t.on_accent);
-            ui.cv.fill(R::new(grip.right() - 5 - k * 3, grip.bottom() - 5, 2, 2), t.on_accent);
+        for d in 0..3 {
+            for k in 0..=d {
+                ui.cv.fill(R::new(grip.right() - 6 - k * 4, grip.bottom() - 6 - (d - k) * 4, 2, 2), t.on_accent);
+            }
         }
         ui.zone(grip, Act::WResize(id), Cur::Resize);
     }

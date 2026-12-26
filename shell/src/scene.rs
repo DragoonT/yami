@@ -170,8 +170,11 @@ pub fn draw(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
     let t = ui.t;
     let m = &st.media;
     if m.title.is_empty() {
-        ui.cv.icon("music", r.x + 14, r.y + 14, 2, t.text_faint);
-        ui.text_in(PX, R::new(r.x + 36, r.y + 12, r.w - 48, 18), "тишина — ничего не играет", t.text_faint);
+        // без музыки — большая нота по центру, чтобы подпись правки её не закрывала
+        let q = ((r.h - 60) / 14).clamp(2, 6);
+        let y = r.y + (r.h - q * 7 - 26) / 2;
+        ui.cv.icon("music", r.x + (r.w - q * 7) / 2, y, q, t.border.lerp(c, 0.55));
+        ui.text_center(PX, R::new(r.x + 8, y + q * 7 + 8, r.w - 16, 18), "тишина — ничего не играет", t.text_dim);
         return;
     }
     let pad = if w.frame { 14 } else { 4 };

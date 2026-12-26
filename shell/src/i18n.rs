@@ -1843,4 +1843,11 @@ const PAIRS: &[(&str, &str)] = &[
     ("волна темы", "theme wave"),
     ("новый цвет и обои расходятся от курсора по всему экрану", "a new colour or wallpaper spreads from the pointer over the whole screen"),
     ("сцена", "scene"),
+    ("связь", "links"),
+    ("удобства", "comfort"),
+    ("разное", "other"),
+    ("тащи модуль, куда нужно · правый щелчок убирает", "drag a module where you want it · right click removes it"),
+    ("отпусти — встанет сюда", "let go: it lands here"),
+    ("отпусти — уйдёт из бара", "let go: it leaves the bar"),
+    ("неси в ряд: слева, по центру или справа", "carry it to a row: left, center or right"),
 ];

@@ -1,5 +1,7 @@
 // Настройки → бар: модули фишками в три ряда (слева, по центру, справа), перетаскивание между
-// рядами и из списка «добавить» (встроенные модули и скрипты бара), отступы и вид разделителей.
+// рядами и из сетки «добавить» (встроенные модули и скрипты бара), отступы и вид разделителей.
+// Фишки ездят, а не прыгают: место каждой помнится между кадрами (Slide), и новое она занимает с ходу —
+// расступаясь под той, что в руке, долетая после броска и возвращаясь в сетку, когда её убрали.
 
 use crate::app::{App, SKind, State};
 use crate::config::ALL_MODULES;
@@ -23,8 +25,11 @@ pub struct BarEd {
     pub drag: Option<BDrag>,
     /// места фишек без перетаскиваемой: (сторона, индекс, прямоугольник) — для попадания
     pub rects: std::cell::RefCell<Vec<(usize, usize, R)>>,
-    /// ряды сторон (куда можно бросить)
+    /// ряды сторон (куда можно бросить) и сетка «добавить» (сюда — убрать из бара)
     pub areas: std::cell::Cell<[R; 3]>,
+    pub bin: std::cell::Cell<R>,
+    /// где какая фишка нарисована
+    pub(crate) slides: std::cell::RefCell<Vec<Slide>>,
     /// раздел «столы»: чей набор правим ("" — композитора этого сеанса), поле своих подписей
     pub comp: &'static str,
     pub labels: crate::ui::Field,
@@ -39,8 +44,42 @@ pub struct BDrag {
     /// где схватили фишку
     pub off: (i32, i32),
     pub target: Option<(usize, usize)>,
-    /// когда сменилось место — раскрываем щель
-    pub at: std::time::Instant,
+    /// несут над сеткой: отпустят — уйдёт из бара
+    pub out: bool,
+}
+
+/// фишка едет к месту `to` из `from` (места — от верха вкладки: прокрутка её не трогает)
+pub(crate) struct Slide {
+    name: String,
+    from: (i32, i32),
+    to: (i32, i32),
+    at: std::time::Instant,
+}
+
+impl Slide {
+    fn now(&self, ms: f32) -> (i32, i32) {
+        let k = if ms <= 0.0 { 1.0 } else { (self.at.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0) };
+        let e = (1.0 - k).powi(3);
+        // по сетке в 2 px, как всё вокруг
+        let ax = |a: i32, b: i32| b + ((a - b) as f32 * e / 2.0).round() as i32 * 2;
+        (ax(self.from.0, self.to.0), ax(self.from.1, self.to.1))
+    }
+}
+
+/// новые места фишек против прежних: стоявшая стоит, остальные едут от ближайшей тёзки (разделители
+/// одинаковы), новая появляется на месте
+fn slide(old: &mut Vec<Slide>, want: &[(&str, (i32, i32))], ms: f32) -> Vec<(i32, i32)> {
+    let at = std::time::Instant::now();
+    let mut new: Vec<Option<Slide>> = want.iter().map(|(n, to)| old.iter().position(|o| o.name == *n && o.to == *to).map(|i| old.swap_remove(i))).collect();
+    for ((name, to), slot) in want.iter().zip(&mut new).filter(|(_, s)| s.is_none()) {
+        // из своего ряда — охотнее, чем из соседнего
+        let near = |o: &Slide| (o.to.0 - to.0).pow(2) + (4 * (o.to.1 - to.1)).pow(2);
+        let i = old.iter().enumerate().filter(|(_, o)| o.name == *name).min_by_key(|(_, o)| near(o)).map(|(i, _)| i);
+        let from = i.map_or(*to, |i| old.swap_remove(i).now(ms));
+        *slot = Some(Slide { name: name.to_string(), from, to: *to, at });
+    }
+    *old = new.into_iter().flatten().collect();
+    old.iter().map(|s| s.now(ms)).collect()
 }
 
 pub(crate) fn mod_name(m: &str) -> &str {
@@ -51,48 +90,113 @@ pub(crate) fn mod_name(m: &str) -> &str {
     ALL_MODULES.iter().find(|x| x.0 == m).map(|x| x.1).unwrap_or(m)
 }
 
-pub(crate) fn chip_w(ui: &mut Ui, m: &str) -> i32 {
-    // ручка 16 + содержимое + крестик 20
-    if m == "sep" {
-        16 + 12 + 20
-    } else {
-        16 + ui.w(PX, mod_name(m)) + 4 + 20
+/// значок модуля в настройках
+fn mod_icon(m: &str) -> &'static str {
+    match m {
+        "launcher" => "search",
+        "workspaces" => "grid",
+        "mode" => "tile",
+        "tasks" => "window",
+        "media" => "music",
+        "tray" => "dots",
+        "net" => "wifi",
+        "netspeed" => "chart",
+        "bt" => "bt",
+        "phone" => "phone",
+        "kb" => "keys",
+        "cpu" => "cpu",
+        "ram" => "ram",
+        "swap" => "layers",
+        "temp" => "temp",
+        "gpu" => "screen",
+        "disk" => "save",
+        "weather" => "cloudsun",
+        "vol" => "speaker",
+        "bright" => "sun",
+        "bat" => "bolt",
+        "profile" => "gauge",
+        "night" => "moon",
+        "caffeine" => "coffee",
+        "newyear" => "snow",
+        "privacy" => "eye",
+        "clock" => "clock",
+        "drawer" => "menu",
+        "notif" => "bell",
+        "control" => "sliders",
+        "settings" => "gear",
+        "power" => "power",
+        _ => "term",
     }
 }
 
-/// фишки строками в area (перенос по ширине); высота ряда 24, шаг 28
-pub(crate) fn flow(ws: &[i32], area: R) -> Vec<R> {
-    let (mut x, mut y) = (area.x + 4, area.y + 4);
+/// сетка «добавить» — по смыслу, а не сплошным списком
+const SHELVES: [(&str, &[&str]); 5] = [
+    ("стол", &["launcher", "workspaces", "mode", "tasks", "clock", "notif", "tray", "media", "weather"]),
+    ("система", &["cpu", "ram", "swap", "temp", "gpu", "disk", "bat", "profile", "power"]),
+    ("связь", &["net", "netspeed", "bt", "phone", "kb"]),
+    ("удобства", &["vol", "bright", "night", "caffeine", "privacy", "control", "settings"]),
+    ("разное", &["sep", "drawer", "newyear"]),
+];
+
+const CHIP_H: i32 = 26;
+
+fn chip_width(f: &mut crate::font::Fonts, m: &str) -> i32 {
+    // разделитель — просто черта; у остальных значок, имя и поля
+    if m == "sep" { 18 } else { 28 + f.width(PX, crate::i18n::tr(mod_name(m))) + 10 }
+}
+
+fn chip_w(ui: &mut Ui, m: &str) -> i32 {
+    chip_width(ui.f, m)
+}
+
+/// фишки строками в area (перенос по ширине)
+fn flow(ws: &[i32], area: R) -> Vec<R> {
+    let (mut x, mut y) = (area.x + 5, area.y + 5);
     ws.iter()
         .map(|&w| {
-            if x + w > area.right() - 4 && x > area.x + 4 {
-                x = area.x + 4;
-                y += 28;
+            if x + w > area.right() - 5 && x > area.x + 5 {
+                x = area.x + 5;
+                y += CHIP_H + 4;
             }
-            let r = R::new(x, y, w, 24);
-            x += w + 6;
+            let r = R::new(x, y, w, CHIP_H);
+            x += w + 4;
             r
         })
         .collect()
 }
 
-pub(crate) fn chip(ui: &mut Ui, r: R, m: &str, lifted: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum Chip {
+    /// стоит в баре
+    Bar,
+    /// лежит в сетке: ни рамки, ни фона
+    Shelf,
+    Hand,
+}
+
+/// фишка: значок и имя. Под курсором у стоящей в баре значок сменяется крестиком
+fn chip(ui: &mut Ui, r: R, m: &str, kind: Chip, hov: bool) {
     let t = ui.t;
-    let hov = ui.hover(r) && !lifted;
-    let st = BoxStyle::new(if lifted || hov { t.surface_hi } else { t.surface }, if lifted { t.ember } else if hov { t.red } else { t.border }).bevel(true);
-    ui.cv.pxbox(r, &if lifted { st.shadow(4) } else { st });
-    // ручка: 2×3 точки
-    let gc = if hov || lifted { t.red } else { t.text_faint };
-    for i in 0..3 {
-        for j in 0..2 {
-            ui.cv.fill(R::new(r.x + 5 + j * 4, r.cy() - 5 + i * 4, 2, 2), gc);
-        }
+    let hand = kind == Chip::Hand;
+    if kind != Chip::Shelf && m != "sep" || hov || hand {
+        let st = BoxStyle::new(if hov || hand { t.surface_hi } else { t.surface }, if hand { t.ember } else if hov { t.red } else { t.border }).bevel(hov || hand);
+        ui.cv.pxbox(r, &if hand { st.shadow(4) } else { st });
+    }
+    let (ink, text) = match kind {
+        Chip::Shelf if !hov => (t.text_faint, t.text_dim),
+        _ => (if hov || hand { t.ember } else { t.red }, t.text),
+    };
+    if m == "sep" && kind != Chip::Shelf {
+        ui.cv.sep(r.x + r.w / 2 - 1, r.cy(), if hov || hand { t.ember } else { t.text_faint });
+        return;
     }
     if m == "sep" {
-        ui.cv.sep(r.x + 20, r.cy(), t.text_dim);
+        ui.cv.sep(r.x + 13, r.cy(), ink);
     } else {
-        ui.text_in(PX, R::new(r.x + 16, r.y, r.w - 36, r.h), mod_name(m), t.text);
+        let del = hov && kind == Chip::Bar;
+        ui.cv.icon(if del { "close" } else { mod_icon(m) }, r.x + 7, r.cy() - 7, 2, ink);
     }
+    ui.text_in(PX, R::new(r.x + 28, r.y, r.w - 34, r.h), mod_name(m), text);
 }
 
 pub(crate) fn tab_bar(ui: &mut Ui, st: &State, b: R) {
@@ -101,95 +205,163 @@ pub(crate) fn tab_bar(ui: &mut Ui, st: &State, b: R) {
     let ed = &st.bar_ed;
     let drag = ed.drag.as_ref();
     let mut y = title(ui, b.x, b.y, b.w, "модули бара");
-    // живое мини-превью бара прямо над зонами
-    y = bar_preview(ui, st, R::new(b.x, y, b.w, 46));
-    // подсказка — строкой ниже: рядом с кнопками разделов ей тесно на любом языке
-    ui.text_in(PX, R::new(b.x, y, b.w, 20), "тащи мышкой между рядами, × убирает", t.text_faint);
-    y += 22;
-    let sides = [&s.bar_left, &s.bar_center, &s.bar_right];
+    // бар в миниатюре: пока фишку несут, она уже стоит в нём там, где встанет
+    let mut sides = [s.bar_left.clone(), s.bar_center.clone(), s.bar_right.clone()];
+    if let Some((fs, fi)) = drag.and_then(|d| d.from) {
+        if fi < sides[fs].len() {
+            sides[fs].remove(fi);
+        }
+    }
+    let rest = sides.clone();
+    let mut lit = None;
+    if let Some((d, (ts, ti))) = drag.and_then(|d| d.target.map(|x| (d, x))) {
+        let ti = ti.min(sides[ts].len());
+        sides[ts].insert(ti, d.name.clone());
+        lit = Some((ts, ti));
+    }
+    y = bar_preview(ui, st, R::new(b.x, y, b.w, 46), &sides, lit);
+    let hint = match drag {
+        None => "тащи модуль, куда нужно · правый щелчок убирает",
+        Some(d) if d.target.is_some() => "отпусти — встанет сюда",
+        Some(d) if d.out && d.from.is_some() => "отпусти — уйдёт из бара",
+        Some(_) => "неси в ряд: слева, по центру или справа",
+    };
+    ui.text_in(PX, R::new(b.x, y, b.w, 20), hint, if drag.is_some() { t.ember } else { t.text_faint });
+    y += 24;
+    let lw = 96;
     let mut areas = [R::new(0, 0, 0, 0); 3];
     let mut hit = vec![];
-    let lw = 96;
-    for (si, list) in sides.iter().enumerate() {
-        ui.text_in(PX, R::new(b.x, y + 4, lw - 6, 20), side_name(si, crate::bar::vert(&st.set)), t.red);
-        // без перетаскиваемой фишки
-        let items: Vec<(usize, &String)> = list.iter().enumerate().filter(|(i, _)| drag.and_then(|d| d.from) != Some((si, *i))).collect();
-        let ws: Vec<i32> = items.iter().map(|(_, m)| chip_w(ui, m)).collect();
-        let mut area = R::new(b.x + lw, y, b.w - lw, 32);
+    // что где стоит: имя, место, вид, действие; рисуем разом, когда известны все места
+    let mut put: Vec<(String, R, Chip, Option<Act>)> = vec![];
+    // щель под фишку в руке; подписи и рамки едут тем же ходом, что и фишки
+    let mut gap = None;
+    let mut shelves: Vec<(&str, i32)> = vec![];
+    let hand = drag.map(|d| chip_w(ui, &d.name));
+    for (si, list) in rest.iter().enumerate() {
+        let mut area = R::new(b.x + lw, y, b.w - lw, 0);
+        let ws: Vec<i32> = list.iter().map(|m| chip_w(ui, m)).collect();
         let base = flow(&ws, area);
-        // щель под фишку там, куда её несут: раскрывается ступенями по 2 px
-        let mut shown_ws = ws.clone();
-        let mut gap_at = None;
-        if let Some(d) = drag {
-            if let Some((ts, ti)) = d.target {
-                if ts == si {
-                    let full = chip_w(ui, &d.name);
-                    let dur = if s.anim() { 110.0 * s.anim_speed.max(0.1) } else { 0.0 };
-                    let k = if dur <= 0.0 { 1.0 } else { (d.at.elapsed().as_millis() as f32 / dur).min(1.0) };
-                    if k < 1.0 {
-                        ui.anim = true;
-                    }
-                    let w = (((full as f32 * (1.0 - (1.0 - k) * (1.0 - k))) / 2.0).round() as i32 * 2).max(2);
-                    let ti = ti.min(shown_ws.len());
-                    shown_ws.insert(ti, w);
-                    gap_at = Some(ti);
-                }
-            }
+        // пока несут, в каждом ряду хватает места и на гостя: ряды под рукой не прыгают
+        let mut full = ws.clone();
+        full.extend(hand);
+        area.h = flow(&full, area).last().map_or(CHIP_H, |r| r.bottom() - area.y - 5) + 10;
+        let here = lit.filter(|l| l.0 == si);
+        if let (Some((_, ti)), Some(w)) = (here, hand) {
+            full = ws.clone();
+            full.insert(ti, w);
         }
-        let shown = flow(&shown_ws, area);
-        let rows_h = shown.iter().chain(base.iter()).map(|r| r.bottom()).max().unwrap_or(area.y + 28) - area.y + 4;
-        area.h = rows_h.max(32);
-        let target_here = drag.and_then(|d| d.target).map(|t| t.0 == si).unwrap_or(false);
-        ui.cv.pxbox(area, &BoxStyle::new(t.code_bg, if target_here { t.red } else { t.border }));
-        let mut k = 0;
-        for (j, r) in shown.iter().enumerate() {
-            if Some(j) == gap_at {
-                ui.cv.ants(*r, t.ember, 2, 0);
+        let from = drag.and_then(|d| d.from).filter(|f| f.0 == si).map(|f| f.1);
+        let mut i = 0;
+        for (j, r) in flow(&full, area).into_iter().enumerate().take(ws.len() + here.is_some() as usize) {
+            if here.is_some_and(|h| h.1 == j) {
+                gap = Some(r);
                 continue;
             }
-            let (i, m) = items[k];
-            k += 1;
-            chip(ui, *r, m, false);
-            ui.zone(*r, Act::SModDrag(si, i), Cur::Grab);
-            if drag.is_none() {
-                ui.ghost(R::new(r.right() - 20, r.y + 2, 18, 20), "close", Act::SModDel(si, i));
-            }
+            // место в настройках: взятая фишка из ряда ещё не вынута
+            let at = i + from.is_some_and(|f| f <= i) as usize;
+            put.push((list[i].clone(), r, Chip::Bar, Some(Act::SModDrag(si, at))));
+            i += 1;
         }
-        for (j, r) in base.iter().enumerate() {
-            hit.push((si, j, *r));
-        }
+        hit.extend(base.iter().enumerate().map(|(j, r)| (si, j, *r)));
         areas[si] = area;
         y += area.h + 6;
     }
     *ed.rects.borrow_mut() = hit;
     ed.areas.set(areas);
+
     // добавить: всё, чего нет в баре, и разделитель (их можно сколько угодно)
-    y += 4;
-    ui.text_in(PX, R::new(b.x, y, b.w - 190, 20), "добавить — тащи в бар или кликни:", t.text_dim);
-    // заметный вход для своих скрипт-модулей (#52)
-    ui.button(R::new(b.right() - 180, y - 4, 180, 24), "папка скриптов", "folder", Tone::Ghost, false, true, Act::SCycle("scripts_open"));
-    y += 24;
-    let all: Vec<&String> = s.bar_left.iter().chain(&s.bar_center).chain(&s.bar_right).collect();
+    y += 6;
+    let head = y;
+    y += 34;
     // и модули-скрипты из ~/.config/yami/scripts
     let plugs = crate::plugins::available();
-    let free: Vec<&str> = ALL_MODULES.iter().map(|m| m.0).chain(plugs.iter().map(|p| p.as_str())).filter(|id| *id == "sep" || !all.iter().any(|m| m == id)).collect();
-    let ws: Vec<i32> = free.iter().map(|m| chip_w(ui, m)).collect();
-    let rs = flow(&ws, R::new(b.x - 4, y - 4, b.w + 8, 0));
-    for (r, id) in rs.iter().zip(&free) {
-        chip(ui, *r, id, false);
-        ui.cv.icon("plus", r.right() - 17, r.cy() - 7, 2, t.text_faint);
-        ui.zone(*r, Act::SModNew(id.to_string()), Cur::Grab);
+    // взятая из бара фишка своего места в сетке ещё не заняла: сетка под рукой не ходит
+    let used = |m: &str| m != "sep" && [&s.bar_left, &s.bar_center, &s.bar_right].iter().any(|l| l.iter().any(|x| x == m));
+    let known = |m: &str| SHELVES.iter().any(|x| x.1.contains(&m));
+    let extra: Vec<&str> = ALL_MODULES.iter().map(|m| m.0).filter(|m| !known(m)).chain(plugs.iter().map(|p| p.as_str())).collect();
+    let cw = (b.w - lw) / 3;
+    for (name, mods) in SHELVES {
+        let own = if name == "разное" { &extra[..] } else { &[] };
+        let free: Vec<&str> = mods.iter().chain(own).copied().filter(|m| !used(m)).collect();
+        if free.is_empty() {
+            continue;
+        }
+        shelves.push((name, y));
+        for (i, m) in free.iter().enumerate() {
+            let r = R::new(b.x + lw + i as i32 % 3 * cw, y + i as i32 / 3 * (CHIP_H + 2), cw - 6, CHIP_H);
+            if drag.is_some_and(|d| d.from.is_none() && d.name == *m) {
+                ui.cv.ants(r, t.border, 2, 0);
+                continue;
+            }
+            put.push((m.to_string(), r, Chip::Shelf, Some(Act::SModNew(m.to_string()))));
+        }
+        y += (free.len() as i32 + 2) / 3 * (CHIP_H + 2) + 6;
     }
-    // фишка в руке — поверх всего
-    if let Some(d) = drag {
-        yami_px::gfx::text_layer();
-        let w = chip_w(ui, &d.name);
-        chip(ui, R::new(d.x - d.off.0, d.y - d.off.1 - 2, w, 24), &d.name, true);
+    let bin = R::new(b.x, head, b.w, y + 32 - head);
+    ed.bin.set(bin);
+
+    // в руке — тоже фишка: отпустят, и она полетит отсюда
+    if let (Some(d), Some(w)) = (drag, hand) {
+        put.push((d.name.clone(), R::new(d.x - d.off.0.min(w - 6), d.y - d.off.1, w, CHIP_H), Chip::Hand, None));
+    }
+    let ms = if s.anim() && !st.still { 170.0 * s.anim_speed.max(0.1) } else { 0.0 };
+    let mut want: Vec<(&str, (i32, i32))> = put.iter().map(|p| (p.0.as_str(), (p.1.x - b.x, p.1.y - b.y))).collect();
+    // у рамок — верх и высота, у подписей — верх
+    want.extend(areas.iter().zip(["\0left", "\0center", "\0right"]).map(|(a, n)| (n, (a.h, a.y - b.y))));
+    want.extend([("\0add", (0, head - b.y)), ("\0end", (0, y - b.y))]);
+    want.extend(shelves.iter().map(|(n, y)| (*n, (0, y - b.y))));
+    let at = slide(&mut ed.slides.borrow_mut(), &want, ms);
+    ui.anim |= (0..want.len()).any(|i| at[i] != want[i].1 && put.get(i).is_none_or(|p| p.2 != Chip::Hand));
+
+    let n = put.len();
+    for si in 0..3 {
+        let (h, ay) = at[n + si];
+        let (here, a) = (lit.is_some_and(|l| l.0 == si), R::new(areas[si].x, b.y + ay, areas[si].w, h));
+        ui.cv.pxbox(a, &BoxStyle::new(if here { t.code_bg.lerp(t.selection, 0.3) } else { t.code_bg }, if here { t.ember } else { t.border }));
+        ui.text_in(PX, R::new(b.x, a.y + 8, lw - 8, 20), side_name(si, crate::bar::vert(s)), if here { t.ember } else { t.text_dim });
+        if rest[si].is_empty() && !here {
+            ui.text_in(PX, R::new(a.x + 12, a.y, a.w - 20, a.h), "пусто", t.text_faint);
+        }
+    }
+    if let Some(r) = gap {
+        ui.cv.ants(r, t.ember, 2, 0);
+    }
+    title(ui, b.x, b.y + at[n + 3].1, b.w, "добавить");
+    for (i, (name, _)) in shelves.iter().enumerate() {
+        ui.text_in(PX, R::new(b.x, b.y + at[n + 5 + i].1 + 3, lw - 8, 20), name, t.text_faint);
+    }
+    // заметный вход для своих скрипт-модулей (#52)
+    ui.button(R::new(b.x + lw, b.y + at[n + 4].1 + 2, 200, 26), "папка скриптов", "folder", Tone::Ghost, false, true, Act::SCycle("scripts_open"));
+    if drag.is_some_and(|d| d.out && d.from.is_some()) {
+        ui.cv.fill(bin, t.blood.alpha(0.22));
+        ui.cv.ants(bin, t.ember, 2, 0);
+    }
+
+    // едущие — поверх стоящих, та, что в руке, — поверх всех
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|i| (put[*i].2 == Chip::Hand, at[*i] != want[*i].1));
+    for i in order {
+        let (m, r, kind, act) = &put[i];
+        if *kind == Chip::Hand {
+            yami_px::gfx::text_layer();
+            chip(ui, *r, m, Chip::Hand, false);
+            continue;
+        }
+        let moving = at[i] != want[i].1;
+        // убранная летит в сетку ещё фишкой и ложится строкой
+        let kind = if moving && b.y + at[i].1 < head { Chip::Bar } else { *kind };
+        let hov = drag.is_none() && !moving && ui.hover(*r);
+        chip(ui, R::new(b.x + at[i].0, b.y + at[i].1, r.w, r.h), m, kind, hov);
+        let Some(act) = act else { continue };
+        ui.zone(*r, act.clone(), Cur::Grab);
+        if let (Act::SModDrag(si, i), true) = (act, hov && m != "sep") {
+            ui.zone(R::new(r.x, r.y, 26, r.h), Act::SModDel(*si, *i), Cur::Pointer);
+        }
     }
 }
 
 /// живое мини-превью бара с текущими цветами, формой и модулями
-fn bar_preview(ui: &mut Ui, st: &State, r: R) -> i32 {
+fn bar_preview(ui: &mut Ui, st: &State, r: R, [left, center, right]: &[Vec<String>; 3], lit: Option<(usize, usize)>) -> i32 {
     let t = ui.t;
     let s = &st.set;
     ui.cv.pxbox(r, &BoxStyle::new(t.bg, t.border));
@@ -217,8 +389,13 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R) -> i32 {
         "media" => 44,
         _ => 18,
     };
-    let draw_mod = |ui: &mut Ui, x: i32, m: &str| -> i32 {
+    let draw_mod = |ui: &mut Ui, x: i32, m: &str, on: bool| -> i32 {
         let w = chip_len(m);
+        // та, что сейчас в руке
+        if on {
+            ui.cv.fill(R::new(x, bar.y + 4, w, bar.h - 8), t.ember);
+            return w + if s.bar_islands { 8 } else { 4 };
+        }
         if m == "sep" {
             ui.cv.fill(R::new(x + 2, bar.y + 6, 1, bar.h - 12), t.border);
             return w + 3;
@@ -245,29 +422,29 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R) -> i32 {
     };
     // слева
     let mut lx = bar.x + 6;
-    for m in &s.bar_left {
+    for (i, m) in left.iter().enumerate() {
         if lx > bar.x + bar.w / 2 - 20 {
             break;
         }
-        lx += draw_mod(ui, lx, m);
+        lx += draw_mod(ui, lx, m, lit == Some((0, i)));
     }
     // справа
-    let rtot: i32 = s.bar_right.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
+    let rtot: i32 = right.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
     let mut rx = (bar.right() - 6 - rtot).max(lx + 10);
-    for m in &s.bar_right {
+    for (i, m) in right.iter().enumerate() {
         if rx + chip_len(m) > bar.right() - 4 {
             break;
         }
-        rx += draw_mod(ui, rx, m);
+        rx += draw_mod(ui, rx, m, lit == Some((2, i)));
     }
     // по центру
-    let ctot: i32 = s.bar_center.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
+    let ctot: i32 = center.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
     let mut cx = (bar.x + (bar.w - ctot) / 2).max(lx + 6);
-    for m in &s.bar_center {
+    for (i, m) in center.iter().enumerate() {
         if cx + chip_len(m) > rx - 6 {
             break;
         }
-        cx += draw_mod(ui, cx, m);
+        cx += draw_mod(ui, cx, m, lit == Some((1, i)));
     }
     ui.cv.pop_clip();
     r.bottom() + 8
@@ -412,24 +589,24 @@ impl App {
                 _ => return,
             };
             let off = (press.0 as i32 - zone.x, press.1 as i32 - zone.y);
-            self.st.bar_ed.drag = Some(BDrag { from, name, x, y, off, target: None, at: std::time::Instant::now() });
+            self.st.bar_ed.drag = Some(BDrag { from, name, x, y, off, target: None, out: false });
         }
         let areas = self.st.bar_ed.areas.get();
         let side = areas.iter().position(|r| R::new(r.x - 8, r.y - 8, r.w + 16, r.h + 16).contains(x as f64, y as f64));
-        let target = side.map(|si| {
-            let n = self.st.bar_ed.rects.borrow().iter().filter(|(s, _, r)| *s == si && (r.bottom() <= y || (r.y <= y + 2 && r.x + r.w / 2 < x))).count();
+        let bin = self.st.bar_ed.bin.get().contains(x as f64, y as f64);
+        // место — по середине фишки, а не по курсору: видно, между какими она встаёт
+        let w = self.st.bar_ed.drag.as_ref().map_or(0, |d| chip_width(&mut self.res.fonts, &d.name));
+        let Some(d) = self.st.bar_ed.drag.as_mut() else { return };
+        let mid = x - d.off.0.min(w - 6) + w / 2;
+        d.target = side.map(|si| {
+            let n = self.st.bar_ed.rects.borrow().iter().filter(|(s, _, r)| *s == si && (r.bottom() + 2 <= y || (r.y - 2 <= y && r.x + r.w / 2 < mid))).count();
             (si, n)
         });
-        let Some(d) = self.st.bar_ed.drag.as_mut() else { return };
-        (d.x, d.y) = (x, y);
-        if d.target != target {
-            d.target = target;
-            d.at = std::time::Instant::now();
-        }
+        (d.x, d.y, d.out) = (x, y, bin && side.is_none());
         self.dirty(&SKind::Modal);
     }
 
-    /// отпустили: переставить (мимо рядов — фишка возвращается на место)
+    /// отпустили: переставить, над сеткой — убрать из бара, мимо — фишка возвращается на место
     pub fn bar_drop(&mut self) {
         let Some(d) = self.st.bar_ed.drag.take() else { return };
         if let Some((ts, ti)) = d.target {
@@ -444,7 +621,38 @@ impl App {
             let ti = ti.min(l.len());
             l.insert(ti, d.name);
             self.settings_changed();
+        } else if let (true, Some((fs, fi))) = (d.out, d.from) {
+            let l = self.st.set.side_mut(fs);
+            if fi < l.len() {
+                l.remove(fi);
+            }
+            self.settings_changed();
         }
         self.dirty(&SKind::Modal);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_module_has_one_shelf_and_a_known_icon() {
+        for (m, _) in ALL_MODULES {
+            assert!(SHELVES.iter().map(|s| s.1.iter().filter(|x| *x == m).count()).sum::<usize>() == 1, "{m}");
+            assert!(*m == "sep" || mod_icon(m) != "term", "{m}: no icon");
+        }
+    }
+
+    #[test]
+    fn chips_ride_and_equal_separators_do_not_swap() {
+        let mut old = vec![];
+        let ms = 1000.0;
+        assert_eq!(slide(&mut old, &[("sep", (0, 0)), ("cpu", (20, 0)), ("sep", (90, 0))], ms), [(0, 0), (20, 0), (90, 0)]);
+        // первый разделитель вынули: второй подвинулся сам, а не прилетел с чужого места
+        let at = slide(&mut old, &[("cpu", (0, 0)), ("sep", (70, 0))], ms);
+        assert!(at[0].0 >= 18 && at[1].0 == 0 || at[1].0 >= 88, "{at:?}");
+        old.iter_mut().for_each(|s| s.at -= std::time::Duration::from_secs(2));
+        assert_eq!(slide(&mut old, &[("cpu", (0, 0)), ("sep", (70, 0))], ms), [(0, 0), (70, 0)]);
     }
 }

@@ -47,6 +47,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 ### Changed
 
 - **Unread badge on the dock redrawn in pixels**: its own digits on the icon's grid, cut corners and a clear gap around it, so it no longer smears over the icon.
+- **Bar modules are easy to arrange** (settings → bar and dock): clean chips with icons, neighbours step aside as you carry one, the small bar shows it in place at once, and a chip dropped on the list below leaves the bar.
 - Desktop icon labels stand right on the wallpaper with a pixel outline; the plate (settings → desktop) is now a rounded tag in the panel colour.
 - Regular fonts are crisper in the shell: vertical stems sit on whole pixels, without the grey column beside them.
 - Building from source is more than twice as fast on a many-core processor (from 223 to 91 seconds on 12 threads); the ready binaries of a release are still built the slow and thorough way.

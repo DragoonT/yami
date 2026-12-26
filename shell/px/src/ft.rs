@@ -102,6 +102,7 @@ struct Lib {
     select_size: Option<unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>,
     get_char_index: unsafe extern "C" fn(*mut FaceRec, c_ulong) -> c_uint,
     load_glyph: unsafe extern "C" fn(*mut FaceRec, c_uint, i32) -> c_int,
+    render_glyph: Option<unsafe extern "C" fn(*mut SlotRec, c_int) -> c_int>,
     done_face: Option<unsafe extern "C" fn(*mut FaceRec) -> c_int>,
 }
 
@@ -119,6 +120,10 @@ const LOAD_NO_BITMAP: i32 = 1 << 3;
 /// штрихи (у лёгкого — только высоты, штрих так и остаётся двумя серыми столбцами; байткод шрифта
 /// FreeType 2.7+ по горизонтали не слушает). Проверено на Noto, Open Sans, Cantarell, DejaVu
 const HINT: i32 = 1 << 5;
+/// FT_LOAD_TARGET_MONO: автохинтер прижимает к целым пикселям и ширину вертикальных штрихов. Обычная
+/// цель оставляет её дробной (у Noto Sans на 13 px — 1,3): рядом с целым столбцом ложится серый, и
+/// строка мылится. Рисуем потом всё равно со сглаживанием: наклонные и дуги остаются гладкими
+const SNAP: i32 = 2 << 16;
 const LOAD_COLOR: i32 = 1 << 20;
 const PIXEL_MODE_MONO: u8 = 1;
 const PIXEL_MODE_GRAY: u8 = 2;
@@ -152,6 +157,7 @@ fn lib() -> Option<&'static Lib> {
                     select_size: sym("FT_Select_Size\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_int) -> c_int>(p)),
                     get_char_index: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_ulong) -> c_uint>(sym("FT_Get_Char_Index\0")?),
                     load_glyph: std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec, c_uint, i32) -> c_int>(sym("FT_Load_Glyph\0")?),
+                    render_glyph: sym("FT_Render_Glyph\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut SlotRec, c_int) -> c_int>(p)),
                     done_face: sym("FT_Done_Face\0").map(|p| std::mem::transmute::<P, unsafe extern "C" fn(*mut FaceRec) -> c_int>(p)),
                 };
                 let mut lib: P = std::ptr::null_mut();
@@ -369,7 +375,8 @@ impl Face {
         if !self.set(l, em) {
             return None;
         }
-        let flags = if pixel { LOAD_RENDER | LOAD_NO_BITMAP } else { LOAD_RENDER | LOAD_NO_BITMAP | HINT };
+        let snap = l.render_glyph.filter(|_| !pixel);
+        let flags = if pixel { LOAD_RENDER | LOAD_NO_BITMAP } else if snap.is_some() { LOAD_NO_BITMAP | HINT | SNAP } else { LOAD_RENDER | LOAD_NO_BITMAP | HINT };
         // SAFETY: лицо живое, под замком; slot и bitmap читаются сразу после загрузки
         unsafe {
             let gi = (l.get_char_index)(self.face, ch as c_ulong);
@@ -378,6 +385,9 @@ impl Face {
             }
             let sp = (*self.face).glyph;
             if sp.is_null() {
+                return None;
+            }
+            if snap.is_some_and(|r| r(sp, 0) != 0) {
                 return None;
             }
             let s = &*sp;
@@ -484,7 +494,8 @@ impl Face {
         // SAFETY: как в glyph, без растра
         unsafe {
             let gi = (l.get_char_index)(self.face, ch as c_ulong);
-            if gi == 0 || (l.load_glyph)(self.face, gi, LOAD_NO_BITMAP | HINT) != 0 {
+            let flags = LOAD_NO_BITMAP | HINT | if l.render_glyph.is_some() { SNAP } else { 0 };
+            if gi == 0 || (l.load_glyph)(self.face, gi, flags) != 0 {
                 return None;
             }
             let sp = (*self.face).glyph;

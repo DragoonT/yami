@@ -40,6 +40,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Changed
 
+- Regular fonts are crisper in the shell: vertical stems sit on whole pixels, without the grey column beside them.
 - Building from source is more than twice as fast on a many-core processor (from 223 to 91 seconds on 12 threads); the ready binaries of a release are still built the slow and thorough way.
 - The desktop name field is compact, grows with the name and shows the extension dimmed.
 - Other programs are recoloured only when you choose them, now 24 of them: `ghostty`, `alacritty`, `nvim`, `zed`, `vscode`, `discord`, `telegram` and others were added.

@@ -4,7 +4,7 @@
 //   пиксельный шрифт узнаётся не по имени, а по делу: есть кегль, на котором у цифр нет ни одного
 //     полутона. Рисуется он только целыми клетками от этого кегля;
 //   растровый (Terminus, Cozette) — своим крупнейшим размером, тоже целыми клетками;
-//   остальные — сглаженно, без хинтинга.
+//   остальные — сглаженно, штрихи прижаты к целым пикселям (ft.rs).
 // Лицо FreeType своё и закрывается вместе с Digits: перебор сотни шрифтов в списке ничего не оставляет.
 
 use crate::font::Glyph;
@@ -83,7 +83,7 @@ impl Digits {
             Kind::Smooth(_) => (size as f32 / 16.0, 1),
             Kind::Pixel(em, _) => (em, size as i32),
         };
-        let digit = |c: char| self.face.plain(em, c);
+        let digit = |c: char| if n == 1 && !self.is_pixel() { self.face.glyph_mode(em, c, false).filter(|_| self.face.has_char(c)) } else { self.face.plain(em, c) };
         // шаг у всех цифр общий: часы не дёргаются, а узкая «1» стоит посередине
         let step = || ('0'..='9').filter_map(digit).map(|g| g.adv.max(g.left + g.w)).max().unwrap_or(1);
         let Some(mut g) = digit(ch) else {

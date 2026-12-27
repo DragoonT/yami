@@ -13,13 +13,11 @@ A pixel-art desktop shell for Wayland, drawn in whole pixels: niri, Hyprland, sw
 ![Compositors](https://img.shields.io/badge/runs%20on-niri%20%C2%B7%20Hyprland%20%C2%B7%20sway-a8a29c)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%C2%B7%20Wayland-a8a29c)
 
-[Install](#installation) · [Screenshots](#screenshots) · [Settings](docs/CONFIG.md) · [Changelog](CHANGELOG.md) · [Русский](README.ru.md)
+[Install](#installation) · [New in 4.0](#new-in-40) · [Screenshots](#screenshots) · [Settings](docs/CONFIG.md) · [Changelog](CHANGELOG.md) · [Русский](README.ru.md)
 
 </div>
 
-https://github.com/user-attachments/assets/d5cbbf36-4591-4cba-adb6-3eda963a2db0
-
-<img src=".github/assets/clean.png" width="100%" alt="The yami desktop as it is: the bar, the clock, CPU and music widgets on the pixel wallpaper">
+<img src=".github/assets/clip-desk.webp" width="100%" alt="The yami desktop live: the dock waves under the pointer, the player jumps out of the bar, the launcher converts units">
 
 **yami** (闇, "darkness") is a complete desktop shell for Wayland compositors, the kind the big desktops
 have, only drawn in whole pixels: dark graphite, one accent colour, crisp pixel fonts. Its shell,
@@ -38,7 +36,7 @@ binaries on x86_64 and aarch64).
 | Hyprland | workspaces and windows in the bar and dock, minimizing, the same keys, window rules, look, animations and screens through one line in `hyprland.lua` (`yami hypr connect`), the curtain (every window leaves the stream) |
 | sway, labwc, Wayfire, river… | the bar, dock, launcher, notifications, tray, widgets, lock screen and settings with the compositor's own windows and workspaces; keys and rules stay in your config |
 
-<img src=".github/assets/features-en.png" width="100%" alt="What is inside: a ~15 MB shell, one accent for everything, our own login screen, made for games, files, viewer and player, screenshots, a curtain for streams, signed updates, any distribution, eight languages">
+<img src=".github/assets/features-en.png" width="100%" alt="What is inside: a ~15 MB shell, one accent for everything, music, desk mode, our own login screen, made for games, files, viewer and player, screenshots, a curtain for streams, signed updates, any distribution, eight languages">
 
 Install on any of eight distributions with one command:
 
@@ -47,6 +45,32 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Trendorin/yami/main/install.
 ```
 
 Everything it does and its flags: [Installation](#installation).
+
+## New in 4.0
+
+The biggest update so far. Every line of it is in the [changelog](CHANGELOG.md); the loudest parts, live:
+
+**Theme corrosion** · a new colour or wallpaper eats the old one pixel by pixel, from the pointer to the last corner of the screen
+
+<img src=".github/assets/clip-wave.webp" width="100%" alt="Theme corrosion: a new colour or wallpaper eats the old one pixel by pixel, from the pointer to the last corner of the screen">
+
+**Music, drawn anew** · twelve visualizers, sharp covers, a player that jumps out of the bar, a turntable on the desktop and lyrics that light up in time
+
+<img src=".github/assets/clip-music.webp" width="100%" alt="Music, drawn anew: twelve visualizers, sharp covers, a player that jumps out of the bar, a turntable on the desktop and lyrics that light up in time">
+
+**Desk mode** · title bars that belong to their windows, snapping to edges and corners with a preview, one double click to maximize
+
+<img src=".github/assets/clip-snap.webp" width="100%" alt="Desk mode: title bars that belong to their windows, snapping to edges and corners with a preview, one double click to maximize">
+
+**Settings rebuilt** · a home page, sixteen pages and a search that finds the row itself; icons take any colour, live
+
+<img src=".github/assets/clip-settings.webp" width="100%" alt="Settings rebuilt: a home page, sixteen pages and a search that finds the row itself; icons take any colour, live">
+
+**New Year update** · lights along the bar, snow that settles on the dock, fireworks at midnight
+
+<img src=".github/assets/clip-newyear.webp" width="100%" alt="New Year update: lights along the bar, snow that settles on the dock, fireworks at midnight">
+
+**And also:** any font anywhere and your own font files · a new dock and a desktop with real files · timers and a colour picker · automation rules · bar islands · fingerprint unlock · Wi-Fi by QR · a wallpaper per monitor · the clock behind the subject of the wallpaper · eight languages all the way through.
 
 ## Features
 
@@ -115,7 +139,7 @@ Everything it does and its flags: [Installation](#installation).
   commands. Keyboard layouts too: by default they follow the system languages (an English system
   gets `us`, a Russian one `us,ru`), any xkb codes and the switch combination are a choice. Written
   to `~/.config/yami/niri/binds.kdl`.
-- **One palette everywhere (strictly opt-in).** Seven presets or any custom accent recolor the shell and wallpaper immediately; any third-party app is strictly opt-in (up to 24 targets including niri, Hyprland, kitty, ghostty, foot, alacritty, fuzzel, tmux, cava, starship, btop, fastfetch, nvim, zed, vscode, yazi, bat, discord, telegram, spicetify, Qt/KDE, GTK, browser menus, pixel cursor and the login screen — each cleanly reversible), plus your own templates
+- **One palette everywhere (strictly opt-in).** Nine presets or any custom accent recolor the shell and wallpaper immediately; any third-party app is strictly opt-in (up to 24 targets including niri, Hyprland, kitty, ghostty, foot, alacritty, fuzzel, tmux, cava, starship, btop, fastfetch, nvim, zed, vscode, yazi, bat, discord, telegram, spicetify, Qt/KDE, GTK, browser menus, pixel cursor and the login screen — each cleanly reversible), plus your own templates
   (`~/.config/yami/templates`). App icons in the launcher, dock, file manager and tray are
   redrawn as 16×16 pixel art in the palette tones (can be turned off).
 - **Qt and KDE apps look like the shell.** Notched buttons, fields, checkboxes and tabs drawn from
@@ -171,50 +195,66 @@ Everything it does and its flags: [Installation](#installation).
 
 ## Screenshots
 
-Real screenshots of a yami session (`tools/readme-shots.sh`).
+Taken in a hidden session with made-up apps, music and files (`tools/readme-media.sh`), in the `ash` palette.
 
-**Login screen** · our own greeter: the lock screen's face, greetd checks the password
+**The desktop** · the bar in three parts, the clock, a turntable with lyrics, the dock
 
-<img src=".github/assets/login-en.png" width="100%" alt="The login screen: the big clock, the user and the password field on the pixel wallpaper under the veil">
+<img src=".github/assets/desktop-en.webp" width="100%" alt="The desktop: the bar in three parts, the clock, a turntable with lyrics, the dock">
+
+**Music** · the player, its visualizer and the position as a wave, in the colours of the cover
+
+<img src=".github/assets/music-en.webp" width="100%" alt="Music: the player, its visualizer and the position as a wave, in the colours of the cover">
+
+**Settings** · the everyday switches first, big doors to the rest
+
+<img src=".github/assets/settings-home-en.webp" width="100%" alt="Settings: the everyday switches first, big doors to the rest">
 
 **yami-files** · thumbnails, places, tabs and split view; the file dialog of every app
 
-<img src=".github/assets/files-en.png" width="100%" alt="yami-files: thumbnails, places, tabs and split view; the file dialog of every app">
+<img src=".github/assets/files-en.webp" width="100%" alt="yami-files: thumbnails, places, tabs and split view; the file dialog of every app">
 
 **Screenshots** · area, window or screen, then arrows, frames, marker, mosaic and badges
 
-<img src=".github/assets/screenshot-en.png" width="100%" alt="Screenshots: area, window or screen, then arrows, frames, marker, mosaic and badges">
+<img src=".github/assets/screenshot-en.webp" width="100%" alt="Screenshots: area, window or screen, then arrows, frames, marker, mosaic and badges">
 
-**Settings → colour** · seven palettes or your own accent, the whole desktop follows
+**Login screen** · our own greeter: the lock screen's face, greetd checks the password
 
-<img src=".github/assets/settings-color-en.png" width="100%" alt="Settings → colour: seven palettes or your own accent, the whole desktop follows">
-
-**Settings → keys** · every binding by category, recorded live
-
-<img src=".github/assets/settings-keys-en.png" width="100%" alt="Settings → keys: every binding by category, recorded live">
-
-**yami-view** · real pixels when zoomed, quick edits, set as wallpaper
-
-<img src=".github/assets/view-en.png" width="100%" alt="yami-view: real pixels when zoomed, quick edits, set as wallpaper">
+<img src=".github/assets/login-en.webp" width="100%" alt="Login screen: our own greeter: the lock screen's face, greetd checks the password">
 
 <details>
 <summary><b>More screenshots</b></summary>
 
-**Settings → updates** · releases, signatures, rollback
+**Launcher** · apps, windows, maths, units, files and settings in one field
 
-<img src=".github/assets/settings-updates-en.png" width="100%" alt="Settings → updates: releases, signatures, rollback">
+<img src=".github/assets/launcher-en.webp" width="100%" alt="Launcher: apps, windows, maths, units, files and settings in one field">
 
-**Settings → services** · hand any of them to another program
+**Control center** · sound, brightness, tiles and what is playing
 
-<img src=".github/assets/settings-agents-en.png" width="100%" alt="Settings → services: hand any of them to another program">
+<img src=".github/assets/control-en.webp" width="100%" alt="Control center: sound, brightness, tiles and what is playing">
 
-**Sound popup** · outputs, volume, microphone
+**Settings → icons** · pixel icons in their own colours, theme tones, greys or any accent
 
-<img src=".github/assets/popup-sound-en.png" width="560" alt="Sound popup: outputs, volume, microphone">
+<img src=".github/assets/settings-icons-en.webp" width="100%" alt="Settings → icons: pixel icons in their own colours, theme tones, greys or any accent">
 
-**The desktop** · bar, widgets and the launcher on the pixel wallpaper
+**Settings → music** · twelve visualizers, covers, lyrics
 
-<img src=".github/assets/desktop-en.png" width="100%" alt="The desktop: bar, widgets and the launcher on the pixel wallpaper">
+<img src=".github/assets/settings-music-en.webp" width="100%" alt="Settings → music: twelve visualizers, covers, lyrics">
+
+**Settings → colours** · nine palettes or your own accent, the whole desktop follows
+
+<img src=".github/assets/settings-color-en.webp" width="100%" alt="Settings → colours: nine palettes or your own accent, the whole desktop follows">
+
+**Settings → dock** · four ready looks, every detail yours
+
+<img src=".github/assets/settings-dock-en.webp" width="100%" alt="Settings → dock: four ready looks, every detail yours">
+
+**Settings → keys** · every binding by category, recorded live
+
+<img src=".github/assets/settings-keys-en.webp" width="100%" alt="Settings → keys: every binding by category, recorded live">
+
+**Settings → screenshots** · what is on the panel and its quick colours
+
+<img src=".github/assets/settings-shots-en.webp" width="100%" alt="Settings → screenshots: what is on the panel and its quick colours">
 
 </details>
 
@@ -522,7 +562,7 @@ log in, `~/.local/lib/yami-niri/yami-niri.sh off`.
 | `yami-agents shot`, `yami-files shot`, `yami-view shot`, `yami-play shot`, `yami-shot shot` | the same for each module (the first-run setup is the shell's `welcome:STEP` targets) |
 | `tools/check-modules.sh [NAME…]` | every module next to this repository: no warnings, tests, translations, every state in both looks and every language, every text fits |
 | `yami-greet shot -o DIR`, `yami-greet --demo` | the login screen offscreen in each state; `--demo` runs it without greetd (password `yami`) inside a nested niri |
-| `yami-dev readme-art`, `tools/readme-shots.sh` | the README's logo and cards; real screenshots of your session (empty workspace, plain device names, everything put back) |
+| `yami-dev readme-art`, `tools/readme-media.sh` | the README's logo and cards; its screenshots, clips and film, taken in a hidden session with made-up apps, music and files: yours is neither touched nor seen |
 | `tools/release.sh X.Y.Z` | a release: everything made and signed here first (changelog, versions, the changed modules' tags, binaries, packages), then one question before it is published; `--check` first, `--push`, `--status`, `--undo`, `--keygen` once for the key |
 | `tools/deploy.sh` | build, install to `~/.local/bin` and restart the running shell (refuses while a game has focus); `--modules` adds the modules next to this repository, `--modules-only` installs only them |
 

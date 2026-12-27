@@ -300,7 +300,8 @@ pub fn search_cities(query: &str) -> Result<Vec<CityHit>, String> {
     if let Some((la, lo)) = crate::night::geo(q) {
         return Ok(vec![CityHit { name: format!("{la:.2}, {lo:.2}"), region: String::new(), country: String::new(), lat: la, lon: lo }]);
     }
-    let lang = if crate::i18n::pt_br() { "pt" } else if crate::i18n::en() { "en" } else { "ru" };
+    // язык интерфейса без страны: «pt-BR» → «pt»
+    let lang = crate::i18n::code().split('-').next().unwrap_or("en");
     let v = get_json("https://geocoding-api.open-meteo.com/v1/search", &[("name", q.to_string()), ("count", "5".into()), ("language", lang.into()), ("format", "json".into())], 8)?;
     Ok(parse_hits_json(&v))
 }

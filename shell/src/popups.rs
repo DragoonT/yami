@@ -99,7 +99,7 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
                     400,
                     44 + 36
                         + search_h
-                        + 84
+                        + 90
                         + if w.hours.is_empty() { 0 } else { 70 }
                         + if w.days.is_empty() { 0 } else { 82 }
                         + 22,
@@ -235,12 +235,12 @@ fn weather(ui: &mut Ui, st: &State, b: R) {
     ];
     if w.pressure > 500.0 {
         let mmhg = (w.pressure * 0.75006).round() as i32;
-        lines.push(crate::tf!("давление {} мм", "pressure {} hPa", "pressão {} hPa", if crate::i18n::en() || crate::i18n::pt_br() { w.pressure.round() as i32 } else { mmhg }));
+        lines.push(crate::tf!("давление {} мм", "pressure {} hPa", "pressão {} hPa", if crate::i18n::translated() { w.pressure.round() as i32 } else { mmhg }));
     }
     for (i, l) in lines.iter().enumerate() {
         ui.cv.text_in(ui.f, PX, R::new(tx, y + 17 + i as i32 * 16, rw, 16), l, if i == 0 { t.text_dim } else { t.text_faint });
     }
-    y += 82;
+    y += 88;
     // почасовой прогноз (6 слотов с шагом 3 ч)
     if !w.hours.is_empty() {
         ui.cv.fill(R::new(b.x, y, b.w, 1), t.border);

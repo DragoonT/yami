@@ -133,7 +133,22 @@ pub(crate) fn date_of(at: u64) -> String {
     const RU: [&str; 12] = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]; // i18n-ok
     const EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const PT: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-    let mon = if crate::i18n::pt_br() { PT[(m - 1) as usize] } else if crate::i18n::en() { EN[(m - 1) as usize] } else { RU[(m - 1) as usize] };
+    const ES: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    const DE: [&str; 12] = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+    const FR: [&str; 12] = ["janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc"];
+    const UK: [&str; 12] = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"]; // i18n-ok
+    const PL: [&str; 12] = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+    let table = match crate::i18n::code() {
+        "ru" => RU,
+        "pt-BR" => PT,
+        "es" => ES,
+        "de" => DE,
+        "fr" => FR,
+        "uk" => UK,
+        "pl" => PL,
+        _ => EN,
+    };
+    let mon = table[(m - 1) as usize];
     format!("{d} {mon} {y}")
 }
 

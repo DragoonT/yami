@@ -3,7 +3,7 @@
 // она ключ PAIRS в i18n.rs, русская часть tf!("…", "…", "…") или стоит в строке с пометкой `// i18n-ok`. В файле с
 // `// i18n: inline pairs` русская строка проходит и когда следующая в строке — её английский двойник. Португальский:
 // у каждого английского значения есть строка в i18n_pt_br.rs, а tf! хранит те же {поля}. Ловит и дубли ключей,
-// и кириллицу в английском или португальском. Живая половина — `shot --lang en` и `--lang pt-BR` каждой программы.
+// и кириллицу в английском или португальском, и строки, которых в коде больше нет. Живая половина — `shot --lang en` и `--lang pt-BR` каждой программы.
 
 use regex::Regex;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -174,6 +174,7 @@ pub fn run(args: &[String]) -> i32 {
         problems.extend(p);
         n += k;
     }
+    problems.extend(dirs.iter().flat_map(|d| unused(d)));
     let (p, langs) = coverage(&dirs);
     problems.extend(p);
     // установщик — вместе с шеллом (без аргументов), у модулей его нет
@@ -193,6 +194,48 @@ pub fn run(args: &[String]) -> i32 {
     }
     println!("check-i18n: ok ({n} pairs){}", if langs.is_empty() { String::new() } else { format!("; {langs}") });
     0
+}
+
+/// строки таблиц, которых в коде больше нет: ключ PAIRS или английская подпись языка нигде не стоит целой строкой.
+/// Искать и в yami-px (дни и месяцы), и в config/ шелла (подписи клавиш niri)
+fn unused(src: &Path) -> Vec<String> {
+    let table = std::fs::read_to_string(src.join("i18n.rs")).unwrap_or_default();
+    if table.is_empty() {
+        return vec![];
+    }
+    let rs = |d: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "rs")).collect()).unwrap_or_default();
+        v.sort();
+        v
+    };
+    let named = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("i18n"));
+    let root = crate::root();
+    let mut text = PAIR.replace_all(&table, "").into_owned();
+    let mut take = |p: &Path| text.push_str(&std::fs::read_to_string(p).unwrap_or_default());
+    rs(src).iter().filter(|p| !named(p)).for_each(|p| take(p));
+    rs(&root.join("shell/px/src")).iter().for_each(|p| take(p));
+    if src.starts_with(root.join("shell")) {
+        ["base.kdl", "config.kdl"].iter().for_each(|f| take(&root.join("config/niri").join(f)));
+    }
+    // длинная строка в коде переносится через обратную косую
+    let text = Regex::new(r"\\\n\s*").unwrap().replace_all(&text, "").into_owned();
+    let used = |k: &str| text.contains(&format!("\"{k}\""));
+    let mut out = vec![];
+    let mut english: HashSet<String> = HashSet::new();
+    for (ru, en) in pairs_of(&table) {
+        if !used(&ru) {
+            out.push(format!("{}/i18n.rs: «{ru}» is not in the code any more", src.display()));
+        }
+        english.insert(en);
+    }
+    for p in rs(src).iter().filter(|p| named(p) && !p.ends_with("i18n.rs")) {
+        for (en, _) in pairs_of(&std::fs::read_to_string(p).unwrap_or_default()) {
+            if !english.contains(&en) && !used(&en) {
+                out.push(format!("{}: «{en}» is not in the code any more", p.display()));
+            }
+        }
+    }
+    out
 }
 
 /// языки, которые переводятся по частям: таблица i18n_<код>.rs от английского; строки без перевода

@@ -1,6 +1,6 @@
 // Нарисованные картинки README в .github/assets: пиксельный логотип и карточки возможностей (по картинке на
 // язык), из самого проекта: цвета — как у перекраски, значки — из gfx.rs icon7 библиотеки yami-px, шрифты — из
-// fonts/. Настоящие снимки сеанса делает tools/readme-shots.sh.  yami-dev readme-art [#акцент]
+// fonts/. Настоящие снимки сеанса делает tools/readme-media.sh.  yami-dev readme-art [#акцент]
 
 use crate::recolor_data::KANJI;
 use crate::recolor_math::{derive, mix, rgb as hex_rgb, wallpaper_img, P};
@@ -130,15 +130,17 @@ impl D<'_> {
     }
 }
 
-const CARDS: [[&str; 7]; 10] = [
+const CARDS: [[&str; 7]; 12] = [
     ["ram", "~15 MB shell", "bar, dock, launcher, widgets: one Rust binary", "for niri, Hyprland, sway and wlroots", "шелл на 15 МБ", "бар, док, лаунчер, виджеты: один бинарь", "на Rust для niri, Hyprland, sway, wlroots"],
     ["drop", "one accent", "pick a colour: Qt, KDE, GTK, kitty, browser,", "the cursor and the login screen follow", "один акцент", "выбери цвет: Qt, KDE, GTK, kitty, браузер,", "курсор и экран входа перекрасятся"],
+    ["music", "music", "twelve visualizers, sharp covers, a player", "in the bar, lyrics that light up in time", "музыка", "12 визуализаторов, чёткие обложки, плеер", "в баре, текст песни загорается в такт"],
+    ["layers", "desk mode", "title bars, snapping to edges and corners,", "real files on the desktop, or pure tiling", "режим стола", "заголовки, прилипание к краям и углам,", "файлы на столе — или чистый тайлинг"],
     ["lock", "login screen", "our own greeter in Rust: the lock screen's", "face; greetd checks the password", "экран входа", "свой, на Rust: лицо экрана блокировки;", "пароль проверяет greetd"],
     ["play", "made for games", "tearing and VRR on yami-niri; while you play", "notifications wait, power goes to max", "для игр", "tearing и VRR на yami-niri; пока играешь,", "уведомления ждут, питание на максимум"],
     ["folder", "files and player", "yami-files: tabs, split view, trash and the", "file dialog of every app; yami-view, yami-play", "файлы и плеер", "yami-files: вкладки, корзина и диалог", "выбора файлов для всех; просмотр, плеер"],
     ["camera", "screenshots", "area, window or screen; loupe, colour picker,", "pen, arrows, mosaic, numbered badges", "скриншоты", "область, окно или экран; лупа, пипетка,", "перо, стрелки, мозаика, номерки"],
     ["eye", "stream curtain", "viewers of a stream see a frozen, blurred", "screen while you keep working", "шторка стрима", "зрители видят размытый стоп-кадр,", "а ты спокойно работаешь дальше"],
-    ["down", "signed updates", "one click or yami update, built from source,", "tags checked by the author's key, rollback", "обновления", "в один клик или yami update, сборка", "из исходников, подпись автора, откат"],
+    ["down", "signed updates", "one click or yami update, ready binaries,", "signed by the author, rollback by itself", "обновления", "в один клик или yami update: готовые", "бинарники, подпись автора, откат сам"],
     ["screen", "any distro", "Arch, Fedora, Debian, openSUSE, Void, Alpine,", "Gentoo: one installer; NixOS: a flake", "8 дистрибутивов", "Arch, Fedora, Debian, openSUSE, Void, Alpine,", "Gentoo — установщик; NixOS — flake"],
     ["text", "eight languages", "en ru pt-BR es de fr uk pl,", "switched live, the login screen too", "восемь языков", "en ru pt-BR es de fr uk pl,", "на лету, экран входа тоже"],
 ];
@@ -160,7 +162,7 @@ fn accent(root: &std::path::Path) -> String {
 /// значки 7×7 из библиотеки yami-px (shell/px этого репозитория)
 fn icons(root: &std::path::Path) -> BTreeMap<String, Vec<String>> {
     let src = std::fs::read_to_string(root.join("shell/px/src/gfx.rs")).unwrap_or_default();
-    let block = Regex::new(r#""(\w+)" => &\[((?:"[.#]{7}",? ?){7})\]"#).unwrap();
+    let block = Regex::new(r#"\("(\w+)", \[((?:"[.#]{7}",? ?){7})\]\)"#).unwrap();
     let row = Regex::new(r#""([.#]{7})""#).unwrap();
     block.captures_iter(&src).map(|m| (m[1].to_string(), row.captures_iter(&m[2]).map(|r| r[1].to_string()).collect())).collect()
 }
@@ -190,6 +192,9 @@ fn features(d: &mut D, lang: &str) -> Result<RgbaImage, String> {
     d.text(24.0 + tw, 4.0, sub, 8.0, faint);
     d.dissolve(w - 130, 2, 120, hh - 3, surface);
     for (k, c) in CARDS.iter().enumerate() {
+        if !d.icons.contains_key(c[0]) {
+            return Err(format!("readme-art: no icon «{}» in shell/px/src/gfx.rs", c[0]));
+        }
         let k = k as i64;
         let (t, l1, l2) = if lang == "en" { (c[1], c[2], c[3]) } else { (c[4], c[5], c[6]) };
         let (x, y) = (pad + (k % 2) * (cw + gap), hh + pad + (k / 2) * (ch + gap));

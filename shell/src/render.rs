@@ -17,7 +17,7 @@ impl App {
         if self.st.niri.comp == crate::comp::Comp::Other {
             self.wlr_apply();
         }
-        // волна темы: пока прежний экран снимается, новое не рисуем (wave.rs)
+        // смена темы: пока прежний экран снимается, новое не рисуем (wave.rs)
         if self.wave.is_some() {
             self.wave_flush();
             if self.wave_holds() {
@@ -298,7 +298,8 @@ impl App {
             s.blur_set = blur;
         }
         // виджеты просят кадр всегда: закрытые окнами они ждут его и не рисуют эквалайзер впустую
-        let wants_frame = s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain | SKind::Widget(_));
+        // под курсором тоже: мышь шлёт до 1000 движений в секунду, рисовать столько же незачем
+        let wants_frame = s.anim || self.ptr.is_some_and(|p| p.0 == id) || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain | SKind::Widget(_));
         if wants_frame {
             surf.frame(&self.qh, surf.clone());
             s.frame_pending = true;

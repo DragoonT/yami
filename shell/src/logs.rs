@@ -128,7 +128,9 @@ pub fn read(journal: bool) -> Vec<Row> {
     if journal {
         // свои строки шелл пишет и в файл, и в stderr: из системного журнала берём то, чего в файле нет
         let own: HashSet<(String, String)> = rows.iter().map(|r| (r.src.clone(), bare(&r.text).to_string())).collect();
-        rows.extend(from_journal().into_iter().filter(|r| !own.contains(&(r.src.clone(), bare(&r.text).to_string()))));
+        // чужие отладочные строки (niri пишет две на каждое чтение конфига) — только в подробном журнале
+        let all = log::debug_on();
+        rows.extend(from_journal().into_iter().filter(|r| (all || r.lvl > Level::Debug) && !own.contains(&(r.src.clone(), bare(&r.text).to_string()))));
     }
     // устойчиво: строки с одним временем (установка, чужой вывод) остаются по порядку
     rows.sort_by_key(|r| r.at);

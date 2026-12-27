@@ -682,6 +682,7 @@ impl App {
                     self.st.field_focus = None;
                     self.settings_changed();
                 }
+                k if self.win_look_cycle(k) => {}
                 "cast_apply" => {
                     let p = self.st.cast_field.text.trim().to_string();
                     self.st.set.cast_hide = p;
@@ -840,6 +841,14 @@ impl App {
                 if *k == "cast_hide" && self.st.cast_field.text.is_empty() {
                     let p = self.st.set.cast_hide.clone();
                     self.st.cast_field.set(&p);
+                }
+                if *k == "solid_apps" && self.st.solid_field.text.is_empty() {
+                    let p = self.st.set.solid_apps.clone();
+                    self.st.solid_field.set(&p);
+                }
+                if *k == "win_hex" && self.st.win_hex.text.is_empty() && self.st.set.win_frame_color.starts_with('#') {
+                    let p = self.st.set.win_frame_color.clone();
+                    self.st.win_hex.set(&p);
                 }
                 if *k == "kb_layout" && self.st.keys.lay.text.is_empty() {
                     let p = self.st.set.kb_layout.clone();

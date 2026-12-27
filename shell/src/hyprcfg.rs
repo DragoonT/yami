@@ -259,7 +259,7 @@ const LOCK_RESTORE_CONF: &str = "\n# a restarted shell takes the screen lock bac
 fn look(set: &Settings, d: Dialect) -> String {
     let g = set.num("win_gap");
     let (top, right, bottom, left) = (set.num("win_top"), set.num("win_right"), set.num("win_bottom"), set.num("win_left"));
-    let border = set.num("win_border");
+    let border = if set.win_frame == "off" { 0 } else { set.num("win_border") };
     let radius = set.num("win_radius");
     let blur = set.blur_on() || set.blur_term();
     let anim = set.anim();
@@ -272,16 +272,17 @@ fn look(set: &Settings, d: Dialect) -> String {
     let mut t = head(d, "its look of Hyprland: input, gaps, borders, animations, blur");
     match d {
         Dialect::Lua => t.push_str(&format!(
-            "hl.config({{\n    input = {{ repeat_delay = 250, repeat_rate = 45, numlock_by_default = true, accel_profile = \"flat\", follow_mouse = {follow},\n        touchpad = {{ tap_to_click = {tap}, natural_scroll = {nat}, disable_while_typing = {dwt}, tap_and_drag = {drag}, middle_emulation = {middle}, clickfinger_behavior = {clickfinger} }} }},\n    general = {{ gaps_in = {gi}, gaps_out = {{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}, border_size = {border}, allow_tearing = {tear} }},\n    decoration = {{ rounding = {radius}, shadow = {{ enabled = false }}, blur = {{ enabled = {blur}, size = 4, passes = 3, noise = 0.03, vibrancy = 0.2 }} }},\n    animations = {{ enabled = {anim} }},\n    misc = {{ disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 }},\n    xwayland = {{ force_zero_scaling = true }},\n}})\n",
+            "hl.config({{\n    input = {{ repeat_delay = 250, repeat_rate = 45, numlock_by_default = true, accel_profile = \"flat\", follow_mouse = {follow},\n        touchpad = {{ tap_to_click = {tap}, natural_scroll = {nat}, disable_while_typing = {dwt}, tap_and_drag = {drag}, middle_emulation = {middle}, clickfinger_behavior = {clickfinger} }} }},\n    general = {{ gaps_in = {gi}, gaps_out = {{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}, border_size = {border}, allow_tearing = {tear} }},\n    decoration = {{ rounding = {radius}, blur = {{ enabled = {blur}, size = 4, passes = 3, noise = 0.03, vibrancy = 0.2 }} }},\n    animations = {{ enabled = {anim} }},\n    misc = {{ disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 }},\n    xwayland = {{ force_zero_scaling = true }},\n}})\n",
             gi = (g / 2).max(0),
             tear = set.game_tearing,
         )),
         Dialect::Legacy => t.push_str(&format!(
-            "input {{\n    repeat_delay = 250\n    repeat_rate = 45\n    numlock_by_default = true\n    accel_profile = flat\n    follow_mouse = {follow}\n    touchpad {{\n        tap-to-click = {tap}\n        natural_scroll = {nat}\n        disable_while_typing = {dwt}\n        tap_and_drag = {drag}\n        middle_emulation = {middle}\n        clickfinger_behavior = {clickfinger}\n    }}\n}}\ngeneral {{\n    gaps_in = {gi}\n    gaps_out = {top},{right},{bottom},{left}\n    border_size = {border}\n    allow_tearing = {tear}\n}}\ndecoration {{\n    rounding = {radius}\n    shadow {{\n        enabled = false\n    }}\n    blur {{\n        enabled = {blur}\n        size = 4\n        passes = 3\n        noise = 0.03\n        vibrancy = 0.2\n    }}\n}}\nanimations {{\n    enabled = {anim}\n}}\nmisc {{\n    disable_hyprland_logo = true\n    disable_splash_rendering = true\n    force_default_wallpaper = 0\n}}\nxwayland {{\n    force_zero_scaling = true\n}}\n",
+            "input {{\n    repeat_delay = 250\n    repeat_rate = 45\n    numlock_by_default = true\n    accel_profile = flat\n    follow_mouse = {follow}\n    touchpad {{\n        tap-to-click = {tap}\n        natural_scroll = {nat}\n        disable_while_typing = {dwt}\n        tap_and_drag = {drag}\n        middle_emulation = {middle}\n        clickfinger_behavior = {clickfinger}\n    }}\n}}\ngeneral {{\n    gaps_in = {gi}\n    gaps_out = {top},{right},{bottom},{left}\n    border_size = {border}\n    allow_tearing = {tear}\n}}\ndecoration {{\n    rounding = {radius}\n    blur {{\n        enabled = {blur}\n        size = 4\n        passes = 3\n        noise = 0.03\n        vibrancy = 0.2\n    }}\n}}\nanimations {{\n    enabled = {anim}\n}}\nmisc {{\n    disable_hyprland_logo = true\n    disable_splash_rendering = true\n    force_default_wallpaper = 0\n}}\nxwayland {{\n    force_zero_scaling = true\n}}\n",
             gi = (g / 2).max(0),
             tear = set.game_tearing,
         )),
     }
+    t.push_str(&crate::winlook::hypr_look(set, matches!(d, Dialect::Lua)));
     if anim {
         t.push_str(&anims(d));
     }
@@ -420,6 +421,12 @@ fn rules(set: &Settings, d: Dialect, curtain: bool) -> String {
     let extra = crate::games::id_regexes(&set.float_apps);
     if !extra.is_empty() {
         r.push(Rule { class: extra, title: vec![], does: vec![("float", "true".into())] });
+    }
+    // не просвечивают и без фокуса (settings → windows)
+    let solid = crate::games::id_regexes(&set.solid_apps);
+    if set.win_idle_opacity < 100 && !solid.is_empty() {
+        let v = "1.0 override 1.0 override";
+        r.push(Rule { class: solid, title: vec![], does: vec![("opacity", if matches!(d, Dialect::Lua) { lua_str(v) } else { v.into() })] });
     }
     // игры: на весь экран, без рамки и скруглений, разрывы кадра по желанию (general.allow_tearing — в look)
     let mut games = ids(&["^steam_app_", "^gamescope$"]);

@@ -312,7 +312,7 @@ impl crate::app::App {
             }
             "cast-hide"
                 if !self.st.locked => {
-                    self.cast_pick();
+                    self.cast_pick(false);
                 }
             _ => {}
         }

@@ -334,7 +334,17 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 | `winGap` | `8` | gap between tiled windows, px (0–64): niri `gaps` in `rules.kdl` |
 | `winLeft`, `winRight`, `winTop`, `winBottom` | `8` each | from the screen edge to the windows, px (0–128; the top one from the bar): niri `struts` = edge − gap. Struts in your niri `config.kdl` replace these whole |
 | `winRadius` | `0` | window corner radius, px (0–24; 0 square, like pixels): niri `geometry-corner-radius` with `clip-to-geometry`, the border follows it. Games stay square; fullscreen and maximized windows are square anyway; in desk mode with title bars only the bottom corners of floating windows round, so the shell's title bar joins without a gap |
-| `winBorder` | `2` | window border width, px (0–8; 0: none); its colours come from the palette |
+| `winBorder` | `2` | window border width, px (0–8; 0: none) |
+| `winFrame` | `"border"` | which windows have a border: `border` — all of them, `ring` — only the focused one, outside it (`focus-ring` in niri), `off` |
+| `winFrameColor` | `"accent"` | border of the focused window: `accent`, `bright`, `deep`, `text`, `line` (all from the palette) or your own `"#rrggbb"` |
+| `winFrameFade` | `false` | the border goes from its colour to a dark one, corner to corner (niri, Hyprland) |
+| `winFrameIdle` | `"line"` | border of the other windows: `line`, `deep` (dark accent), `none` |
+| `winShadow` | `"off"` | shadow of a window: `off`, `pixel` (hard, shifted, no blur), `soft` (niri, Hyprland) |
+| `winIdleOpacity` | `97` | opacity of windows without the focus, % (40–100; niri, Hyprland); 100 in the lite mode |
+| `solidApps` | `"yami-play, yami-view, mpv, vlc, org.gnome.Showtime, imv, swayimg"` | app-ids that stay solid without the focus too: video and pictures |
+| `winCenter` | `"never"` | niri strip: centre the focused column — `never`, `overflow` (when it does not fit next to the previous one), `always` |
+| `winColumn` | `50` | width of a new niri column, % of the screen: `33`, `50`, `67`, `100`; `0` — as the program asks |
+| `swayLook` | `false` | sway: gaps, borders and their colours from these settings, sent over its IPC; off — from your sway config, untouched. sway has no shadows and no transparency of its own |
 | `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → style → icons, `yami cursor`) |
 | `dock` | `true` | show the dock |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |

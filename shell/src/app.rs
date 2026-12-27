@@ -521,8 +521,12 @@ pub struct State {
     pub shot_field: Field,
     pub float_field: Field,
     pub cast_field: Field,
+    pub solid_field: Field,
+    pub win_hex: Field,
     /// идёт прицел niri «какое окно спрятать из трансляций»; true — потом вернуть настройки
     pub cast_pick: Option<bool>,
+    /// тот же прицел, но для списка «не просвечивают»
+    pub pick_solid: bool,
     pub dock_hover: bool,
     pub dock_leave: Option<Instant>,
     /// ряд значков, волна под курсором, протяжка, счётчики (dock.rs)
@@ -689,6 +693,8 @@ pub struct App {
     pub portals_late: bool,
     /// чем в последний раз одели окна sway (titles.rs)
     pub sway_deco: String,
+    /// отступы, рамки и цвета, последними посланные sway (winlook.rs)
+    pub sway_look: String,
     /// окно настроек сдвинуто за заголовок: его поверхность и левый верхний угол; mdrag —
     /// угол в начале текущего перетаскивания
     pub modal_at: Option<(u32, (i32, i32))>,
@@ -847,7 +853,10 @@ impl State {
             shot_field: Field::default(),
             float_field: Field::default(),
             cast_field: Field::default(),
+            solid_field: Field::default(),
+            win_hex: Field::default(),
             cast_pick: None,
+            pick_solid: false,
             dock_hover: false,
             dock_leave: None,
             dock: Default::default(),
@@ -1037,6 +1046,7 @@ pub fn run() {
         tdrag_at: (0, 0),
         portals_late: false,
         sway_deco: String::new(),
+        sway_look: String::new(),
         look_pending: (false, false),
         modal_at: None,
         mdrag: None,

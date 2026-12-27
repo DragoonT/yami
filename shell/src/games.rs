@@ -80,6 +80,8 @@ pub fn kdl(set: &crate::config::Settings, yami: bool, l: &mut Vec<String>) {
             l.push("    geometry-corner-radius 0".into());
         }
         l.push("    border { off; }".into());
+        l.push("    focus-ring { off; }".into());
+        l.push("    shadow { off; }".into());
         l.push("}".into());
         l.push(String::new());
     }

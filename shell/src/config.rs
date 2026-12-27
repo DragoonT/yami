@@ -653,6 +653,26 @@ pub struct Settings {
     pub win_radius: i32,
     /// рамка окна, px (0 — без рамки)
     pub win_border: i32,
+    /// вид рамки (winlook.rs): "border" — у всех окон, "ring" — только у активного, "off"
+    pub win_frame: String,
+    /// цвет рамки активного окна: accent, bright, deep, text, line или свой #rrggbb
+    pub win_frame_color: String,
+    /// переход цвета по рамке
+    pub win_frame_fade: bool,
+    /// рамка остальных окон: line, deep, none
+    pub win_frame_idle: String,
+    /// тень окон: off, pixel, soft
+    pub win_shadow: String,
+    /// непрозрачность окон без фокуса, %
+    pub win_idle_opacity: i32,
+    /// программы, которые не просвечивают и без фокуса (app-id через запятую)
+    pub solid_apps: String,
+    /// лента niri: центрировать колонку в фокусе (never, overflow, always)
+    pub win_center: String,
+    /// ширина новой колонки niri, % (0 — какую попросит программа)
+    pub win_column: i32,
+    /// отступы, рамки и цвета окон sway — из этих настроек (выкл — из его конфига)
+    pub sway_look: bool,
 
     // док
     pub dock: bool,
@@ -1132,6 +1152,16 @@ impl Default for Settings {
             win_bottom: 8,
             win_radius: 0,
             win_border: 2,
+            win_frame: "border".into(),
+            win_frame_color: "accent".into(),
+            win_frame_fade: false,
+            win_frame_idle: "line".into(),
+            win_shadow: "off".into(),
+            win_idle_opacity: crate::winlook::IDLE_OPACITY,
+            solid_apps: crate::winlook::SOLID.into(),
+            win_center: "never".into(),
+            win_column: 50,
+            sway_look: false,
             dock: true,
             dock_side: "bottom".into(),
             dock_hide: "smart".into(),
@@ -1401,6 +1431,8 @@ impl Settings {
         ids(&mut self.float_apps);
         ids(&mut self.title_off);
         ids(&mut self.cast_hide);
+        ids(&mut self.solid_apps);
+        crate::winlook::sanitize(self);
         ids(&mut self.game_apps);
         self.kb_switch.retain(|c| c.is_ascii_alphanumeric() || "_:,()-".contains(c));
         for o in self.bar_outputs.iter_mut() {
@@ -1864,6 +1896,11 @@ impl Settings {
         serde_json::Value::Object(o)
     }
 
+    /// цвета шелла из этих настроек (тем же разбором, что у модулей), без перекраски чего бы то ни было
+    pub fn theme(&self) -> crate::theme::Theme {
+        yami_px::look::Look::theme_from(&self.style_value(), Some(self.light))
+    }
+
     /// вид пиксельных значков — тем же разбором, что у модулей
     pub fn pix(&self, t: &crate::theme::Theme) -> yami_px::pixel::PixStyle {
         yami_px::pixel::PixStyle::from_json(&self.style_value(), t)
@@ -1950,10 +1987,7 @@ impl Settings {
             l.push(format!("        {side} {}", self.num(k) - g));
         }
         l.push("    }".into());
-        match self.num("win_border") {
-            0 => l.push("    border { off; }".into()),
-            b => l.push(format!("    border {{ on; width {b}; }}")),
-        }
+        crate::winlook::niri_layout(self, l);
         l.push("}".into());
         l.push(String::new());
     }
@@ -2020,6 +2054,7 @@ impl Settings {
         self.float_kdl(&mut l);
         self.layout_kdl(&mut l);
         self.corners_kdl(&mut l);
+        crate::winlook::niri_rules(self, &mut l);
         if self.stacking {
             // окна едут той же пружиной, что и шапки шелла (titles.rs); пока окно в руке — без неё (App::hold_still)
             l.push("// desk mode: one spring for windows and their title bars; off while a window is dragged".into());

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const RUN_COMMAND: u32 = 0;
@@ -62,6 +63,12 @@ pub fn run(cmd: &str) -> bool {
         eprintln!("sway: {cmd} → {v}");
     }
     ok
+}
+
+/// sway перечитал конфиг и забыл всё, что ему прислали; спрашивают один раз (winlook.rs)
+static RELOADED: AtomicBool = AtomicBool::new(false);
+pub fn reloaded() -> bool {
+    RELOADED.swap(false, Ordering::Relaxed)
 }
 
 /// строка в кавычках для команды sway (управляющие знаки — прочь: перевод строки начал бы новую команду)
@@ -126,6 +133,10 @@ pub fn spawn_stream(send: impl Fn(Value) + Send + 'static) {
                 while let Some((kind, ev)) = take(&mut s) {
                     let (mut state, mut kb) = (false, false);
                     let mut note = |kind: u32, ev: &Value| match kind & 0x7fff_ffff {
+                        0 if ev["change"] == "reload" => {
+                            RELOADED.store(true, Ordering::Relaxed);
+                            state = true;
+                        }
                         0x15 => kb |= ev["change"] == "xkb_layout" || ev["change"] == "xkb_keymap",
                         _ => state = true,
                     };

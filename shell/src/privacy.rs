@@ -240,13 +240,18 @@ impl App {
 
 /// castHide как список app-id
 pub fn hidden(s: &crate::config::Settings) -> Vec<String> {
-    s.cast_hide.split([',', ' ']).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+    listed(&s.cast_hide)
+}
+
+/// список app-id из строки настройки
+fn listed(s: &str) -> Vec<String> {
+    s.split([',', ' ']).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
 }
 
 impl App {
     /// прицел niri: щелчок по окну прячет его программу из трансляций, по уже спрятанной — возвращает
     /// (Esc — отмена). Всплывашка и настройки на это время закрываются: под ними окна
-    pub fn cast_pick(&mut self) {
+    pub fn cast_pick(&mut self, solid: bool) {
         if self.st.cast_pick.is_some() {
             return;
         }
@@ -261,6 +266,7 @@ impl App {
             self.close_modal();
         }
         self.st.cast_pick = Some(back);
+        self.st.pick_solid = solid;
         let tx = self.tx.clone();
         let ok = std::thread::Builder::new().name("pick-window".into()).spawn(move || {
             let r = crate::niri::ask(&serde_json::json!("PickWindow"), 120);
@@ -276,7 +282,8 @@ impl App {
         let back = self.st.cast_pick.take().unwrap_or(false);
         let id: String = id.chars().filter(|c| c.is_alphanumeric() || "._-+".contains(*c)).take(128).collect();
         if !id.is_empty() {
-            let mut list = hidden(&self.st.set);
+            let solid = self.st.pick_solid;
+            let mut list = if solid { listed(&self.st.set.solid_apps) } else { hidden(&self.st.set) };
             let now_hidden = match list.iter().position(|x| *x == id) {
                 Some(i) => {
                     list.remove(i);
@@ -287,11 +294,16 @@ impl App {
                     true
                 }
             };
-            self.st.set.cast_hide = list.join(", ");
-            let text = self.st.set.cast_hide.clone();
-            self.st.cast_field.set(&text);
+            let text = list.join(", ");
+            if solid {
+                self.st.solid_field.set(&text);
+                self.st.set.solid_apps = text;
+            } else {
+                self.st.cast_field.set(&text);
+                self.st.set.cast_hide = text;
+            }
             self.settings_changed();
-            if !back {
+            if !back && !solid {
                 self.toast_note(if now_hidden { "спрятано из трансляций" } else { "снова видно в трансляциях" }, &id);
             }
         }

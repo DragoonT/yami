@@ -107,6 +107,13 @@ pub fn set(s: Style) {
     STYLE.store(s.pack(), Ordering::Relaxed);
 }
 
+/// стиль один на процесс, а тесты идут разом: кто его меняет или сверяет, держит этот замок
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn current() -> Style {
     Style::unpack(STYLE.load(Ordering::Relaxed))
 }

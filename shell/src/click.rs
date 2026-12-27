@@ -284,7 +284,8 @@ impl App {
             Act::BtScan => net::bt_scan(&self.st.bt.adapter.clone(), self.tx.clone()),
             Act::BtForget(path) => net::bt_forget(&self.st.bt.adapter.clone(), &path, self.tx.clone(), self.st.bt.clone()),
             Act::CastStop(id) => self.st.niri.act(serde_json::json!({"StopCast": {"session_id": id}})),
-            Act::CastPick => self.cast_pick(),
+            Act::CastPick => self.cast_pick(false),
+            Act::SolidPick => self.cast_pick(true),
             Act::TaskEnd(n) => self.task_end(n),
             Act::TimerDrop(end) => self.timer_drop(end),
             Act::OpenTab(tab) => {

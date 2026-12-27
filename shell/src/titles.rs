@@ -141,7 +141,10 @@ pub fn draw(ui: &mut Ui, st: &State, id: u64, w: i32, h: i32) {
     let on = win.focused;
     let b = lap(win);
     let bg = if st.set.title_style == "accent" && on { t.blood.lerp(t.panel, 0.35) } else if on { t.panel } else { t.bg.lerp(t.panel, 0.5) };
-    frame(ui, (w, h), b, st.set.num("win_radius"), if on { t.red } else { t.border }, bg);
+    // рамка шапки — цветом рамки окна (winlook.rs)
+    let f = crate::winlook::frame(&st.set, &t);
+    let line = if on { f.active[0] } else if f.idle.a() > 0 { f.idle } else { t.border };
+    frame(ui, (w, h), b, st.set.num("win_radius"), line, bg);
     // внутри рамки; нижняя строка — волосок между шапкой и окном одного с ней цвета
     let r = R::new(b, b, w - 2 * b, h - b - 1);
     ui.cv.fill(R::new(r.x, r.bottom(), r.w, 1), bg.lerp(t.border, 0.6));
@@ -343,7 +346,8 @@ impl App {
             }
         }
         let ids: Vec<u64> = self.st.niri.wins.iter().filter(|w| w.floating).map(|w| w.id).collect();
-        let border = if on { "normal 2" } else { "pixel 2" };
+        let w = if self.st.set.sway_look { crate::winlook::frame(&self.st.set, &self.st.t).width } else { 2 };
+        let border = format!("{} {w}", if on { "normal" } else { "pixel" });
         cmd += &ids.iter().map(|id| format!("[con_id={id}] border {border}; ")).collect::<String>();
         // не менялось — не шлём; в «ленте» пишем один раз, на выходе из «стола»
         if cmd == self.sway_deco || (!on && self.sway_deco.is_empty()) {
@@ -401,6 +405,7 @@ impl App {
 
     pub fn sync_titles(&mut self) {
         if self.st.niri.comp == crate::comp::Comp::Sway {
+            self.sync_sway_look();
             return self.sway_titles();
         }
         // подчищаем сохранённые геометрии закрытых окон

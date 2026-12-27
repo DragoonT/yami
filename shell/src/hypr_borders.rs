@@ -31,8 +31,9 @@ impl Gradient {
         (!colors.is_empty()).then_some(Self { colors, angle, whole })
     }
 
-    fn solid(rgb: u32) -> Self {
-        Self { colors: vec![rgb | 0xff00_0000], angle: 0, whole: false }
+    /// один цвет — ровная рамка, несколько — переход под углом, как у niri; цвета — AARRGGBB
+    fn of(colors: &[u32]) -> Self {
+        Self { colors: colors.to_vec(), angle: if colors.len() > 1 { 45 } else { 0 }, whole: false }
     }
 
     fn command(&self, key: &str, lua: bool) -> String {
@@ -57,14 +58,14 @@ struct Applied {
 #[derive(Default)]
 struct Borders {
     stopped: bool,
-    desired: Option<[u32; 2]>,
+    desired: Option<[Vec<u32>; 2]>,
     applied: [Option<Applied>; 2],
 }
 
 static STATE: Mutex<Borders> = Mutex::new(Borders { stopped: false, desired: None, applied: [None, None] });
 
 /// задать живые цвета рамок `[active, inactive]` или `None` для отката к исходным
-pub fn set_borders(colors: Option<[u32; 2]>) {
+pub fn set_borders(colors: Option<[Vec<u32>; 2]>) {
     if !crate::comp::hyprland() {
         return;
     }
@@ -102,7 +103,7 @@ pub fn on_reload() {
 impl Borders {
     fn sync(&mut self, mut ipc: impl FnMut(&str) -> Option<String>) {
         for (i, key) in KEYS.iter().enumerate() {
-            let target = self.desired.map(|colors| Gradient::solid(colors[i]));
+            let target = self.desired.as_ref().map(|colors| Gradient::of(&colors[i]));
             let _ = update(key, &mut self.applied[i], target, &mut ipc);
         }
     }
@@ -187,7 +188,7 @@ mod tests {
             }
             None
         };
-        update("active_border", &mut applied, Some(Gradient::solid(0xc4161c)), &mut ipc).unwrap();
+        update("active_border", &mut applied, Some(Gradient::of(&[0xffc4161c])), &mut ipc).unwrap();
         assert_eq!(*live.borrow(), "ffc4161c 0deg");
         // откат возвращает исходный цвет
         update("active_border", &mut applied, None, &mut ipc).unwrap();

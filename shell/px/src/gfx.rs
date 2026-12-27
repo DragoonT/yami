@@ -2266,6 +2266,8 @@ mod tests {
     /// пиксельный вид на экране с масштабом — ровно тот же рисунок, увеличенный целыми клетками
     #[test]
     fn a_scaled_canvas_draws_the_pixel_look_cell_for_cell() {
+        let _one = crate::style::test_lock();
+        crate::style::set(Style::PIXEL);
         fn scene(cv: &mut Canvas, f: &mut Fonts) {
             cv.style = Style::PIXEL;
             let mut st = BoxStyle::new(C(0xb0203040), C(0xffaabbcc)).bevel(true);

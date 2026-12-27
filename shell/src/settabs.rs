@@ -562,26 +562,20 @@ pub(crate) fn tab_input(ui: &mut Ui, st: &State, b: R) {
 }
 
 pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
-    if !crate::comp::niri() && !crate::comp::hyprland() {
+    let sway = st.niri.comp == crate::comp::Comp::Sway;
+    if !crate::comp::niri() && !crate::comp::hyprland() && !sway {
         let y = title(ui, b.x, b.y, b.w, "окна");
         ui.wrap(PX, R::new(b.x, y, b.w, 60), "окна этого композитора настраиваются в его конфиге", ui.t.text_faint, 3);
         return;
     }
     let s = &st.set;
-    let half = (b.w - 20) / 2;
-    // отступы, углы и рамка окон: niri gaps/struts и правила в rules.kdl (применяются сразу)
-    let mut y = title(ui, b.x, b.y, b.w, "окна: отступы от краёв и между, углы, рамка");
-    let cw = (b.w - 24) / 3;
-    let col = |i: i32| b.x + i * (cw + 12);
-    let nums = [("win_left", "слева"), ("win_right", "справа"), ("win_gap", "между"), ("win_top", "сверху"), ("win_bottom", "снизу"), ("win_radius", "углы"), ("win_border", "рамка окна")];
-    for (i, (k, label)) in nums.into_iter().enumerate() {
-        let i = i as i32;
-        num_btn(ui, R::new(col(i % 3), y + i / 3 * 32, cw, 26), label, s.num(k), k);
-    }
     let t = ui.t;
-    let corners = if s.num("win_radius") == 0 { "углы прямые, как пиксели" } else { "игры и окна на весь экран — с прямыми углами" };
-    ui.text_in(PX, R::new(col(1) + 4, y + 64, cw * 2 + 8, 26), corners, t.text_faint);
-    y += 100;
+    let half = (b.w - 20) / 2;
+    // вид окон: отступы, рамка, тень, прозрачность — winlook.rs (применяется сразу)
+    let mut y = crate::winlook::section(ui, st, b, b.y);
+    if sway {
+        return de_mode(ui, st, b, y);
+    }
     y = title(ui, b.x, y, b.w, "плавающие окна");
     ui.toggle(R::new(b.x, y, half, 40), "фото и видео", "Telegram, yami-view, mpv…", s.float_media, Act::SBool("float_media"));
     ui.toggle(R::new(b.x + half + 20, y, half, 40), "картинка в картинке", "в правом нижнем углу", s.float_pip, Act::SBool("float_pip"));
@@ -609,6 +603,14 @@ pub(crate) fn tab_windows(ui: &mut Ui, st: &State, b: R) {
     y += 40;
     ui.text_in(PX, R::new(b.x, y, b.w, 20), "зрители видят на их месте чёрное, у тебя на экране всё как обычно", t.text_faint);
     y += 28;
+    de_mode(ui, st, b, y);
+}
+
+/// окна плавают, как в DE, и их шапки
+fn de_mode(ui: &mut Ui, st: &State, b: R, mut y: i32) {
+    let s = &st.set;
+    let t = ui.t;
+    let half = (b.w - 20) / 2;
     y = title(ui, b.x, y, b.w, "режим DE");
     ui.toggle(R::new(b.x, y, half, 40), "окна плавают, как в DE", "Mod+Shift+Space — назад к ленте", s.stacking, Act::SBool("stacking"));
     if matches!(st.niri.comp, crate::comp::Comp::Niri | crate::comp::Comp::Sway) {

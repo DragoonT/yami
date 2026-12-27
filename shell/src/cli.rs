@@ -103,7 +103,7 @@ fn split_conf() -> i32 {
                 || k.starts_with("touchpad")
                 || k.starts_with("pointer")
                 || k.starts_with("kb")
-                || matches!(k, "stacking" | "titlebars" | "focusFollowsMouse" | "edgeScroll" | "castHide" | "binds" | "customBinds" | "autoRotate")
+                || matches!(k, "stacking" | "titlebars" | "focusFollowsMouse" | "edgeScroll" | "castHide" | "solidApps" | "swayLook" | "binds" | "customBinds" | "autoRotate")
         }),
         ("50-system.json", "// yami: idle, lock, fingerprint, night light, notifications, weather, games, updates\n", |k| {
             k.starts_with("lock")

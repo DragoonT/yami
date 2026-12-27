@@ -104,6 +104,9 @@ impl App {
         crate::prefs::write_style(&self.st.set);
         self.write_palette();
         self.write_fx();
+        // цвета и отступы окон, которые идут композитору сразу, без файла
+        self.sync_hypr_borders();
+        self.sync_titles();
         self.side_sync();
         self.portals_sync();
         self.sync_wall();
@@ -210,8 +213,7 @@ impl App {
 
     /// живые цвета рамок Hyprland через IPC (без правки пользовательских конфигов)
     pub fn sync_hypr_borders(&self) {
-        let cols = self.st.set.theme_apps.iter().any(|a| a == "hyprland").then_some([self.st.t.red.0, self.st.t.border.0]);
-        crate::hypr_borders::set_borders(cols);
+        crate::hypr_borders::set_borders(crate::winlook::hypr_colors(&self.st.set, &self.st.t));
     }
 
     /// перекрасить программы заново той же палитрой (включили foot или свой шаблон): recolor
@@ -396,6 +398,7 @@ pub fn settings_set_f32(s: &mut Settings, key: &str, v: f32) {
         "dock_radius" => s.dock_radius = v.round() as i32,
         "dock_opacity" => s.dock_opacity = (v / 5.0).round() / 20.0,
         "float_h" => s.float_h = (v * 20.0).round() / 20.0,
+        "win_idle_opacity" => s.win_idle_opacity = (v.round() as i32).clamp(40, 100),
         "pointer_accel" => s.pointer_accel = ((v * 10.0).round() / 10.0).clamp(-1.0, 1.0),
         "touchpad_accel" => s.touchpad_accel = ((v * 10.0).round() / 10.0).clamp(-1.0, 1.0),
         "lock_after" => s.lock_after = v.round() as u32,
@@ -436,6 +439,7 @@ pub fn settings_get_f32(s: &Settings, key: &str) -> f32 {
         "dock_radius" => s.dock_radius as f32,
         "dock_opacity" => s.dock_opacity * 100.0,
         "float_h" => s.float_h,
+        "win_idle_opacity" => s.win_idle_opacity as f32,
         "pointer_accel" => s.pointer_accel,
         "touchpad_accel" => s.touchpad_accel,
         "lock_after" => s.lock_after as f32,

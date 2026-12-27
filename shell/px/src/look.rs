@@ -131,20 +131,9 @@ impl Look {
         let reveal = s("reveal");
         let reveal = if reveal.is_empty() && plain { "fade" } else { &reveal };
         crate::gfx::set_reveal(crate::gfx::Reveal::from_id(reveal), v.get("revealGrain").and_then(|x| x.as_i64()).unwrap_or(1) as i32);
-        let palette = s("palette");
-        let accent = parse_hex(&s("accent")).unwrap_or_else(|| match PRESETS.iter().find(|p| p.id == palette) {
-            Some(p) => p.accent,
-            None if plain => PLAIN_ACCENT,
-            None => PRESETS[0].accent,
-        });
-        let is_light = light.or_else(|| v.get("light").and_then(|x| x.as_bool())).unwrap_or_else(|| plain && system_light());
-        let mut theme = Theme::new(accent, f("tint", if plain { 0.6 } else { 1.0 }), f("glass", if plain { 1.0 } else { 0.55 }), f("lift", if plain { 0.25 } else { 0.0 }), f("inner", 1.0), is_light);
-        if let Some(c) = v.get("colors").and_then(|x| x.as_object()) {
-            theme.override_colors(c);
-        }
+        let theme = Look::theme_from(v, light);
         let lite = b("lite", false);
         let font = s("font");
-        let theme = theme.apply();
         let pix = crate::pixel::PixStyle::from_json(v, &theme);
         Look {
             theme,
@@ -168,6 +157,25 @@ impl Look {
             app: String::new(),
             stamp: [None; 3],
         }
+    }
+
+    /// одни цвета, без вида и проявления (их from_json ставит на весь процесс)
+    pub fn theme_from(v: &Value, light: Option<bool>) -> Theme {
+        let f = |k: &str, d: f32| v.get(k).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(d);
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let plain = s("preset") == "plain";
+        let palette = s("palette");
+        let accent = parse_hex(&s("accent")).unwrap_or_else(|| match PRESETS.iter().find(|p| p.id == palette) {
+            Some(p) => p.accent,
+            None if plain => PLAIN_ACCENT,
+            None => PRESETS[0].accent,
+        });
+        let is_light = light.or_else(|| v.get("light").and_then(|x| x.as_bool())).unwrap_or_else(|| plain && system_light());
+        let mut theme = Theme::new(accent, f("tint", if plain { 0.6 } else { 1.0 }), f("glass", if plain { 1.0 } else { 0.55 }), f("lift", if plain { 0.25 } else { 0.0 }), f("inner", 1.0), is_light);
+        if let Some(c) = v.get("colors").and_then(|x| x.as_object()) {
+            theme.override_colors(c);
+        }
+        theme.apply()
     }
 
     /// шрифт приложения: свой или общий; пустой общий — Tiny5 у вида yami и системный у нейтрального
@@ -239,6 +247,7 @@ mod tests {
 
     #[test]
     fn settings_without_a_preset_keep_the_yami_look() {
+        let _one = style::test_lock();
         let l = Look::from_json(&json!({ "palette": "ash" }), Some(false));
         assert_eq!(l.style, Style::PIXEL);
         assert_eq!(l.font("files"), "");
@@ -247,6 +256,7 @@ mod tests {
 
     #[test]
     fn plain_is_neutral_and_every_part_can_be_changed() {
+        let _one = style::test_lock();
         let l = Look::from_json(&json!({ "preset": "plain" }), Some(false));
         assert_eq!(l.style, Style::PLAIN);
         assert_eq!(l.font("files"), "sans");
@@ -261,6 +271,7 @@ mod tests {
 
     #[test]
     fn own_colours_win_and_merge_key_by_key() {
+        let _one = style::test_lock();
         let mut base = json!({ "colors": { "bg": "#101010", "text": "#eeeeee" }, "radius": 4 }).as_object().unwrap().clone();
         let own = json!({ "colors": { "bg": "#202020" }, "radius": 12 }).as_object().unwrap().clone();
         merge(&mut base, own);

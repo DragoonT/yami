@@ -254,6 +254,8 @@ pub enum Act {
     CastStop(u64),
     /// щелчком по окну спрятать его программу из трансляций (или вернуть)
     CastPick,
+    /// прицел: программа, которая не просвечивает без фокуса (winlook.rs)
+    SolidPick,
     /// выбор эмодзи (emoji.rs)
     EmojiOpen,
     EmojiCat(usize),

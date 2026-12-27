@@ -1520,6 +1520,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("поверх обоев", "over the wallpaper"),
     ("нужны анимации: сейчас они выключены или включён лёгкий режим", "needs animations: they are off, or lite mode is on"),
     ("густота", "density"),
+    ("кадров в секунду", "frames per second"),
+    ("меньше кадров — меньше нагрузка; без розетки не больше 10", "fewer frames mean less load; on battery no more than 10"),
     ("погоды ещё нет: включи её модулем бара или виджетом", "no weather yet: turn it on as a bar module or a widget"),
     ("само останавливается в игре, под замком и на батарее ниже 30%", "stops by itself in games, when locked and below 30% battery"),
     ("время", "time"),

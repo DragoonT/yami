@@ -1531,6 +1531,8 @@ const UK: &[(&str, &str)] = &[
     ("command", "команда"),
     ("decorations", "прикраси"),
     ("density", "густота"),
+    ("frames per second", "кадрів за секунду"),
+    ("fewer frames mean less load; on battery no more than 10", "менше кадрів — менше навантаження; без розетки не більше 10"),
     ("e.g. easyeffects --gapplication-service", "наприклад: easyeffects --gapplication-service"),
     ("effects", "ефекти"),
     ("fireflies", "світлячки"),

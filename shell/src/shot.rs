@@ -236,6 +236,8 @@ const NATIVE: &[&str] = &["Русский"]; // i18n-ok
 
 /// --transparent: без подложки, с честной альфой (картинки для README кладутся на обои)
 static CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// --scale: масштаб экрана в 1/120, как его присылает композитор (120 — обычный экран)
+static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(120);
 /// --dry: только проверка вёрстки и перевода в памяти, без записи PNG на диск (быстрее в разы)
 static DRY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -257,9 +259,10 @@ pub fn run(args: &[String]) -> i32 {
             "--theme" => mode = it.next().map(|m| m == "light"),
             "--font" => font = it.next().cloned().unwrap_or_default(),
             "--transparent" => CLEAR.store(true, std::sync::atomic::Ordering::Relaxed),
+            "--scale" => SCALE.store((it.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.5, 4.0) * 120.0).round() as u32, std::sync::atomic::Ordering::Relaxed),
             "--dry" => DRY.store(true, std::sync::atomic::Ordering::Relaxed),
             "-h" | "--help" | "list" => {
-                println!("yami-shell shot [TARGET…] [--lang CODE] [--font FAMILY] [--defaults] [--fit] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
+                println!("yami-shell shot [TARGET…] [--lang CODE] [--font FAMILY] [--defaults] [--fit] [--scale N] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
                 return 0;
             }
             t if TARGETS.contains(&t) => targets.push(t.to_string()),
@@ -951,10 +954,11 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         // надписи первого прохода — не в проверку вёрстки
         let _ = yami_px::gfx::take_text();
     }
-    let mut buf = vec![0u32; (w * h) as usize];
+    let (pw, ph) = crate::gfx::phys(w, h, SCALE.load(std::sync::atomic::Ordering::Relaxed) as f64 / 120.0);
+    let mut buf = vec![0u32; (pw * ph) as usize];
     {
         let mut ui = Ui {
-            cv: Canvas::new(&mut buf, w, h),
+            cv: Canvas::scaled(&mut buf, (w, h), (pw, ph)),
             f: &mut res.fonts,
             ic: &mut res.icons,
             t: st.t,
@@ -1050,6 +1054,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             "fx" => {
                 crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 if arg == "wave" {
+                    let (w, h) = ui.cv.phys_size();
                     crate::wave::sample(ui.cv.buf, w, h, &[R::new(0, 0, w, 32), R::new(w / 2 - 240, h - 64, 480, 64)], [st.t.red, st.t.ember, st.t.blood]);
                 } else if arg == "fireworks" {
                     let mut s = crate::festive::Show::new(w, h);
@@ -1068,7 +1073,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         }
     }
     if !DRY.load(std::sync::atomic::Ordering::Relaxed) {
-        save_png(&buf, w, h, path)
+        save_png(&buf, pw, ph, path)
     } else {
         true
     }

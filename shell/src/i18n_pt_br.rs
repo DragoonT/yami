@@ -1672,6 +1672,8 @@ const PT_BR: &[(&str, &str)] = &[
     ("over the wallpaper", "sobre o papel de parede"),
     ("needs animations: they are off, or lite mode is on", "precisa de animações: estão desligadas ou o modo leve está ativo"),
     ("density", "densidade"),
+    ("frames per second", "quadros por segundo"),
+    ("fewer frames mean less load; on battery no more than 10", "menos quadros, menos carga; na bateria, no máximo 10"),
     ("no weather yet: turn it on as a bar module or a widget", "ainda sem clima: ative o módulo da barra ou o widget"),
     ("stops by itself in games, when locked and below 30% battery", "para sozinho em jogos, bloqueado e abaixo de 30% de bateria"),
     ("time", "horário"),

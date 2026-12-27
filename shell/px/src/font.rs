@@ -194,6 +194,8 @@ pub struct Fonts {
     color_emoji_ft: Option<Option<Shared>>,
     cache: HashMap<(Face, char), Option<Glyph>>,
     adv_cache: HashMap<(Face, char), i32>,
+    /// знаки для экранов с масштабом: ключ ещё и по масштабу (в 1/120); None — шрифт пиксельный
+    big: HashMap<(Face, char, u16), Option<Glyph>>,
     pub ellipsis: &'static str,
 }
 
@@ -438,6 +440,7 @@ impl Fonts {
             color_emoji_ft: None,
             cache: HashMap::new(),
             adv_cache: HashMap::new(),
+            big: HashMap::new(),
             ellipsis: "…",
         };
         if let Some(&first) = f.chain_px.first() {
@@ -466,7 +469,7 @@ impl Fonts {
         }
         let chain_px: Vec<usize> = (0..srcs.len()).collect();
         let chain_jp: Vec<usize> = chain_px.iter().rev().copied().collect();
-        Fonts { srcs, chain_px, chain_jp, color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis }
+        Fonts { srcs, chain_px, chain_jp, color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), big: HashMap::new(), ellipsis }
     }
 
     fn chain(&self, k: Kind) -> &[usize] {
@@ -548,7 +551,7 @@ impl Fonts {
             return *a;
         }
         // у сглаженного шрифта «1» бывает уже «8»: шаг у всех цифр общий, иначе часы дёргаются
-        let a = if ch.is_ascii_digit() && self.smooth(face, ch) { ('0'..='9').map(|d| self.own_advance(face, d)).max().unwrap_or(0) } else { self.own_advance(face, ch) };
+        let a = if ch.is_ascii_digit() && self.smooth(face, ch) { ('0'..='9').map(|d| self.own_advance(face, d, 1.0)).max().unwrap_or(0) } else { self.own_advance(face, ch, 1.0) };
         if self.adv_cache.len() >= 4096 {
             self.adv_cache.retain(|k, _| (k.1 as u32) < 0x500);
             if self.adv_cache.len() >= 4096 {
@@ -563,26 +566,27 @@ impl Fonts {
         self.pick(face, ch).is_some_and(|(i, _)| !self.srcs[i].pixel)
     }
 
-    /// шаг знака, как он записан в шрифте
-    fn own_advance(&mut self, face: Face, ch: char) -> i32 {
+    /// шаг знака, как он записан в шрифте; k — во сколько раз крупнее кегль (масштаб экрана)
+    fn own_advance(&mut self, face: Face, ch: char, k: f32) -> i32 {
+        let em = self.em(face) * k;
         if (ch as u32) >= 0x1F000 && self.color_ft().is_some_and(|ft| ft.has_char(ch)) {
-            self.em(face).round().clamp(8.0, 128.0) as i32 + 2
+            em.round().clamp(8.0, 128.0) as i32 + 2
         } else {
             match self.pick(face, ch) {
                 Some((i, g)) => {
                     let src = &self.srcs[i];
-                    if let Some(a) = src.ft.as_ref().and_then(|f| f.advance(self.em(face) * src.k, ch)) {
+                    if let Some(a) = src.ft.as_ref().and_then(|f| f.advance(em * src.k, ch)) {
                         a
                     } else if let Some(f) = src.outline() {
-                        f.as_scaled(Self::scale(f, self.em(face) * src.k, src.kx)).h_advance(g).round() as i32
+                        f.as_scaled(Self::scale(f, em * src.k, src.kx)).h_advance(g).round() as i32
                     } else {
-                        (face.px / 2) as i32
+                        (em / 2.0) as i32
                     }
                 }
                 None if (ch as u32) >= 0x203C && self.color_ft().is_some_and(|ft| ft.has_char(ch)) => {
-                    self.em(face).round().clamp(8.0, 128.0) as i32 + 2
+                    em.round().clamp(8.0, 128.0) as i32 + 2
                 }
-                None => (face.px / 2) as i32,
+                None => (em / 2.0) as i32,
             }
         }
     }
@@ -590,7 +594,8 @@ impl Fonts {
     pub fn glyph(&mut self, face: Face, ch: char) -> Option<&Glyph> {
         let key = (face, ch);
         if !self.cache.contains_key(&key) {
-            let g = self.raster(face, ch);
+            let adv = self.advance(face, ch);
+            let g = self.raster(face, ch, 1.0, adv);
             // чистим до вставки, иначе только что добавленный глиф >= 0x500 (например ■, …) тут же удалится
             if self.cache.len() >= 2048 {
                 self.cache.retain(|k, _| (k.1 as u32) < 0x500);
@@ -603,17 +608,40 @@ impl Fonts {
         self.cache.get(&key).and_then(|g| g.as_ref())
     }
 
-    fn raster(&mut self, face: Face, ch: char) -> Option<Glyph> {
+    /// знак для экрана с масштабом k: растр сразу в его пикселях, со своим хинтингом. None — шрифт
+    /// пиксельный: такой увеличивается целыми клетками из обычного знака
+    pub fn glyph_at(&mut self, face: Face, ch: char, k: f32) -> Option<&Glyph> {
+        let key = (face, ch, (k * 120.0).round() as u16);
+        if !self.big.contains_key(&key) {
+            let pixel = self.pick(face, ch).is_none_or(|(i, _)| self.srcs[i].pixel) && !self.color_ft_has(ch);
+            let g = if pixel {
+                None
+            } else {
+                let adv = self.own_advance(face, ch, k);
+                self.raster(face, ch, k, adv)
+            };
+            if self.big.len() >= 1024 {
+                self.big.clear();
+            }
+            self.big.insert(key, g);
+        }
+        self.big.get(&key).and_then(|g| g.as_ref())
+    }
+
+    fn color_ft_has(&mut self, ch: char) -> bool {
+        (ch as u32) >= 0x203C && self.color_ft().is_some_and(|ft| ft.has_char(ch))
+    }
+
+    fn raster(&mut self, face: Face, ch: char, k: f32, adv: i32) -> Option<Glyph> {
         if matches!(ch, '\u{FE0F}' | '\u{FE0E}' | '\u{200D}') {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv: 0, cov: vec![], rgba: vec![] });
         }
-        let em = self.em(face);
+        let em = self.em(face) * k;
         if (ch as u32) >= 0x1F000 {
             if let Some(g) = self.color_ft().and_then(|ft| ft.color_glyph(em, ch)) {
                 return Some(g);
             }
         }
-        let adv = self.advance(face, ch);
         let (i, gid) = match self.pick(face, ch) {
             Some(x) => x,
             None => {
@@ -627,15 +655,15 @@ impl Fonts {
             }
         };
         // узкая цифра — по середине общего шага
-        let dx = if ch.is_ascii_digit() && self.smooth(face, ch) { (adv - self.own_advance(face, ch)) / 2 } else { 0 };
+        let dx = if ch.is_ascii_digit() && self.smooth(face, ch) { (adv - self.own_advance(face, ch, k)) / 2 } else { 0 };
         let src = &self.srcs[i];
-        if let Some(g) = src.ft.as_ref().and_then(|f| f.glyph_mode(self.em(face) * src.k, ch, src.pixel)) {
+        if let Some(g) = src.ft.as_ref().and_then(|f| f.glyph_mode(em * src.k, ch, src.pixel)) {
             return Some(Glyph { adv, left: g.left + dx, ..g });
         }
         let Some(font) = src.outline() else {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
         };
-        let scale = Self::scale(font, self.em(face) * src.k, src.kx);
+        let scale = Self::scale(font, em * src.k, src.kx);
         let glyph = gid.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
         let Some(og) = font.outline_glyph(glyph) else {
             return Some(Glyph { w: 0, h: 0, left: 0, top: 0, adv, cov: vec![], rgba: vec![] });
@@ -834,7 +862,7 @@ mod tests {
 
     #[test]
     fn glyph_cache_keeps_fresh_high_codepoint_on_prune() {
-        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), ellipsis: ".." };
+        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), big: HashMap::new(), ellipsis: ".." };
         // забиваем кеш 6005 записями < 0x500 в разных кеглях, чтобы простой retain не опустил длину ниже 6000
         for sz in 10..20u16 {
             for cp in 0x20..0x280u32 {

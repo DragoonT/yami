@@ -82,13 +82,12 @@ impl App {
             self.surfs.insert(id, s);
             return;
         }
-        // HiDPI: буфер в физических пикселях, холст — логический, потом увеличение
+        // HiDPI: буфер в физических пикселях, холст над ним — с логическими координатами
         let (pw, ph) = if scaled || native || s.viewport.is_none() || s.scale == 1.0 { (bw, bh) } else { crate::gfx::phys(bw, bh, s.scale) };
         if pw <= 0 || ph <= 0 {
             self.surfs.insert(id, s);
             return;
         }
-        let up = (pw, ph) != (bw, bh);
         // SlotPool выравнивает каждый слот до 64 байт; без выравнивания двойной буфер может
         // не влезть и неожиданно удвоить пул на втором кадре
         let Some(need) = (pw as usize).checked_mul(ph as usize).and_then(|n| n.checked_mul(4)).map(|n| n.next_multiple_of(64)) else {
@@ -126,25 +125,13 @@ impl App {
             return;
         }
         let (out_ptr, out_len) = (bytes.as_mut_ptr() as *mut u32, bytes.len() / 4);
-        let mut scratch = std::mem::take(&mut self.scratch);
-        let buf: &mut [u32] = if up {
-            let Some(log_len) = (bw as usize).checked_mul(bh as usize) else {
-                self.surfs.insert(id, s);
-                return;
-            };
-            scratch.clear();
-            scratch.resize(log_len, 0);
-            &mut scratch
-        } else {
-            unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) }
-        };
+        let buf: &mut [u32] = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
         let ptr = self.ptr.filter(|p| p.0 == id).map(|p| (p.1, p.2));
         let down = self.press.as_ref().map(|p| p.sid == id && p.button == 0x110).unwrap_or(false);
         let blur: Vec<R>;
-        let photos;
         {
             let mut ui = Ui {
-                cv: Canvas::new(buf, bw, bh),
+                cv: Canvas::scaled(buf, (bw, bh), (pw, ph)),
                 f: &mut self.res.fonts,
                 ic: &mut self.res.icons,
                 t: self.st.t,
@@ -250,7 +237,6 @@ impl App {
             } else {
                 std::mem::take(&mut ui.cv.blur)
             };
-            photos = std::mem::take(&mut ui.cv.photos);
             s.zones = std::mem::take(&mut ui.zones);
             s.anim = ui.anim;
         }
@@ -259,20 +245,10 @@ impl App {
         let hash = if s.anim || matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain) { 0 } else { frame_hash(buf, [s.w, s.h, pw, ph]) };
         if hash != 0 && hash == s.drawn && s.input == s.input_set && blur == s.blur_set {
             drop(buffer);
-            self.scratch = if scratch.capacity() > 1 << 20 { Vec::new() } else { scratch };
             self.surfs.insert(id, s);
             return;
         }
         s.drawn = hash;
-        if up {
-            let dst = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
-            crate::gfx::upscale(&scratch, bw, bh, dst, pw, ph);
-            // обложки — в физических пикселях, а не увеличенными клетками
-            yami_px::photo::sharpen(&photos, &scratch, (bw, bh), dst, (pw, ph));
-        }
-        // большой холст (обои, шторка) не держим; временный HiDPI-холст сохраняем только пока идёт анимация
-        let keep_big = s.anim && !matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain);
-        self.scratch = if scratch.capacity() > 1 << 20 && !keep_big { Vec::new() } else { scratch };
         let surf = s.layer.wl_surface().clone();
         if let Some(vp) = &s.viewport {
             vp.set_destination(s.w.max(1), s.h.max(1));

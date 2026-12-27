@@ -111,7 +111,16 @@ impl Digits {
     }
 
     pub(crate) fn glyph(&mut self, big: u16, ch: char) -> &Glyph {
-        let key = (self.size(big), ch);
+        self.cached(self.size(big), ch)
+    }
+
+    /// та же цифра для экрана с масштабом k, сразу в его пикселях (только не пиксельный шрифт)
+    pub(crate) fn glyph_at(&mut self, big: u16, k: f32, ch: char) -> &Glyph {
+        self.cached((self.size(big) as f32 * k).round().min(32000.0) as u32, ch)
+    }
+
+    fn cached(&mut self, size: u32, ch: char) -> &Glyph {
+        let key = (size, ch);
         if !self.cache.contains_key(&key) {
             // двенадцать знаков на размер: столько размеров разом бывает только при подгонке кегля
             if self.cache.len() >= 96 {

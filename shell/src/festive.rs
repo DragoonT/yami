@@ -22,6 +22,9 @@ const CELL: i32 = 2;
 const DRIFT: i32 = 4;
 const DRIFT_MAX: u8 = 9;
 
+/// больше прямоугольников правки композитору за кадр не уходит
+const DAMAGE_MAX: usize = 24;
+
 pub const MODES: &[(&str, &str)] = &[("auto", "в праздники"), ("on", "всегда"), ("off", "нет")];
 pub const FX: &[(&str, &str)] = &[("off", "нет"), ("season", "по сезону"), ("weather", "по погоде"), ("snow", "снег"), ("rain", "дождь"), ("leaves", "листья"), ("sakura", "сакура"), ("fireflies", "светлячки")];
 
@@ -440,12 +443,46 @@ pub struct Live {
     /// буфер, отданный последним, и сколько раз подряд свободного не нашлось
     sent: usize,
     busy: u8,
+    /// размер буфера в физических пикселях
+    phys: (i32, i32),
+    /// шагов накопилось с прошлого кадра
+    tick: u8,
 }
 
 struct Frame {
     buf: Buffer,
     rects: Vec<R>,
     drift: Vec<u8>,
+}
+
+/// Правки кадра крупными кусками. Каждый прямоугольник композитор отдельно заливает в текстуру и отдельно
+/// вычитает из перекрытого, и три сотни крошечных на кадр — это половина ядра на слабых драйверах (#90).
+/// Экран делится на клетки, клетка отдаёт охват всего, что в ней сменилось; не влезли в `max` — клетка крупнее.
+fn coalesce(rects: &[R], w: i32, h: i32, max: usize) -> Vec<R> {
+    let mut cell = 64;
+    loop {
+        let (cols, rows) = (w / cell + 1, h / cell + 1);
+        let mut grid: Vec<Option<R>> = vec![None; (cols * rows) as usize];
+        for r in rects {
+            let (x0, y0, x1, y1) = (r.x.max(0), r.y.max(0), (r.x + r.w).min(w), (r.y + r.h).min(h));
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            let i = ((y0 + y1) / 2 / cell * cols + (x0 + x1) / 2 / cell) as usize;
+            grid[i] = Some(match grid[i] {
+                Some(o) => {
+                    let (x0, y0) = (x0.min(o.x), y0.min(o.y));
+                    R::new(x0, y0, x1.max(o.x + o.w) - x0, y1.max(o.y + o.h) - y0)
+                }
+                None => R::new(x0, y0, x1 - x0, y1 - y0),
+            });
+        }
+        let out: Vec<R> = grid.into_iter().flatten().collect();
+        if out.len() <= max || cell > w.max(h) {
+            return out;
+        }
+        cell *= 2;
+    }
 }
 
 impl State {
@@ -497,7 +534,7 @@ impl App {
         if let Some(s) = self.surfs.get_mut(&id) {
             s.input = Some(vec![]);
         }
-        self.fx.insert(id, Live { field: None, show: None, bufs: vec![], last: vec![], sent: 0, busy: 0 });
+        self.fx.insert(id, Live { field: None, show: None, bufs: vec![], last: vec![], sent: 0, busy: 0, phys: (0, 0), tick: 0 });
         if self.fx_timer {
             return;
         }
@@ -534,7 +571,13 @@ impl App {
             yami_px::trim_heap();
             return;
         }
-        self.fx_frame(id, &mut live);
+        // реже кадры — меньше работы композитору, а падает всё с той же скоростью; на батарее не чаще 10
+        let bat = self.st.sys.bat.is_some_and(|b| !b.charging && !b.plugged);
+        let fps = if live.show.is_some() { 20 } else { self.st.set.wall_fx_fps.clamp(5, if bat { 10 } else { 20 }) };
+        live.tick = live.tick.saturating_add(1);
+        if live.tick as i32 * fps >= 20 {
+            self.fx_frame(id, &mut live);
+        }
         self.fx.insert(id, live);
     }
 
@@ -544,8 +587,10 @@ impl App {
         if !s.configured || s.frame_pending || w < 64 || h < 64 {
             return;
         }
-        let Some(need) = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)).map(|n| n.next_multiple_of(64)) else { return };
-        let same = match (&live.field, &live.show) {
+        // буфер — в физических пикселях: растянутые композитором хлопья выходили мыльными
+        let (pw, ph) = if s.viewport.is_none() || s.scale == 1.0 { (w, h) } else { crate::gfx::phys(w, h, s.scale) };
+        let Some(need) = (pw as usize).checked_mul(ph as usize).and_then(|n| n.checked_mul(4)).map(|n| n.next_multiple_of(64)) else { return };
+        let same = live.phys == (pw, ph) && match (&live.field, &live.show) {
             (Some(f), _) => (f.w, f.h) == (w, h),
             (_, Some(f)) => (f.w, f.h) == (w, h),
             _ => false,
@@ -559,6 +604,7 @@ impl App {
             }
         }
         if !same {
+            live.phys = (pw, ph);
             live.bufs.clear();
             live.last.clear();
             s.pool = None;
@@ -583,7 +629,7 @@ impl App {
                 return;
             }
             None if live.bufs.len() < 2 => {
-                let Ok((buf, px)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+                let Ok((buf, px)) = pool.create_buffer(pw, ph, pw * 4, wl_shm::Format::Argb8888) else { return };
                 px.fill(0);
                 live.bufs.push(Frame { buf, rects: vec![], drift: vec![0; (w / DRIFT + 1) as usize] });
                 live.bufs.len() - 1
@@ -596,19 +642,22 @@ impl App {
         let Some(bytes) = pool.canvas(&fr.buf) else { return };
         // SAFETY: слот выровнен SlotPool до 64 байт; align_to сам отдаёт только выровненную середину
         let (pre, px, _) = unsafe { bytes.align_to_mut::<u32>() };
-        if !pre.is_empty() || px.len() < (w as usize) * (h as usize) {
+        if !pre.is_empty() || px.len() < (pw as usize) * (ph as usize) {
             return;
         }
         let mut damage = vec![];
         if let Some(show) = &mut live.show {
             show.step();
+            live.tick = 0;
             px.fill(0);
-            let mut ui = Ui { cv: Canvas::new(px, w, h), f: &mut self.res.fonts, ic: &mut self.res.icons, t: self.st.t, zones: vec![], ptr: None, down: false, anim: false, blink: false, tr: crate::i18n::tr };
+            let mut ui = Ui { cv: Canvas::scaled(px, (w, h), (pw, ph)), f: &mut self.res.fonts, ic: &mut self.res.icons, t: self.st.t, zones: vec![], ptr: None, down: false, anim: false, blink: false, tr: crate::i18n::tr };
             show.paint(&mut ui);
-            damage.push(R::new(0, 0, w, h));
+            damage.push(R::new(0, 0, pw, ph));
         } else if let Some(f) = &mut live.field {
-            f.step();
-            let mut cv = Canvas::new(px, w, h);
+            // пока эффект был закрыт окнами, время для него стояло: больше кадра разом не догоняем
+            (0..live.tick.min(4)).for_each(|_| f.step());
+            live.tick = 0;
+            let mut cv = Canvas::scaled(px, (w, h), (pw, ph));
             // стереть прошлое этого буфера; задетые столбики сугроба нарисуются заново
             let band = R::new(0, h - DRIFT_MAX as i32 * CELL, w, DRIFT_MAX as i32 * CELL);
             for r in fr.rects.drain(..) {
@@ -633,6 +682,7 @@ impl App {
             }
             let now = f.draw(&mut cv, &self.st.t);
             damage.extend(live.last.iter().chain(&now).copied());
+            damage = coalesce(&damage, w, h, DAMAGE_MAX).into_iter().map(|r| cv.mr(r)).collect();
             live.last.clone_from(&now);
             fr.rects = now;
         } else {
@@ -684,12 +734,15 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     y += FX.len().div_ceil(4) as i32 * 32 + 8;
     if s.wall_fx != "off" {
         crate::settings::num_btn(ui, R::new(b.x, y, half, 26), "густота", s.num("wall_fx_density"), "wall_fx_density");
+        crate::settings::num_btn(ui, R::new(x2, y, half, 26), "кадров в секунду", s.num("wall_fx_fps"), "wall_fx_fps");
         y += 34;
         if s.wall_fx == "weather" && crate::weather::ready(st).is_none() {
             ui.text_in(PX, R::new(b.x, y, b.w, 20), "погоды ещё нет: включи её модулем бара или виджетом", t.warn);
             y += 20;
         }
         ui.text_in(PX, R::new(b.x, y, b.w, 20), "само останавливается в игре, под замком и на батарее ниже 30%", t.text_faint);
+        y += 20;
+        ui.text_in(PX, R::new(b.x, y, b.w, 20), "меньше кадров — меньше нагрузка; без розетки не больше 10", t.text_faint);
     }
 }
 
@@ -731,6 +784,20 @@ mod tests {
                 assert_eq!(k == Kind::Snow, f.drift.iter().any(|d| *d > 0), "{k:?} {w}x{h}");
             }
         }
+    }
+
+    #[test]
+    fn damage_is_merged_but_never_lost() {
+        let (w, h) = (1920, 1080);
+        let mut f = Field::new(Kind::Snow, w, h, 3);
+        for _ in 0..50 {
+            f.step();
+            let all: Vec<R> = f.ps.iter().map(|p| f.rect(p)).filter(|r| r.w > 0 && r.h > 0).collect();
+            let few = coalesce(&all, w, h, DAMAGE_MAX);
+            assert!(few.len() <= DAMAGE_MAX && few.iter().all(|r| r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h));
+            assert!(all.iter().all(|r| few.iter().any(|q| r.inter(q) == *r)));
+        }
+        assert!(coalesce(&[], w, h, DAMAGE_MAX).is_empty());
     }
 
     #[test]

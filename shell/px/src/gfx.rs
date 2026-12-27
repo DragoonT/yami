@@ -118,10 +118,18 @@ pub struct Label {
     pub r: R,
 }
 
+/// Холст. Все координаты — логические, а буфер бывает и физическим (`scaled`, экран с масштабом):
+/// тогда каждый логический пиксель ложится целым блоком, а буквы, гладкие значки, скругления и
+/// картинки рисуются сразу в полном разрешении экрана, без растяжения готового
 pub struct Canvas<'a> {
     pub buf: &'a mut [u32],
     pub w: i32,
     pub h: i32,
+    /// размер буфера в физических пикселях; без масштаба — те же w×h
+    pw: i32,
+    ph: i32,
+    /// масштаб экрана (1 — буфер логический)
+    k: f32,
     pub ox: i32,
     pub oy: i32,
     clip: R,
@@ -143,8 +151,6 @@ pub struct Canvas<'a> {
     pub text_shade: Option<C>,
     /// углы, тени, значки (style.rs)
     pub style: Style,
-    /// снимки на холсте: при масштабе экрана их кладут ещё раз в полном разрешении (photo.rs)
-    pub photos: Vec<crate::photo::Placed>,
 }
 
 /// проверка вёрстки для `shot --fit`: где лёг каждый текст (координаты буфера), под какой
@@ -295,7 +301,106 @@ fn hash(x: i32, y: i32) -> u32 {
 impl<'a> Canvas<'a> {
     pub fn new(buf: &'a mut [u32], w: i32, h: i32) -> Canvas<'a> {
         let (w, h) = if w > 0 && h > 0 && (w as usize).checked_mul(h as usize).is_some_and(|n| n <= buf.len()) { (w, h) } else { (0, 0) };
-        Canvas { buf, w, h, ox: 0, oy: 0, clip: R::new(0, 0, w, h), clips: vec![], opacity: 1.0, blur: vec![], reach: 0, labels: None, shade: C(SHADE.load(std::sync::atomic::Ordering::Relaxed)), text_shade: None, style: crate::style::current(), photos: vec![] }
+        Canvas { buf, w, h, ox: 0, oy: 0, pw: w, ph: h, k: 1.0, clip: R::new(0, 0, w, h), clips: vec![], opacity: 1.0, blur: vec![], reach: 0, labels: None, shade: C(SHADE.load(std::sync::atomic::Ordering::Relaxed)), text_shade: None, style: crate::style::current() }
+    }
+
+    /// холст w×h поверх физического буфера pw×ph (`phys`): экран с масштабом
+    pub fn scaled(buf: &'a mut [u32], (w, h): (i32, i32), (pw, ph): (i32, i32)) -> Canvas<'a> {
+        if (pw, ph) == (w, h) || w <= 0 || h <= 0 {
+            return Canvas::new(buf, w, h);
+        }
+        // проверка размера буфера — та же, что у обычного; не сошлась — рисовать некуда
+        let mut cv = Canvas::new(buf, pw, ph);
+        if cv.w > 0 {
+            (cv.w, cv.h, cv.k) = (w, h, pw as f32 / w as f32);
+            cv.clip = R::new(0, 0, w, h);
+        }
+        cv
+    }
+
+    /// размер буфера в физических пикселях
+    pub fn phys_size(&self) -> (i32, i32) {
+        (self.pw, self.ph)
+    }
+
+    /// масштаб экрана: во сколько раз буфер крупнее логического холста
+    pub fn scale(&self) -> f32 {
+        self.k
+    }
+
+    #[inline]
+    fn hi(&self) -> bool {
+        self.pw != self.w || self.ph != self.h
+    }
+
+    /// первая физическая точка логического столбца x (та же сетка, что у `upscale`)
+    #[inline]
+    fn mx(&self, x: i32) -> i32 {
+        if self.pw == self.w { x } else { -((-(x as i64) * self.pw as i64).div_euclid(self.w as i64)) as i32 }
+    }
+
+    #[inline]
+    fn my(&self, y: i32) -> i32 {
+        if self.ph == self.h { y } else { -((-(y as i64) * self.ph as i64).div_euclid(self.h as i64)) as i32 }
+    }
+
+    /// логический прямоугольник буфера → физический (для damage_buffer и своих копий)
+    #[inline]
+    pub fn mr(&self, r: R) -> R {
+        let (x, y) = (self.mx(r.x), self.my(r.y));
+        R::new(x, y, self.mx(r.right()) - x, self.my(r.bottom()) - y)
+    }
+
+    /// толщина или радиус в физических пикселях: ненулевое не пропадает
+    #[inline]
+    fn ml(&self, n: i32) -> i32 {
+        if self.k == 1.0 || n <= 0 { n } else { ((n as f32 * self.k).round() as i32).max(1) }
+    }
+
+    /// закрасить физический прямоугольник (уже обрезанный)
+    fn paint(&mut self, r: R, src: u32) {
+        let w = self.pw as usize;
+        for y in r.y..r.bottom() {
+            let row = y as usize * w;
+            let line = &mut self.buf[row + r.x as usize..row + r.right() as usize];
+            if src >> 24 == 255 {
+                line.fill(src);
+            } else {
+                for p in line {
+                    *p = over(*p, src);
+                }
+            }
+        }
+    }
+
+    /// то же с обрезкой: r — физический, обрезка — текущая
+    fn paint_in(&mut self, r: R, src: u32) {
+        let r = r.inter(&self.mr(self.clip));
+        if src >> 24 != 0 && !r.empty() {
+            self.paint(r, src);
+        }
+    }
+
+    /// физический пиксель внутри cl (физическая обрезка)
+    #[inline]
+    fn dot(&mut self, cl: &R, x: i32, y: i32, src: u32) {
+        if x >= cl.x && y >= cl.y && x < cl.right() && y < cl.bottom() {
+            self.blend_at(y as usize * self.pw as usize + x as usize, src);
+        }
+    }
+
+    /// отражение одной точки: столбец x, из строки sy в строку dy (координаты буфера), ярче пола — с долей k
+    pub fn mirror(&mut self, x: i32, dy: i32, sy: i32, k: f32) {
+        let (to, from) = (self.mr(R::new(x, dy, 1, 1)), self.mr(R::new(x, sy, 1, 1)));
+        for y in 0..to.h {
+            for px in to.x..to.right() {
+                let p = self.buf[((from.y + y.min(from.h - 1)) * self.pw + px) as usize];
+                let d = ((to.y + y) * self.pw + px) as usize;
+                if p != self.buf[d] {
+                    self.buf[d] = over(self.buf[d], scale_premul(p, k));
+                }
+            }
+        }
     }
 
     /// проявление панели: при k клетка видна, если её порог ниже k. Узор — из настроек
@@ -323,7 +428,7 @@ impl<'a> Canvas<'a> {
         if k >= 1.0 {
             return;
         }
-        let r = R::new(r.x + self.ox, r.y + self.oy, r.w, r.h).inter(&R::new(0, 0, self.w, self.h));
+        let r = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h).inter(&R::new(0, 0, self.w, self.h)));
         if r.empty() {
             return;
         }
@@ -333,7 +438,7 @@ impl<'a> Canvas<'a> {
         if style == Reveal::Fade {
             let m = (k.clamp(0.0, 1.0) * 256.0) as u32;
             for y in r.y..r.bottom() {
-                let row = (y * self.w + r.x) as usize;
+                let row = (y * self.pw + r.x) as usize;
                 for p in &mut self.buf[row..row + r.w as usize] {
                     let v = *p;
                     let rb = (((v & 0x00ff_00ff) * m) >> 8) & 0x00ff_00ff;
@@ -343,7 +448,7 @@ impl<'a> Canvas<'a> {
             }
             return;
         }
-        let cell = (cell * grain).max(1);
+        let cell = self.ml((cell * grain).max(1));
         // порог клетки в 0..256; клетка видна, если порог < lvl
         let lvl = (k.clamp(0.0, 1.0) * 256.0) as i32;
         // три способа, по замерам самый быстрый для своего узора (tools: шелл ~0.2–0.3 мс на
@@ -362,7 +467,7 @@ impl<'a> Canvas<'a> {
                     buf_pat[by * period + i] = (BAYER[by][((i as i32 / cell) & 3) as usize] as i32 * 16) >= lvl;
                 }
             }
-            let w = self.w;
+            let w = self.pw;
             for y in r.y..r.bottom() {
                 let by = (((y - r.y) / cell) & 3) as usize;
                 let hide = &buf_pat[by * period..(by + 1) * period];
@@ -396,7 +501,7 @@ impl<'a> Canvas<'a> {
                         keep[(cx * cell) as usize..((cx + 1) * cell).min(r.w) as usize].fill(m);
                     }
                 }
-                let row = (y * self.w + r.x) as usize;
+                let row = (y * self.pw + r.x) as usize;
                 for (p, &m) in self.buf[row..row + r.w as usize].iter_mut().zip(&keep) {
                     *p &= m;
                 }
@@ -418,7 +523,7 @@ impl<'a> Canvas<'a> {
                     }
                 }
             }
-            let row = (y * self.w + r.x) as usize;
+            let row = (y * self.pw + r.x) as usize;
             let line = &mut self.buf[row..row + r.w as usize];
             for &(a, b) in &runs {
                 line[a..b].fill(0);
@@ -429,13 +534,13 @@ impl<'a> Canvas<'a> {
     /// строки развёртки: каждая вторая строка темнее на долю k (только где что-то нарисовано;
     /// предумноженный цвет — множим каналы, альфу не трогаем)
     pub fn scanlines(&mut self, k: f32) {
-        if self.w <= 0 || self.h <= 0 || (self.w as usize).checked_mul(self.h as usize).is_none_or(|n| n > self.buf.len()) {
+        if self.w <= 0 || self.h <= 0 {
             return;
         }
         let m = ((1.0 - k.clamp(0.0, 1.0)) * 256.0) as u32;
-        for y in (1..self.h).step_by(2) {
-            let row = (y * self.w) as usize;
-            for p in &mut self.buf[row..row + self.w as usize] {
+        for y in (1..self.h).step_by(2).flat_map(|y| self.my(y)..self.my(y + 1)).collect::<Vec<_>>() {
+            let row = (y * self.pw) as usize;
+            for p in &mut self.buf[row..row + self.pw as usize] {
                 let v = *p;
                 if v >> 24 == 0 {
                     continue;
@@ -476,11 +581,7 @@ impl<'a> Canvas<'a> {
 
     /// стереть прямоугольник до прозрачного (fill прозрачным ничего не делает)
     pub fn erase(&mut self, r: R) {
-        let r = R::new(r.x + self.ox, r.y + self.oy, r.w, r.h).inter(&self.clip);
-        for y in r.y..r.y + r.h.max(0) {
-            let a = y as usize * self.w as usize + r.x as usize;
-            self.buf[a..a + r.w.max(0) as usize].fill(0);
-        }
+        self.set(r, C(0));
     }
 
     pub fn push_clip(&mut self, r: R) {
@@ -516,20 +617,8 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = R::new(r.x + self.ox, r.y + self.oy, r.w, r.h).inter(&self.clip);
-        if r.empty() {
-            return;
-        }
-        let src = self.eff(c);
-        let w = self.w as usize;
-        for y in r.y..r.y + r.h {
-            let row = y as usize * w;
-            if src >> 24 == 255 {
-                self.buf[row + r.x as usize..row + (r.x + r.w) as usize].fill(src);
-            } else {
-                for x in r.x..r.x + r.w {
-                    self.blend_at(row + x as usize, src);
-                }
-            }
+        if !r.empty() {
+            self.paint(self.mr(r), self.eff(c));
         }
     }
 
@@ -539,11 +628,10 @@ impl<'a> Canvas<'a> {
         if r.empty() {
             return;
         }
-        let src = c.premul();
-        let w = self.w as usize;
-        for y in r.y..r.y + r.h {
+        let (r, src, w) = (self.mr(r), c.premul(), self.pw as usize);
+        for y in r.y..r.bottom() {
             let row = y as usize * w;
-            self.buf[row + r.x as usize..row + (r.x + r.w) as usize].fill(src);
+            self.buf[row + r.x as usize..row + r.right() as usize].fill(src);
         }
     }
 
@@ -555,8 +643,10 @@ impl<'a> Canvas<'a> {
         if x < self.clip.x || y < self.clip.y || x >= self.clip.x + self.clip.w || y >= self.clip.y + self.clip.h {
             return;
         }
-        let i = y as usize * self.w as usize + x as usize;
-        self.blend_at(i, src);
+        if self.hi() {
+            return self.paint(self.mr(R::new(x, y, 1, 1)), src);
+        }
+        self.blend_at(y as usize * self.w as usize + x as usize, src);
     }
 
     pub fn outline(&mut self, r: R, c: C, s: i32) {
@@ -654,15 +744,20 @@ impl<'a> Canvas<'a> {
         if rad <= 0 {
             return self.fill(r, c);
         }
-        self.fill(R::new(r.x, r.y + rad, r.w, r.h - 2 * rad), c);
-        self.fill(R::new(r.x + rad, r.y, r.w - 2 * rad, rad), c);
-        self.fill(R::new(r.x + rad, r.bottom() - rad, r.w - 2 * rad, rad), c);
-        self.round_corners(r, rad, 0, c);
+        if r.empty() {
+            return;
+        }
+        let r = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let (rad, src) = (self.ml(rad).min(r.w / 2).min(r.h / 2), self.eff(c));
+        self.paint_in(R::new(r.x, r.y + rad, r.w, r.h - 2 * rad), src);
+        self.paint_in(R::new(r.x + rad, r.y, r.w - 2 * rad, rad), src);
+        self.paint_in(R::new(r.x + rad, r.bottom() - rad, r.w - 2 * rad, rad), src);
+        self.round_corners(r, rad, 0, src, true);
     }
 
-    /// четыре угла: кольцо между радиусами rad и inner (0 — сплошной угол)
-    fn round_corners(&mut self, r: R, rad: i32, inner: i32, c: C) {
-        let src = self.eff(c);
+    /// углы физического r: кольцо между радиусами rad и inner (0 — сплошной угол); low — и нижние
+    fn round_corners(&mut self, r: R, rad: i32, inner: i32, src: u32, low: bool) {
+        let cl = self.mr(self.clip);
         for j in 0..rad {
             for i in 0..rad {
                 let (dx, dy) = (rad as f32 - i as f32 - 0.5, rad as f32 - j as f32 - 0.5);
@@ -675,10 +770,12 @@ impl<'a> Canvas<'a> {
                     continue;
                 }
                 let p = if cov >= 1.0 { src } else { scale_premul(src, cov) };
-                self.put(r.x + i, r.y + j, p);
-                self.put(r.right() - 1 - i, r.y + j, p);
-                self.put(r.x + i, r.bottom() - 1 - j, p);
-                self.put(r.right() - 1 - i, r.bottom() - 1 - j, p);
+                self.dot(&cl, r.x + i, r.y + j, p);
+                self.dot(&cl, r.right() - 1 - i, r.y + j, p);
+                if low {
+                    self.dot(&cl, r.x + i, r.bottom() - 1 - j, p);
+                    self.dot(&cl, r.right() - 1 - i, r.bottom() - 1 - j, p);
+                }
             }
         }
     }
@@ -686,21 +783,30 @@ impl<'a> Canvas<'a> {
     /// размытая тень: кольца наружу от панели, под самой панелью её нет (стекло не темнеет)
     fn soft_shadow(&mut self, r: R, rad: i32, spread: i32) {
         let c = self.shade;
+        let r = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let (rad, spread) = (self.ml(rad), self.ml(spread));
         for i in 1..=spread {
             let k = (spread - i + 1) as f32 / spread as f32;
-            let ring = c.fade(0.55 * k * k);
-            let o = R::new(r.x - i, r.y - i, r.w + 2 * i, r.h + 2 * i);
-            self.round_ring(o, rad + i, 1, ring);
+            let ring = self.eff(c.fade(0.55 * k * k));
+            self.ring(R::new(r.x - i, r.y - i, r.w + 2 * i, r.h + 2 * i), rad + i, 1, ring);
         }
     }
 
     /// контур толщиной s со скруглёнными углами
     fn round_ring(&mut self, r: R, rad: i32, s: i32, c: C) {
-        self.fill(R::new(r.x + rad, r.y, r.w - 2 * rad, s), c);
-        self.fill(R::new(r.x + rad, r.bottom() - s, r.w - 2 * rad, s), c);
-        self.fill(R::new(r.x, r.y + rad, s, r.h - 2 * rad), c);
-        self.fill(R::new(r.right() - s, r.y + rad, s, r.h - 2 * rad), c);
-        self.round_corners(r, rad, rad - s, c);
+        let r = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let (rad, s, src) = (self.ml(rad).min(r.w / 2).min(r.h / 2), self.ml(s), self.eff(c));
+        self.ring(r, rad, s, src);
+    }
+
+    /// контур физического прямоугольника
+    fn ring(&mut self, r: R, rad: i32, s: i32, src: u32) {
+        let m = rad.max(s);
+        self.paint_in(R::new(r.x + rad, r.y, r.w - 2 * rad, s), src);
+        self.paint_in(R::new(r.x + rad, r.bottom() - s, r.w - 2 * rad, s), src);
+        self.paint_in(R::new(r.x, r.y + m, s, r.h - 2 * m), src);
+        self.paint_in(R::new(r.right() - s, r.y + m, s, r.h - 2 * m), src);
+        self.round_corners(r, rad, rad - s, src, true);
     }
 
     pub fn pxbox(&mut self, r: R, st: &BoxStyle) {
@@ -783,7 +889,7 @@ impl<'a> Canvas<'a> {
                         self.fill(R::new(r.right() - n, r.bottom() - n, k, k), o);
                     }
                 }
-                _ => self.outline(r, st.outline, s),
+                _ => self.round_ring(r, 0, s, st.outline),
             }
         }
     }
@@ -808,20 +914,25 @@ impl<'a> Canvas<'a> {
             return;
         }
         let src = self.eff(c);
-        let size = 7 * cell;
+        let size = self.ml(7 * cell);
+        let (x, y, cl) = (self.mx(x + self.ox), self.my(y + self.oy), self.mr(self.clip));
         ICONS.with(|m| {
             let mut m = m.borrow_mut();
-            let by_cell = m.entry(cell).or_default();
-            if by_cell.len() > 256 {
-                by_cell.clear();
+            // у экранов с дробным масштабом свои размеры; больше десятка разом — остатки прошлых
+            if m.len() > 12 && !m.contains_key(&size) {
+                m.clear();
             }
-            if !by_cell.contains_key(name) {
+            let by_size = m.entry(size).or_default();
+            if by_size.len() > 256 {
+                by_size.clear();
+            }
+            if !by_size.contains_key(name) {
                 let cov = smooth_vector(name, size)
-                    .or_else(|| icon7(name).map(|rows| smooth_glyph(rows, cell)))
+                    .or_else(|| icon7(name).map(|rows| smooth_glyph(rows, size)))
                     .unwrap_or_default();
-                by_cell.insert(name.to_string(), cov);
+                by_size.insert(name.to_string(), cov);
             }
-            let Some(cov) = by_cell.get(name) else { return };
+            let Some(cov) = by_size.get(name) else { return };
             if cov.len() != (size * size) as usize {
                 return;
             }
@@ -829,7 +940,7 @@ impl<'a> Canvas<'a> {
                 for i in 0..size {
                     let v = cov[(j * size + i) as usize];
                     if v > 0 {
-                        self.put(x + i, y + j, if v == 255 { src } else { scale_premul(src, v as f32 / 255.0) });
+                        self.dot(&cl, x + i, y + j, if v == 255 { src } else { scale_premul(src, v as f32 / 255.0) });
                     }
                 }
             }
@@ -871,6 +982,9 @@ impl<'a> Canvas<'a> {
         if img.w <= 0 || img.h <= 0 || (img.w as usize).checked_mul(img.h as usize).is_none_or(|n| img.px.len() < n) {
             return;
         }
+        if self.hi() && self.style.smooth {
+            return self.image_linear(img, R::new(x, y, img.w, img.h), k);
+        }
         let k = k * self.opacity;
         for j in 0..img.h {
             for i in 0..img.w {
@@ -894,23 +1008,49 @@ impl<'a> Canvas<'a> {
         if r.empty() {
             return;
         }
-        let low = p.at(r.w, r.h);
-        let k = self.opacity;
-        for y in 0..r.h {
-            for x in 0..r.w {
-                if keep(x, y) {
-                    let c = low.px[(y * r.w + x) as usize];
-                    self.put(r.x + x, r.y + y, if k >= 1.0 { c } else { scale_premul(c, k) });
+        let to = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let (img, k, cl) = (p.at(to.w, to.h), self.opacity, self.mr(self.clip));
+        for y in 0..to.h {
+            let ly = y * r.h / to.h;
+            for x in 0..to.w {
+                if keep(x * r.w / to.w, ly) {
+                    let c = img.px[(y * to.w + x) as usize];
+                    self.dot(&cl, to.x + x, to.y + y, if k >= 1.0 { c } else { scale_premul(c, k) });
                 }
             }
         }
-        self.photos.push(crate::photo::Placed::new(p.clone(), low, R::new(r.x + self.ox, r.y + self.oy, r.w, r.h)));
+    }
+
+    /// картинка в r с плавным переходом между точками: гладкие стили на экране с масштабом
+    fn image_linear(&mut self, img: &Img, r: R, k: f32) {
+        let to = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let d = to.inter(&self.mr(self.clip));
+        let k = k * self.opacity;
+        if d.empty() || k <= 0.0 {
+            return;
+        }
+        let cols: Vec<_> = (d.x..d.right()).map(|x| lerp_at(x - to.x, to.w, img.w)).collect();
+        for y in d.y..d.bottom() {
+            let (ya, yb, ty) = lerp_at(y - to.y, to.h, img.h);
+            let w = img.w as usize;
+            let (ra, rb) = (&img.px[ya * w..ya * w + w], &img.px[yb * w..yb * w + w]);
+            let row = (y * self.pw + d.x) as usize;
+            for (i, &(xa, xb, tx)) in cols.iter().enumerate() {
+                let p = lerp_px(lerp_px(ra[xa], ra[xb], tx), lerp_px(rb[xa], rb[xb], tx), ty);
+                if p >> 24 != 0 {
+                    self.blend_at(row + i, if k >= 1.0 { p } else { scale_premul(p, k) });
+                }
+            }
+        }
     }
 
     /// непрозрачная картинка 1:1 — построчным копированием (замороженный экран)
     pub fn blit(&mut self, img: &Img, x: i32, y: i32) {
         if img.w <= 0 || img.h <= 0 || (img.w as usize).checked_mul(img.h as usize).is_none_or(|n| img.px.len() < n) {
             return;
+        }
+        if self.hi() {
+            return self.image_fast(img, R::new(x, y, img.w, img.h));
         }
         let x = x + self.ox;
         let y = y + self.oy;
@@ -935,6 +1075,7 @@ impl<'a> Canvas<'a> {
         }
         let k = k * self.opacity;
         let iw = img.w as usize;
+        let (r, cl) = (self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h)), self.mr(self.clip));
         let xs: Vec<usize> = (0..r.w).map(|i| ((i as i64 * img.w as i64 / r.w as i64) as usize).min(iw - 1)).collect();
         for j in 0..r.h {
             let sy = ((j as i64 * img.h as i64 / r.h as i64) as usize).min(img.h as usize - 1);
@@ -945,7 +1086,7 @@ impl<'a> Canvas<'a> {
                     continue;
                 }
                 let p = if k >= 1.0 { p } else { scale_premul(p, k) };
-                self.put(r.x + i as i32, r.y + j, p);
+                self.dot(&cl, r.x + i as i32, r.y + j, p);
             }
         }
     }
@@ -958,6 +1099,10 @@ impl<'a> Canvas<'a> {
         if img.w <= 0 || img.h <= 0 || k <= 0.0 || !(w >= 0.5 && h >= 0.5) || (img.w as usize).checked_mul(img.h as usize).is_none_or(|n| img.px.len() < n) {
             return;
         }
+        // дальше всё — в физических пикселях буфера
+        let (kx, ky) = (self.pw as f32 / self.w.max(1) as f32, self.ph as f32 / self.h.max(1) as f32);
+        let (x, y, w, h) = ((x + self.ox as f32) * kx, (y + self.oy as f32) * ky, w * kx, h * ky);
+        let cl = self.mr(self.clip);
         let (sx, sy) = (img.w as f32 / w, img.h as f32 / h);
         // веса пикселей исходника на каждый столбец и строку холста: одним массивом на ось
         type Spans = (Vec<std::ops::Range<usize>>, Vec<(usize, f32)>);
@@ -977,8 +1122,8 @@ impl<'a> Canvas<'a> {
             }
             (ranges, weights)
         };
-        let (x0, x1) = ((x.floor() as i32).max(self.clip.x - self.ox), ((x + w).ceil() as i32).min(self.clip.right() - self.ox));
-        let (y0, y1) = ((y.floor() as i32).max(self.clip.y - self.oy), ((y + h).ceil() as i32).min(self.clip.bottom() - self.oy));
+        let (x0, x1) = ((x.floor() as i32).max(cl.x), ((x + w).ceil() as i32).min(cl.right()));
+        let (y0, y1) = ((y.floor() as i32).max(cl.y), ((y + h).ceil() as i32).min(cl.bottom()));
         if x1 <= x0 || y1 <= y0 {
             return;
         }
@@ -987,7 +1132,7 @@ impl<'a> Canvas<'a> {
         // площадь пикселя холста в пикселях исходника: недобор — прозрачный край
         let area = sx * sy;
         for (dy, rv) in rows.iter().enumerate() {
-            let dst = (y0 + self.oy) as usize * self.w as usize + dy * self.w as usize + (x0 + self.ox) as usize;
+            let dst = (y0 as usize + dy) * self.pw as usize + x0 as usize;
             for (dx, cv) in cols.iter().enumerate() {
                 let mut s = [0.0f32; 4];
                 for &(iy, wy) in &rw[rv.clone()] {
@@ -1080,12 +1225,12 @@ impl<'a> Canvas<'a> {
         if img.w <= 0 || img.h <= 0 || r.empty() || (img.w as usize).checked_mul(img.h as usize).is_none_or(|n| img.px.len() < n) {
             return;
         }
-        let o = R::new(r.x + self.ox, r.y + self.oy, r.w, r.h);
-        let d = o.inter(&self.clip);
+        let o = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let d = o.inter(&self.mr(self.clip));
         if d.empty() {
             return;
         }
-        let (w, n, iw) = (self.w as usize, d.w as usize, img.w as usize);
+        let (w, n, iw) = (self.pw as usize, d.w as usize, img.w as usize);
         let same = img.w == o.w;
         let xs: Vec<usize> = if same { vec![] } else { (d.x..d.right()).map(|x| (((x - o.x) as i64 * img.w as i64 / o.w as i64) as usize).min(iw - 1)).collect() };
         let mut prev: Option<(i32, usize)> = None;
@@ -1135,9 +1280,20 @@ impl<'a> Canvas<'a> {
         let col = self.eff(c);
         let mut pen = x;
         let base = y + fonts.ascent(face);
+        let hi = self.hi();
         for ch in s.chars() {
             if ch == '\n' {
                 continue;
+            }
+            if hi {
+                // буква — в размере экрана; место под неё — логическое, как у вёрстки
+                let adv = fonts.advance(face, ch);
+                if let Some(g) = fonts.glyph_at(face, ch, self.k) {
+                    let slot = ((adv as f32 * self.k - g.adv as f32) / 2.0).round() as i32;
+                    self.stamp(g, self.mx(pen + self.ox) + slot, self.my(base + self.oy), col);
+                    pen += adv;
+                    continue;
+                }
             }
             let g = fonts.glyph(face, ch);
             if let Some(g) = g {
@@ -1173,6 +1329,28 @@ impl<'a> Canvas<'a> {
         pen - x
     }
 
+    /// готовый знак в физических пикселях: x — перо, base — базовая линия
+    fn stamp(&mut self, g: &crate::font::Glyph, x: i32, base: i32, col: u32) {
+        let (cl, x, y, op) = (self.mr(self.clip), x + g.left, base + g.top, self.opacity);
+        for j in 0..g.h {
+            for i in 0..g.w {
+                let at = (j * g.w + i) as usize;
+                let p = if g.rgba.is_empty() {
+                    match g.cov[at] {
+                        0 => continue,
+                        255 => col,
+                        cov => scale_premul(col, cov as f32 / 255.0),
+                    }
+                } else if op < 1.0 {
+                    scale_premul(g.rgba[at], op)
+                } else {
+                    g.rgba[at]
+                };
+                self.dot(&cl, x + i, y + j, p);
+            }
+        }
+    }
+
     /// цифры своим шрифтом (digits.rs): base — базовая линия, big — кегль шелла, под высоту которого они встают
     pub fn digits(&mut self, d: &mut crate::digits::Digits, big: u16, (x, base): (i32, i32), s: &str, c: C) -> i32 {
         let passes = [self.text_shade.map(|sh| (sh, (big as i32 / 14).max(1))), Some((c, 0))];
@@ -1181,6 +1359,14 @@ impl<'a> Canvas<'a> {
             let col = self.eff(c);
             let mut pen = x + off;
             for ch in s.chars() {
+                if self.hi() && !d.is_pixel() {
+                    let adv = d.glyph(big, ch).adv;
+                    let g = d.glyph_at(big, self.k, ch);
+                    let slot = ((adv as f32 * self.k - g.adv as f32) / 2.0).round() as i32;
+                    self.stamp(g, self.mx(pen + self.ox) + slot, self.my(base + off + self.oy), col);
+                    pen += adv;
+                    continue;
+                }
                 let g = d.glyph(big, ch);
                 for (i, cov) in g.cov.iter().enumerate().filter(|(_, v)| **v > 0) {
                     let p = if *cov == 255 { col } else { scale_premul(col, *cov as f32 / 255.0) };
@@ -1253,22 +1439,11 @@ impl<'a> Canvas<'a> {
                     self.blur.push(R::new(br.x + cut, br.y + j, br.w - 2 * cut, 1));
                 }
             }
-            let c = t.glass_panel();
-            self.fill(R::new(r.x, r.y + rad, r.w, r.h - rad), c);
-            self.fill(R::new(r.x + rad, r.y, r.w - 2 * rad, rad), c);
-            let src = self.eff(c);
-            for j in 0..rad {
-                for i in 0..rad {
-                    let (dx, dy) = (rad as f32 - i as f32 - 0.5, rad as f32 - j as f32 - 0.5);
-                    let cov = (rad as f32 - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
-                    if cov <= 0.0 {
-                        continue;
-                    }
-                    let p = if cov >= 1.0 { src } else { scale_premul(src, cov) };
-                    self.put(r.x + i, r.y + j, p);
-                    self.put(r.right() - 1 - i, r.y + j, p);
-                }
-            }
+            let src = self.eff(t.glass_panel());
+            let (p, rad) = (self.mr(br), self.ml(rad));
+            self.paint_in(R::new(p.x, p.y + rad, p.w, p.h - rad), src);
+            self.paint_in(R::new(p.x + rad, p.y, p.w - 2 * rad, rad), src);
+            self.round_corners(p, rad, 0, src, false);
         } else {
             self.blur_rect(r, 0);
             self.fill(r, t.glass_panel());
@@ -1343,15 +1518,16 @@ pub fn scale_premul(p: u32, k: f32) -> u32 {
 }
 
 thread_local! {
-    /// сглаженные значки: клетка → (имя → покрытие); поиск по &str без аллокации String на попадании
+    /// сглаженные значки: размер в физических пикселях → (имя → покрытие); поиск по &str без аллокации String на попадании
     static ICONS: std::cell::RefCell<std::collections::HashMap<i32, std::collections::HashMap<String, Vec<u8>>>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// битмап 7×7 → сглаженное покрытие: маска с запасом, размытие и порог (углы круглятся), затем
 /// усреднение до размера значка
-fn smooth_glyph(rows: &[&str; 7], cell: i32) -> Vec<u8> {
+fn smooth_glyph(rows: &[&str; 7], size: i32) -> Vec<u8> {
     const OVER: i32 = 4;
-    let cell = cell.max(1);
+    let size = size.max(1);
+    let cell = (size + 6) / 7;
     let n = 7 * cell * OVER;
     let mut mask = vec![0u8; (n * n) as usize];
     for (j, row) in rows.iter().enumerate() {
@@ -1382,14 +1558,15 @@ fn smooth_glyph(rows: &[&str; 7], cell: i32) -> Vec<u8> {
         let at = |x: i32, y: i32| acc[(y * (n + 1) + x) as usize];
         at(x1, y1) + at(x0, y0) - at(x0, y1) - at(x1, y0)
     };
-    let size = 7 * cell;
+    // размер не кратен семи (дробный масштаб экрана): маска чуть крупнее, точки берутся пропорционально
+    let at = |v: i32| ((2 * v + 1) * n) / (2 * size * OVER);
     let mut out = vec![0u8; (size * size) as usize];
     for j in 0..size {
         for i in 0..size {
             let mut hit = 0;
             for sy in 0..OVER {
                 for sx in 0..OVER {
-                    let (px, py) = (i * OVER + sx, j * OVER + sy);
+                    let (px, py) = (at(i * OVER + sx), at(j * OVER + sy));
                     if area(px - rad, py - rad, px - rad + wide, py - rad + wide) * 2 >= (wide * wide) as u32 {
                         hit += 1;
                     }
@@ -1407,7 +1584,7 @@ type SdfIcon = fn(f32, f32, SegFn<'_>, BoxFn<'_>) -> f32;
 
 /// гладкие векторные значки для нейтрального вида (#57): 4× суперсэмплинг по SDF, без пиксельной сетки
 fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
-    if !(7..=256).contains(&size) {
+    if !(7..=1024).contains(&size) {
         return None;
     }
     let sd_seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| -> f32 {
@@ -2011,6 +2188,21 @@ pub fn upscale(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32) {
     }
 }
 
+/// соседи точки i из m на ряду из n и доля правого (0–256)
+fn lerp_at(i: i32, m: i32, n: i32) -> (usize, usize, u32) {
+    let f = ((i as f32 + 0.5) * n as f32 / m as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+    let a = f as usize;
+    (a, (a + 1).min(n as usize - 1), ((f - a as f32) * 256.0) as u32)
+}
+
+#[inline]
+fn lerp_px(a: u32, b: u32, t: u32) -> u32 {
+    let it = 256 - t;
+    let rb = ((a & 0x00ff_00ff) * it + (b & 0x00ff_00ff) * t) >> 8 & 0x00ff_00ff;
+    let ag = ((a >> 8 & 0x00ff_00ff) * it + (b >> 8 & 0x00ff_00ff) * t) >> 8 & 0x00ff_00ff;
+    ag << 8 | rb
+}
+
 /// Увеличение билинейно: для сглаженных стилей, где ступеньки ближайшего соседа заметнее мягкости
 fn upscale_smooth(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32) {
     if w <= 0 || h <= 0 || pw <= 0 || ph <= 0 {
@@ -2021,28 +2213,14 @@ fn upscale_smooth(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32
     if src.len() < sn || dst.len() < dn {
         return;
     }
-    // индекс и дробь левого соседа для каждого столбца: считаются один раз на кадр
-    let map = |n: usize, m: usize| -> Vec<(usize, usize, u32)> {
-        (0..m)
-            .map(|i| {
-                let f = ((i as f32 + 0.5) * n as f32 / m as f32 - 0.5).clamp(0.0, (n - 1) as f32);
-                let a = f as usize;
-                (a, (a + 1).min(n - 1), ((f - a as f32) * 256.0) as u32)
-            })
-            .collect()
-    };
+    // соседи и доля для каждого столбца: считаются один раз на кадр
+    let map = |n: usize, m: usize| -> Vec<(usize, usize, u32)> { (0..m).map(|i| lerp_at(i as i32, m as i32, n as i32)).collect() };
     let (xs, ys) = (map(w, pw), map(h, ph));
-    let mix = |a: u32, b: u32, t: u32| {
-        let it = 256 - t;
-        let rb = ((a & 0x00ff_00ff) * it + (b & 0x00ff_00ff) * t) >> 8 & 0x00ff_00ff;
-        let ag = ((a >> 8 & 0x00ff_00ff) * it + (b >> 8 & 0x00ff_00ff) * t) >> 8 & 0x00ff_00ff;
-        ag << 8 | rb
-    };
     for (y, &(ya, yb, ty)) in ys.iter().enumerate() {
         let (ra, rb) = (&src[ya * w..ya * w + w], &src[yb * w..yb * w + w]);
         let out = &mut dst[y * pw..y * pw + pw];
         for (p, &(xa, xb, tx)) in out.iter_mut().zip(&xs) {
-            *p = mix(mix(ra[xa], ra[xb], tx), mix(rb[xa], rb[xb], tx), ty);
+            *p = lerp_px(lerp_px(ra[xa], ra[xb], tx), lerp_px(rb[xa], rb[xb], tx), ty);
         }
     }
 }
@@ -2084,6 +2262,59 @@ pub fn overlay_up(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// пиксельный вид на экране с масштабом — ровно тот же рисунок, увеличенный целыми клетками
+    #[test]
+    fn a_scaled_canvas_draws_the_pixel_look_cell_for_cell() {
+        fn scene(cv: &mut Canvas, f: &mut Fonts) {
+            cv.style = Style::PIXEL;
+            let mut st = BoxStyle::new(C(0xb0203040), C(0xffaabbcc)).bevel(true);
+            (st.notch, st.shadow) = (3, 4);
+            cv.pxbox(R::new(5, 6, 70, 40), &st);
+            (cv.ox, cv.oy) = (2, -1);
+            cv.push_clip(R::new(8, 8, 50, 60));
+            cv.icon("gear", 10, 11, 2, C(0xffff8800));
+            cv.text(f, crate::font::PX, 9, 30, "Тест 42 yami", C(0xffffffff));
+            cv.pop_clip();
+            cv.battery(60, 60, 1, 0.5, C(0xffffffff), C(0xff00ff00), C(0x80222222));
+            cv.erase(R::new(20, 20, 3, 3));
+            cv.gauge(R::new(4, 72, 60, 6), 7, 0.4, C(0xffff0000), C(0x40ffffff), 1);
+            cv.scanlines(0.2);
+        }
+        let (w, h) = (97, 83);
+        let mut f = Fonts::new();
+        for (pw, ph) in [(194, 166), (291, 249), (121, 104), (146, 125)] {
+            let (mut low, mut a, mut b) = (vec![0u32; (w * h) as usize], vec![0u32; (pw * ph) as usize], vec![0u32; (pw * ph) as usize]);
+            scene(&mut Canvas::new(&mut low, w, h), &mut f);
+            upscale(&low, w, h, &mut a, pw, ph);
+            scene(&mut Canvas::scaled(&mut b, (w, h), (pw, ph)), &mut f);
+            assert!(low.iter().any(|p| *p != 0) && a == b, "{pw}×{ph}");
+        }
+    }
+
+    /// гладкий вид на экране с масштабом рисуется в его пикселях: углы и значки ровно там, где без масштаба
+    #[test]
+    fn a_scaled_canvas_keeps_smooth_shapes_in_place() {
+        for (pw, ph) in [(160, 120), (240, 180), (100, 75), (120, 90)] {
+            let mut b = vec![0u32; (pw * ph) as usize];
+            let mut cv = Canvas::scaled(&mut b, (80, 60), (pw, ph));
+            cv.style = Style::PLAIN;
+            cv.rounded(R::new(10, 10, 60, 40), 8, C(0xffffffff));
+            cv.icon("gear", 30, 20, 2, C(0xff000000));
+            cv.image(&Img { w: 4, h: 4, px: vec![0xffff0000; 16] }, 50, 30, 1.0);
+            let k = pw as f32 / 80.0;
+            let at = |x: f32, y: f32| b[((y * k) as i32 * pw + (x * k) as i32) as usize];
+            assert_eq!((at(10.5, 10.5), at(40.0, 12.0), at(9.0, 30.0), at(68.0, 30.0)), (0, 0xffffffff, 0, 0xffffffff), "{k}");
+            assert_eq!(at(52.0, 32.0), 0xffff0000, "{k}");
+            assert!(b.contains(&0xff000000), "{k}");
+        }
+        // буфер меньше обещанного — не рисуем, но и не падаем
+        let mut small = vec![0u32; 10];
+        let mut cv = Canvas::scaled(&mut small, (80, 60), (160, 120));
+        cv.rounded(R::new(0, 0, 80, 60), 8, C(0xffffffff));
+        cv.fill(R::new(0, 0, 80, 60), C(0xffffffff));
+        cv.icon("gear", 0, 0, 2, C(0xffffffff));
+    }
 
     #[test]
     fn smooth_image_fills_its_box_and_nothing_else() {

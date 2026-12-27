@@ -180,6 +180,7 @@ file for one run. The files are reread when they change.
 | `wallOutputs` | `{}` | a picture of its own for a monitor: `{"DP-2": "~/Pictures/b.png"}`; `"pixel"` is the palette's pixel art; a monitor not listed shows the common wallpaper. Also in settings → wallpaper when there are two or more monitors. Every monitor gets the picture cut to its own physical pixels |
 | `wallFx` | `"off"` | what falls over the wallpaper: `snow` (with drifts), `rain`, `leaves`, `sakura`, `fireflies`, `season`, `weather` (by the weather module). Stops in games, on the lock screen, in lite mode and below 30% battery |
 | `wallFxDensity` | `2` | how thick, 1–3 |
+| `wallFxFps` | `20` | frames per second, 5–20 in steps of 5; on battery at most 10 |
 | `festive` | `"auto"` | lights on the bar, snow on the dock and widgets, fireworks at midnight on 1 January: `auto` from 15 December to 14 January, `on`, `off` |
 | `wallFit` | `"fill"` | `fill`: cover the screen, crop the rest; `fit`: the whole image, margins in the background colour |
 | `wallPixel` | `1` | pixel cells of your image: 1 as is, 2…8 → cells of 2, 3, 4, 6, 8, 12, 16 px |

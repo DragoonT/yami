@@ -163,7 +163,7 @@ fn columns(r: R, want: i32, gap: i32) -> (i32, i32, i32) {
 
 /// отражение: нижняя часть поля зеркалом, чем дальше от пола, тем реже клетки
 fn reflect(ui: &mut Ui, to: R, from: R, q: i32) {
-    let (ox, oy, w) = (ui.cv.ox, ui.cv.oy, ui.cv.w);
+    let (ox, oy) = (ui.cv.ox, ui.cv.oy);
     let clip = ui.cv.clip_rect();
     for j in 0..to.h - 1 {
         let (dy, sy) = (to.y + 1 + j + oy, from.bottom() - 1 - j * 2 + oy);
@@ -175,12 +175,8 @@ fn reflect(ui: &mut Ui, to: R, from: R, q: i32) {
             if !dots(k, (x - to.x - ox) / q, j / q) {
                 continue;
             }
-            let p = ui.cv.buf[(sy * w + x) as usize];
-            let d = (dy * w + x) as usize;
             // пустой фон не копируем: зеркалится только то, что ярче пола
-            if p != ui.cv.buf[d] {
-                ui.cv.buf[d] = crate::gfx::over(ui.cv.buf[d], crate::gfx::scale_premul(p, 0.5));
-            }
+            ui.cv.mirror(x, dy, sy, 0.5);
         }
     }
 }

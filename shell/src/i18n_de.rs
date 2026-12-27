@@ -1531,6 +1531,8 @@ const DE: &[(&str, &str)] = &[
     ("command", "Befehl"),
     ("decorations", "Dekoration"),
     ("density", "Dichte"),
+    ("frames per second", "Bilder pro Sekunde"),
+    ("fewer frames mean less load; on battery no more than 10", "weniger Bilder, weniger Last; im Akkubetrieb höchstens 10"),
     ("e.g. easyeffects --gapplication-service", "z. B. easyeffects --gapplication-service"),
     ("effects", "Effekte"),
     ("fireflies", "Glühwürmchen"),

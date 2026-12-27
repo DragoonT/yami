@@ -476,6 +476,8 @@ pub struct Settings {
     /// что сыплется поверх обоев (festive::FX) и насколько густо, 1–3
     pub wall_fx: String,
     pub wall_fx_density: i32,
+    /// кадров частиц в секунду: каждый кадр — работа композитора на весь экран (#90)
+    pub wall_fx_fps: i32,
     /// папка выбора обоев (walls.rs); пусто — ~/Pictures/Wallpapers, папка текущих обоев или ~/Pictures
     pub wall_dir: String,
     /// пикселизация своих обоев: 1 — как есть, дальше клетки крупнее (wall::cell)
@@ -930,6 +932,7 @@ pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("win_top", 0, 128, 2),
     ("win_bottom", 0, 128, 2),
     ("wall_fx_density", 1, 3, 1),
+    ("wall_fx_fps", 5, 20, 5),
     ("bar_pad_l", 0, 64, 2),
     ("bar_pad_r", 0, 64, 2),
     ("bar_gap", 0, 32, 2),
@@ -1031,6 +1034,7 @@ impl Default for Settings {
             festive: "auto".into(),
             wall_fx: "off".into(),
             wall_fx_density: 2,
+            wall_fx_fps: 20,
             wall_dir: String::new(),
             wall_pixel: 1,
             wall_kanji: true,
@@ -1668,6 +1672,7 @@ impl Settings {
     pub fn num(&self, k: &str) -> i32 {
         let v = match k {
             "wall_fx_density" => self.wall_fx_density,
+            "wall_fx_fps" => self.wall_fx_fps,
             "bar_pad_l" => self.bar_pad_l,
             "bar_pad_r" => self.bar_pad_r,
             "bar_gap" => self.bar_gap,
@@ -1705,6 +1710,7 @@ impl Settings {
         let v = (self.num(k) + d * step).clamp(lo, hi);
         match k {
             "wall_fx_density" => self.wall_fx_density = v,
+            "wall_fx_fps" => self.wall_fx_fps = v,
             "bar_pad_l" => self.bar_pad_l = v,
             "bar_pad_r" => self.bar_pad_r = v,
             "bar_gap" => self.bar_gap = v,

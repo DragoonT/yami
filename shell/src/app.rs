@@ -140,7 +140,7 @@ pub struct Surf {
     /// док: у какого края стоит
     pub anchor_side: String,
     /// физических пикселей на логический (wp_fractional_scale): буфер рисуется в нём,
-    /// логический холст увеличивается ближайшим соседом — на HiDPI пиксели чёткие
+    /// панели рисуются сразу в физических пикселях (Canvas::scaled) — на HiDPI всё чётко
     pub scale: f64,
     pub frac: Option<frac::WpFractionalScaleV1>,
     /// отпечаток последнего отданного кадра (0 — не было): тот же кадр второй раз не отдаётся —
@@ -575,8 +575,6 @@ pub struct App {
     pub(crate) titles_low: bool,
     pub(crate) ksi: Option<ksi::ZwpKeyboardShortcutsInhibitorV1>,
     pub(crate) frac_mgr: Option<frac_mgr::WpFractionalScaleManagerV1>,
-    /// логический холст перед увеличением (HiDPI); большой — освобождается сразу
-    pub(crate) scratch: Vec<u32>,
     /// когда отдать ядру код, который больше не исполняется (yami_px::shed_code): через 30 с после
     /// старта и после закрытия настроек или выбора обоев (их код велик, а нужен изредка)
     pub(crate) shed_at: Option<Instant>,
@@ -959,7 +957,6 @@ pub fn run() {
         titles_low: false,
         ksi: None,
         frac_mgr,
-        scratch: vec![],
         shed_at: Some(Instant::now() + Duration::from_secs(30)),
         sleep_ack: None,
         caffeine_fd: None,

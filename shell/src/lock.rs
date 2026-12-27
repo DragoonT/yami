@@ -302,7 +302,6 @@ impl App {
         if pw <= 0 || ph <= 0 {
             return;
         }
-        let up = (pw, ph) != (w, h);
         let Some(need) = (pw as usize).checked_mul(ph as usize).and_then(|n| n.checked_mul(4)) else { return };
         if ls.pool.as_ref().map(|p| p.len() < need).unwrap_or(true) {
             let Some(cap) = need.checked_mul(2) else { return };
@@ -315,13 +314,11 @@ impl App {
             return;
         }
         let (out_ptr, out_len) = (bytes.as_mut_ptr() as *mut u32, bytes.len() / 4);
-        let Some(log_len) = (w as usize).checked_mul(h as usize) else { return };
-        let mut scratch: Vec<u32> = if up { vec![0; log_len] } else { vec![] };
-        let buf: &mut [u32] = if up { &mut scratch } else { unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) } };
+        let buf: &mut [u32] = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
         let sid = LOCK_BASE + i as u32;
         let ptr = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1, p.2));
         let mut ui = Ui {
-            cv: Canvas::new(buf, w, h),
+            cv: Canvas::scaled(buf, (w, h), (pw, ph)),
             f: &mut self.res.fonts,
             ic: &mut self.res.icons,
             t: self.st.t,
@@ -336,9 +333,6 @@ impl App {
         let anim = ui.anim;
         ls.zones = std::mem::take(&mut ui.zones);
         drop(ui);
-        if up {
-            crate::gfx::upscale(&scratch, w, h, unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) }, pw, ph);
-        }
         let surf = ls.s.wl_surface().clone();
         if let Some(vp) = &ls.vp {
             vp.set_destination(w, h);

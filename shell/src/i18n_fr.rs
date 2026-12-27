@@ -1530,6 +1530,8 @@ const FR: &[(&str, &str)] = &[
     ("command", "commande"),
     ("decorations", "décorations"),
     ("density", "densité"),
+    ("frames per second", "images par seconde"),
+    ("fewer frames mean less load; on battery no more than 10", "moins d’images, moins de charge ; sur batterie, 10 au plus"),
     ("e.g. easyeffects --gapplication-service", "ex. : easyeffects --gapplication-service"),
     ("effects", "effets"),
     ("fireflies", "lucioles"),

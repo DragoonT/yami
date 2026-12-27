@@ -684,6 +684,24 @@ pub(crate) fn tab_shots(ui: &mut Ui, st: &State, b: R) {
     let conf = if c.confirm == "instant" { "сразу, как отпустил мышь" } else { "пробелом или enter" };
     opt_btn(ui, R::new(b.x, y, b.w, 26), "снимок", conf, Act::SCycle("shot_confirm"));
     y += 40;
+    y = title(ui, b.x, y, b.w, "панель под выделением");
+    let iw = (b.w - 18) / 4;
+    for (i, (key, icon, name)) in crate::shotcfg::ITEMS.iter().enumerate() {
+        let r = R::new(b.x + i as i32 % 4 * (iw + 6), y + i as i32 / 4 * 32, iw, 28);
+        let on = !c.hide.iter().any(|h| h == key);
+        ui.button(r, name, if on { icon } else { "eye_off" }, if on { Tone::Plain } else { Tone::Ghost }, false, true, Act::ShotItem(key));
+    }
+    y += 4 * 32 + 6;
+    if c.colors.iter().any(|x| !x.is_empty()) {
+        // свои быстрые цвета: выбирают их в оверлее, здесь видно, какие, и можно вернуть обычные
+        let mut x = b.x + ui.text_in(PX, R::new(b.x, y, b.w - 200, 28), "свои цвета", ui.t.text_dim) + 12;
+        for v in c.colors.iter().filter_map(|v| crate::theme::parse_hex(v)).take(8) {
+            ui.cv.pxbox(R::new(x, y + 4, 20, 20), &BoxStyle::new(crate::gfx::C::hex(v), ui.t.border));
+            x += 26;
+        }
+        ui.button(R::new(b.right() - 170, y, 170, 28), "вернуть обычные", "reload", Tone::Plain, false, true, Act::SCycle("shot_colors"));
+        y += 40;
+    }
     // шторка: зрители трансляции видят её, ты — экран (curtain.rs)
     y = title(ui, b.x, y, b.w, "скрыть экран в трансляции");
     opt_btn(ui, R::new(b.x, y, b.w, 26), "шторка", crate::curtain::style_name(&s.curtain_style), Act::SCycle("curtain_style"));

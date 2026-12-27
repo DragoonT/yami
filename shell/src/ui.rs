@@ -107,6 +107,8 @@ pub enum Act {
     Flow(&'static str, usize),
     WallFx(usize),
     Fireworks,
+    /// пункт панели скриншотов: показать или убрать (shotcfg::ITEMS)
+    ShotItem(&'static str),
     /// редактор вырезки объекта для часов за объектом (maskedit.rs)
     MaskCanvas,
     MaskOp(&'static str),

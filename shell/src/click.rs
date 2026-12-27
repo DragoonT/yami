@@ -255,6 +255,7 @@ impl App {
                 });
             }
             Act::Fireworks => self.fireworks(),
+            Act::ShotItem(k) => self.shot_item_toggle(k),
             Act::SModDrag(si, i) if button == RMB => {
                 self.settings_click(&Act::SModDel(si, i));
             }

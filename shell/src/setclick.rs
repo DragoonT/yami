@@ -556,6 +556,12 @@ impl App {
                     s.curtain_style = crate::curtain::next_style(&s.curtain_style).into();
                     self.settings_changed();
                 }
+                "shot_colors" => {
+                    self.st.shot_cfg.fresh();
+                    self.st.shot_cfg.colors.clear();
+                    self.st.shot_cfg.save();
+                    self.dirty(&SKind::Modal);
+                }
                 "shot_delay" => {
                     self.st.shot_cfg.fresh();
                     let c = &mut self.st.shot_cfg;

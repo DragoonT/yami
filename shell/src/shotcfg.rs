@@ -5,6 +5,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 
+/// пункты панели оверлея: ключ, значок, имя (те же, что в yami-shot: panel.rs)
+pub const ITEMS: [(&str, &str, &str); 16] = [
+    ("pen", "pen", "перо"),
+    ("rect", "rect", "рамка"),
+    ("arrow", "arrow", "стрелка"),
+    ("marker", "marker", "маркер"),
+    ("mosaic", "mosaic", "мозаика"),
+    ("count", "count", "номерок"),
+    ("pick", "drop", "пипетка"),
+    ("colors", "tile", "цвета"),
+    ("sizes", "dots", "толщина"),
+    ("undo", "left", "шаг назад"),
+    ("ocr", "text", "чтение текста"),
+    ("qr", "qr", "QR-код"),
+    ("copy", "copy", "в буфер"),
+    ("save", "down", "сохранить"),
+    ("saveas", "folder", "сохранить как"),
+    ("close", "close", "закрыть"),
+];
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShotCfg {
@@ -16,6 +36,9 @@ pub struct ShotCfg {
     pub delay: u32,
     pub confirm: String,
     pub prefix: String,
+    /// чего нет на панели оверлея (ITEMS) и свои быстрые цвета, #rrggbb по местам
+    pub hide: Vec<String>,
+    pub colors: Vec<String>,
     /// когда файл прочитан: yami-shot правит его и сам (кнопка таймера), шелл перечитывает перед правкой
     #[serde(skip)]
     mtime: Option<std::time::SystemTime>,
@@ -23,7 +46,7 @@ pub struct ShotCfg {
 
 impl Default for ShotCfg {
     fn default() -> ShotCfg {
-        ShotCfg { dir: String::new(), copy: true, save: true, loupe: true, notify: true, delay: 3, confirm: "space".into(), prefix: "yami".into(), mtime: None }
+        ShotCfg { dir: String::new(), copy: true, save: true, loupe: true, notify: true, delay: 3, confirm: "space".into(), prefix: "yami".into(), hide: vec![], colors: vec![], mtime: None }
     }
 }
 
@@ -57,6 +80,8 @@ impl ShotCfg {
             delay: old.get("shotDelay").and_then(Value::as_u64).map_or(d.delay, |v| v as u32),
             confirm: if old.get("shotConfirm").and_then(Value::as_str) == Some("instant") { "instant".into() } else { d.confirm.clone() },
             prefix: d.prefix,
+            hide: vec![],
+            colors: vec![],
             mtime: None,
         };
         c.save();
@@ -85,5 +110,19 @@ impl ShotCfg {
         } else {
             yami_px::paths::expand(d)
         }
+    }
+}
+
+impl crate::app::App {
+    /// пункт панели скриншотов: есть — убрать, нет — вернуть
+    pub fn shot_item_toggle(&mut self, key: &str) {
+        let c = &mut self.st.shot_cfg;
+        c.fresh();
+        match c.hide.iter().position(|h| h == key) {
+            Some(i) => drop(c.hide.remove(i)),
+            None => c.hide.push(key.into()),
+        }
+        c.save();
+        self.dirty(&crate::app::SKind::Modal);
     }
 }

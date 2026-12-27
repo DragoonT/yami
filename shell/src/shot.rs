@@ -663,12 +663,12 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                     st.keys.new_key = "Mod+Alt+M".into();
                 }
             }
-            crate::settings::SIZE
+            crate::settings::size(&st.set, (4096, 4096))
         }
         "welcome" => {
             st.modal = Some(Modal::Settings);
             crate::welcome::mock(st, arg);
-            crate::settings::SIZE
+            crate::settings::size(&st.set, (4096, 4096))
         }
         "launcher" | "clipboard" => {
             st.modal = Some(Modal::Launcher);
@@ -697,7 +697,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 }
                 st.launcher.refresh(&st.apps, &st.niri.wins);
             }
-            crate::launcher::SIZE
+            st.launcher.fit(&st.set, (4096, 4096))
         }
         "reply" => {
             st.modal = Some(Modal::Reply);
@@ -718,7 +718,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         "walls" => {
             st.modal = Some(Modal::Walls);
             crate::walls::mock(st);
-            crate::walls::SIZE
+            st.walls.grid.size()
         }
         "popup" => {
             if arg == "profile" {

@@ -126,6 +126,7 @@ impl Look {
             bevel: b("bevel", base.bevel),
             cells: b("cells", base.cells),
             smooth: b("smooth", base.smooth),
+            stroke: v.get("stroke").and_then(|x| x.as_i64()).map(|x| x.clamp(6, 24) as u8).unwrap_or(base.stroke),
         };
         style::set(style);
         let reveal = s("reveal");

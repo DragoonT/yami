@@ -98,7 +98,7 @@ pub fn draw_badge(ui: &mut Ui, w: i32, h: i32) {
     let r = R::new(0, 0, w - 4, h - 4);
     let hov = ui.hover(r);
     ui.cv.pxbox(r, &BoxStyle::new(t.glass_panel(), if hov { t.ember } else { t.red }).shadow(4));
-    ui.cv.fill(R::new(r.x + 12, r.y + (r.h - 8) / 2, 8, 8), t.red);
+    ui.cv.dot_mark(R::new(r.x + 12, r.y + (r.h - 8) / 2, 8, 8), t.red);
     ui.text_in(PX, R::new(r.x + 28, r.y, r.w - 38, r.h), BADGE_TEXT[hov as usize], if hov { t.text } else { t.text_dim });
     ui.zone(r, Act::Curtain, Cur::Pointer);
 }

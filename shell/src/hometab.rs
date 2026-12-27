@@ -4,7 +4,6 @@
 use crate::app::State;
 use crate::font::PX;
 use crate::gfx::{BoxStyle, C, R};
-use crate::settabs::{pixel_level, PIXEL_LEVELS};
 use crate::settings::{find, opt_btn, show_tab, title};
 use crate::theme::{PRESETS, WHITE};
 use crate::ui::{Act, Cur, Tone, Ui};
@@ -33,11 +32,11 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     if let Some(i) = st.upd.info.as_ref().filter(|i| i.available && i.err.is_empty() && i.latest != s.update_skip) {
         let r = R::new(b.x, y, b.w, 38);
         ui.cv.pxbox(r, &BoxStyle::new(t.selection.alpha(0.55), t.red));
-        ui.cv.icon("down", r.x + 12, r.cy() - 7, 2, t.red);
+        ui.cv.icon("download", r.x + 12, r.cy() - 7, 2, t.red);
         let line = crate::tf!("вышла yami {}", "yami {} is out", "saiu o yami {}", i.latest);
         ui.text_in(PX, R::new(r.x + 38, r.y, r.w - 300, r.h), &line, t.text_hi);
         ui.button(R::new(r.right() - 250, r.y + 6, 118, 26), "что нового", "text", Tone::Ghost, false, true, Act::STab("news"));
-        ui.button(R::new(r.right() - 126, r.y + 6, 118, 26), "обновить", "down", Tone::Primary, false, true, Act::STab("updates"));
+        ui.button(R::new(r.right() - 126, r.y + 6, 118, 26), "обновить", "download", Tone::Primary, false, true, Act::STab("updates"));
         y += 50;
     }
     y = title(ui, b.x, y, b.w, "внешность");
@@ -79,8 +78,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         }
         ui.zone(r, Act::SPreset(i as usize), Cur::Pointer);
     }
-    let lvl = pixel_level(s);
-    ui.slider(R::new(rx, y + 110, rw, 40), "пиксельность", lvl as f32 / 3.0, PIXEL_LEVELS[lvl], 4, Act::SSlider("pixel_level", 0.0, 3.0, 3));
+    crate::settabs::style_pair(ui, st, R::new(rx, y + 116, rw, 28));
     y += 166;
 
     let half = (b.w - 20) / 2;

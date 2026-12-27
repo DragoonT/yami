@@ -16,9 +16,42 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 
-pub const SIZE: (i32, i32) = (780, 560);
-const COLS: usize = 4;
-const ROWS: usize = 4;
+/// клеток в ряду и рядов на экране: из настроек, но не больше экрана
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Grid {
+    cols: usize,
+    rows: usize,
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Grid { cols: 4, rows: 4 }
+    }
+}
+
+impl Grid {
+    pub fn fit(set: &crate::config::Settings, screen: (i32, i32)) -> Grid {
+        let one = |k: &str, room: i32, cell: i32, min: i32| set.num(k).min(room / cell).max(min) as usize;
+        Grid { cols: one("wall_cols", screen.0 - 16 - FRAME.0, TW + GAP, 2), rows: one("wall_rows", screen.1 - 2 * crate::settings::RISE - FRAME.1, TH + GAP, 1) }
+    }
+    pub fn size(self) -> (i32, i32) {
+        (FRAME.0 + self.cols as i32 * (TW + GAP), FRAME.1 + self.rows as i32 * (TH + GAP))
+    }
+    /// клетки строк top.. (видимых) и по spare строк сверху и снизу
+    fn window(self, top: usize, n: usize, spare: usize) -> std::ops::Range<usize> {
+        (top.saturating_sub(spare) * self.cols).min(n)..((top + self.rows + spare) * self.cols).min(n)
+    }
+    fn tile(self, i: usize, top: usize) -> Option<R> {
+        let row = i / self.cols;
+        if row < top || row >= top + self.rows {
+            return None;
+        }
+        let (c, r) = ((i % self.cols) as i32, (row - top) as i32);
+        Some(R::new(GX + c * (TW + GAP), GY + r * (TH + GAP), TW, TH))
+    }
+}
+/// всё, кроме клеток: поля, шапка, низ
+const FRAME: (i32, i32) = (44, 124);
 /// клетка 16:9 и зазор между клетками
 const TW: i32 = 172;
 const TH: i32 = 97;
@@ -33,6 +66,7 @@ const SPARE: usize = 2;
 
 /// очередь нити миниатюр: первая видимая строка, что уже сделано, пора ли выйти
 struct Q {
+    grid: Grid,
     top: usize,
     have: Vec<bool>,
     stop: bool,
@@ -62,6 +96,7 @@ pub struct Walls {
     pub cur: usize,
     /// первая видимая строка
     pub top: usize,
+    pub grid: Grid,
     /// выбирают картинку одному монитору (wallOutputs); пусто — всем
     pub out: String,
     /// открыт из настроек: туда и вернуться
@@ -110,11 +145,6 @@ fn list(dir: &Path) -> (Vec<PathBuf>, usize) {
     (v, more)
 }
 
-/// клетки строк top.. (видимых) и по spare строк сверху и снизу
-fn window(top: usize, n: usize, spare: usize) -> std::ops::Range<usize> {
-    (top.saturating_sub(spare) * COLS).min(n)..((top + ROWS + spare) * COLS).min(n)
-}
-
 /// миниатюра под клетку: обрезка по центру до 16:9 и уменьшение ровно до размера окна клетки
 fn make(p: &Path) -> Option<Img> {
     let mtime = std::fs::metadata(p).ok()?.mtime();
@@ -141,8 +171,8 @@ fn spawn(tiles: Arc<[PathBuf]>, q: Arc<(Mutex<Q>, Condvar)>, send: impl Fn(usize
                         yami_px::trim_heap();
                         return;
                     }
-                    let (top, n) = (g.top, tiles.len());
-                    if let Some(i) = window(top, n, 0).chain(window(top, n, SPARE)).find(|&i| !g.have[i]) {
+                    let (grid, top, n) = (g.grid, g.top, tiles.len());
+                    if let Some(i) = grid.window(top, n, 0).chain(grid.window(top, n, SPARE)).find(|&i| !g.have[i]) {
                         g.have[i] = true;
                         break i;
                     }
@@ -166,15 +196,6 @@ fn spawn(tiles: Arc<[PathBuf]>, q: Arc<(Mutex<Q>, Condvar)>, send: impl Fn(usize
     });
 }
 
-fn tile_rect(i: usize, top: usize) -> Option<R> {
-    let row = i / COLS;
-    if row < top || row >= top + ROWS {
-        return None;
-    }
-    let (c, r) = ((i % COLS) as i32, (row - top) as i32);
-    Some(R::new(GX + c * (TW + GAP), GY + r * (TH + GAP), TW, TH))
-}
-
 pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let t = ui.t;
     let wl = &st.walls;
@@ -194,7 +215,8 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         ui.button(R::new(bx + b1 + 8, 39, b2, 24), "другой файл…", "image", Tone::Plain, false, true, Act::WallsFile);
     }
     // сетка: под клетками — зона для колеса
-    let grid = R::new(GX, GY, COLS as i32 * (TW + GAP) - GAP, ROWS as i32 * (TH + GAP) - GAP);
+    let Grid { cols, rows: vis } = wl.grid;
+    let grid = R::new(GX, GY, cols as i32 * (TW + GAP) - GAP, vis as i32 * (TH + GAP) - GAP);
     ui.zone(grid, Act::WallsScroll, Cur::Default);
     let own = match st.set.wall_outputs.get(&wl.out) {
         Some(p) => Some(yami_px::paths::expand(p)),
@@ -202,8 +224,8 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     };
     let skwd = st.skwd_drives();
     let mut hovered = None;
-    for i in window(wl.top, wl.tiles.len(), 0) {
-        let Some(r) = tile_rect(i, wl.top) else { continue };
+    for i in wl.grid.window(wl.top, wl.tiles.len(), 0) {
+        let Some(r) = wl.grid.tile(i, wl.top) else { continue };
         let on = !skwd && if i == 0 { own.is_none() } else { own.as_deref() == Some(wl.tiles[i].as_path()) };
         let hov = ui.hover(r);
         if hov {
@@ -239,12 +261,12 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         ui.text_center(PX, R::new(grid.x, GY + TH + GAP + 24, grid.w, 24), "выбери другую папку", t.text_faint);
     }
     // полоса прокрутки, если строк больше, чем видно
-    let rows = wl.tiles.len().div_ceil(COLS);
-    if rows > ROWS {
+    let rows = wl.tiles.len().div_ceil(cols);
+    if rows > vis {
         let tr = R::new(grid.right() + 9, GY, 4, grid.h);
         ui.cv.fill(tr, t.border.fade(0.5));
-        let th = (tr.h * ROWS as i32 / rows as i32).max(12);
-        let ty = tr.y + (tr.h - th) * wl.top as i32 / (rows - ROWS) as i32;
+        let th = (tr.h * vis as i32 / rows as i32).max(12);
+        let ty = tr.y + (tr.h - th) * wl.top as i32 / (rows - vis) as i32;
         ui.cv.fill(R::new(tr.x, ty, 4, th), t.red);
     }
     // низ: имя картинки под курсором (или под клавиатурой), подсказка
@@ -300,7 +322,7 @@ impl App {
             }
         }
         let gen = self.st.walls.gen + 1;
-        self.st.walls = Walls { gen, back, out, pick: crate::proc::have("yami-files"), ..Default::default() };
+        self.st.walls = Walls { gen, back, out, grid: self.st.walls.grid, pick: crate::proc::have("yami-files"), ..Default::default() };
         let (wd, cur, tx) = (self.st.set.wall_dir.clone(), crate::wall::own(&self.st.set), self.tx.clone());
         let _ = std::thread::Builder::new().name("walls-list".into()).spawn(move || {
             let d = dir(&wd, cur.as_deref());
@@ -324,12 +346,13 @@ impl App {
             None => crate::wall::own(&self.st.set),
         };
         let cur = own.and_then(|p| tiles.iter().skip(1).position(|t| *t == p).map(|i| i + 1)).unwrap_or(0);
-        let top = (cur / COLS + 1).saturating_sub(ROWS);
-        let q = Arc::new((Mutex::new(Q { top, have: vec![false; tiles.len()], stop: false }), Condvar::new()));
+        let grid = self.st.walls.grid;
+        let top = (cur / grid.cols + 1).saturating_sub(grid.rows);
+        let q = Arc::new((Mutex::new(Q { grid, top, have: vec![false; tiles.len()], stop: false }), Condvar::new()));
         let tx = self.tx.clone();
         spawn(tiles.clone(), q.clone(), move |i, img| tx.send(Msg::WallThumb(gen, i, img)).is_ok());
         let (back, pick) = (self.st.walls.back, self.st.walls.pick);
-        self.st.walls = Walls { gen, dir, tiles, cur, top, back, out, pick, more, worker: Some(Worker(q)), ..Default::default() };
+        self.st.walls = Walls { gen, dir, tiles, cur, top, grid, back, out, pick, more, worker: Some(Worker(q)), ..Default::default() };
         self.dirty(&SKind::Modal);
     }
 
@@ -354,10 +377,10 @@ impl App {
         if gen != wl.gen || self.st.modal != Some(Modal::Walls) {
             return;
         }
-        if window(wl.top, wl.tiles.len(), SPARE).contains(&i) {
+        if wl.grid.window(wl.top, wl.tiles.len(), SPARE).contains(&i) {
             wl.thumbs.insert(i, img.map(Rc::new));
             // запасные строки не видны: перерисовывать нечего
-            if tile_rect(i, wl.top).is_some() {
+            if wl.grid.tile(i, wl.top).is_some() {
                 self.dirty(&SKind::Modal);
             }
         } else if let Some(w) = &wl.worker {
@@ -371,11 +394,11 @@ impl App {
     /// прокрутить так, чтобы клетка i была видна
     fn walls_show(&mut self, i: usize) {
         let wl = &mut self.st.walls;
-        let row = i / COLS;
+        let row = i / wl.grid.cols;
         if row < wl.top {
             wl.top = row;
-        } else if row >= wl.top + ROWS {
-            wl.top = row + 1 - ROWS;
+        } else if row >= wl.top + wl.grid.rows {
+            wl.top = row + 1 - wl.grid.rows;
         }
         self.walls_sync();
     }
@@ -383,7 +406,7 @@ impl App {
     /// окно сдвинулось: лишние миниатюры — отпустить, нити — новое окно
     fn walls_sync(&mut self) {
         let wl = &mut self.st.walls;
-        let win = window(wl.top, wl.tiles.len(), SPARE);
+        let win = wl.grid.window(wl.top, wl.tiles.len(), SPARE);
         let gone: Vec<usize> = wl.thumbs.keys().copied().filter(|i| !win.contains(i)).collect();
         for i in &gone {
             wl.thumbs.remove(i);
@@ -402,7 +425,7 @@ impl App {
 
     pub fn walls_scroll(&mut self, d: i32) {
         let wl = &mut self.st.walls;
-        let max = wl.tiles.len().div_ceil(COLS).saturating_sub(ROWS);
+        let max = wl.tiles.len().div_ceil(wl.grid.cols).saturating_sub(wl.grid.rows);
         let top = (wl.top as i32 + d).clamp(0, max as i32) as usize;
         if top != wl.top {
             wl.top = top;
@@ -508,15 +531,16 @@ impl App {
     pub fn walls_key(&mut self, e: &KeyEvent) {
         let n = self.st.walls.tiles.len();
         let cur = self.st.walls.cur;
+        let Grid { cols, rows } = self.st.walls.grid;
         let to = match e.keysym {
             Keysym::Escape => return self.walls_back(),
             Keysym::Return | Keysym::KP_Enter | Keysym::space => return self.walls_pick(cur),
             Keysym::Right | Keysym::Tab => cur + 1,
             Keysym::Left | Keysym::ISO_Left_Tab => cur.saturating_sub(1),
-            Keysym::Down => cur + COLS,
-            Keysym::Up => cur.saturating_sub(COLS),
-            Keysym::Page_Down => cur + COLS * ROWS,
-            Keysym::Page_Up => cur.saturating_sub(COLS * ROWS),
+            Keysym::Down => cur + cols,
+            Keysym::Up => cur.saturating_sub(cols),
+            Keysym::Page_Down => cur + cols * rows,
+            Keysym::Page_Up => cur.saturating_sub(cols * rows),
             Keysym::Home => 0,
             Keysym::End => n,
             _ => return,
@@ -550,7 +574,7 @@ pub fn mock(st: &mut State) {
         }
         thumbs.insert(i, if i == 7 { None } else { Some(Rc::new(Img { w, h, px })) });
     }
-    st.walls = Walls { gen: 1, dir, tiles, thumbs, cur: 2, back: true, pick: true, ..Default::default() };
+    st.walls = Walls { gen: 1, dir, tiles, thumbs, cur: 2, back: true, pick: true, grid: Grid::fit(&st.set, (4096, 4096)), ..Default::default() };
 }
 
 #[cfg(test)]
@@ -566,11 +590,11 @@ mod tests {
 
     #[test]
     fn window_bounds() {
-        assert_eq!(window(0, 100, SPARE), 0..24);
-        assert_eq!(window(5, 100, SPARE), 12..44);
-        assert_eq!(window(5, 30, SPARE), 12..30);
-        assert_eq!(window(9, 3, SPARE), 3..3);
-        assert_eq!(window(5, 100, 0), 20..36);
+        assert_eq!(Grid::default().window(0, 100, SPARE), 0..24);
+        assert_eq!(Grid::default().window(5, 100, SPARE), 12..44);
+        assert_eq!(Grid::default().window(5, 30, SPARE), 12..30);
+        assert_eq!(Grid::default().window(9, 3, SPARE), 3..3);
+        assert_eq!(Grid::default().window(5, 100, 0), 20..36);
     }
 
     #[test]
@@ -605,11 +629,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// сетка: обычная — прежнего размера, своя — сколько просили, но не больше экрана
+    #[test]
+    fn the_grid_fits_the_screen() {
+        let mut s = crate::config::Settings::default();
+        assert_eq!(Grid::fit(&s, (1920, 1080)).size(), (780, 560));
+        let small = Grid::fit(&s, (960, 540));
+        assert_eq!((small.cols, small.rows), (4, 3));
+        (s.wall_cols, s.wall_rows) = (8, 8);
+        let g = Grid::fit(&s, (1920, 1080));
+        assert_eq!((g.cols, g.rows), (8, 8));
+        assert_eq!(g.window(1, 100, 0), 8..72);
+        assert!(g.tile(7, 1).is_none() && g.tile(8, 1).is_some() && g.tile(72, 1).is_none());
+        let g = Grid::fit(&s, (1280, 720)).size();
+        assert!(g.0 <= 1264 && g.1 <= 696, "{g:?}");
+    }
+
     #[test]
     fn worker_follows_the_window() {
         let d = tmp("worker");
         let tiles: Arc<[PathBuf]> = (0..60).map(|i| d.join(format!("{i}.png"))).collect();
-        let q = Arc::new((Mutex::new(Q { top: 0, have: vec![false; tiles.len()], stop: false }), Condvar::new()));
+        let q = Arc::new((Mutex::new(Q { grid: Grid::default(), top: 0, have: vec![false; tiles.len()], stop: false }), Condvar::new()));
         let (tx, rx) = std::sync::mpsc::channel();
         spawn(tiles, q.clone(), move |i, _| tx.send(i).is_ok());
         let w = Worker(q.clone());

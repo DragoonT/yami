@@ -58,11 +58,16 @@ pub struct Style {
     pub cells: bool,
     /// значки 7×7 со скруглением и сглаживанием, увеличение HiDPI без ступенек
     pub smooth: bool,
+    /// толщина линий гладких значков, десятых клетки (vicons.rs)
+    pub stroke: u8,
 }
 
+/// обычная толщина линий значков
+pub const STROKE: u8 = 13;
+
 impl Style {
-    pub const PIXEL: Style = Style { corners: Corners::Notch, radius: 0, shadow: Shadow::Hard, bevel: true, cells: true, smooth: false };
-    pub const PLAIN: Style = Style { corners: Corners::Round, radius: 8, shadow: Shadow::Soft, bevel: false, cells: false, smooth: true };
+    pub const PIXEL: Style = Style { corners: Corners::Notch, radius: 0, shadow: Shadow::Hard, bevel: true, cells: true, smooth: false, stroke: STROKE };
+    pub const PLAIN: Style = Style { corners: Corners::Round, radius: 8, shadow: Shadow::Soft, bevel: false, cells: false, smooth: true, stroke: STROKE };
 
     fn pack(self) -> u32 {
         let c = match self.corners {
@@ -75,7 +80,7 @@ impl Style {
             Shadow::Soft => 1,
             Shadow::Off => 2,
         };
-        c | s << 2 | (self.bevel as u32) << 4 | (self.cells as u32) << 5 | (self.smooth as u32) << 6 | (self.radius as u32) << 8
+        c | s << 2 | (self.bevel as u32) << 4 | (self.cells as u32) << 5 | (self.smooth as u32) << 6 | (self.radius as u32) << 8 | (self.stroke as u32) << 16
     }
 
     fn unpack(v: u32) -> Style {
@@ -94,13 +99,14 @@ impl Style {
             cells: v >> 5 & 1 == 1,
             smooth: v >> 6 & 1 == 1,
             radius: (v >> 8 & 255) as u8,
+            stroke: (v >> 16 & 255) as u8,
         }
     }
 }
 
 // PIXEL до первого set: снимки и тесты, которые не читают настройки, рисуют вид yami
 // (bevel | cells: 1 << 4 | 1 << 5)
-static STYLE: AtomicU32 = AtomicU32::new(0x30);
+static STYLE: AtomicU32 = AtomicU32::new(0x30 | (STROKE as u32) << 16);
 
 /// стиль для всех новых холстов процесса (как и тема, он один на процесс)
 pub fn set(s: Style) {
@@ -124,8 +130,10 @@ mod tests {
 
     #[test]
     fn pack_is_lossless_and_the_static_starts_as_pixel() {
-        assert_eq!(Style::PIXEL.pack(), 0x30);
-        for s in [Style::PIXEL, Style::PLAIN, Style { corners: Corners::Square, radius: 255, shadow: Shadow::Off, bevel: true, cells: false, smooth: true }] {
+        let _one = test_lock();
+        // static до первого set — ровно PIXEL
+        assert_eq!(Style::PIXEL.pack(), 0x30 | (STROKE as u32) << 16);
+        for s in [Style::PIXEL, Style::PLAIN, Style { corners: Corners::Square, radius: 255, shadow: Shadow::Off, bevel: true, cells: false, smooth: true, stroke: 18 }] {
             assert_eq!(Style::unpack(s.pack()), s);
         }
     }

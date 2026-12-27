@@ -96,7 +96,7 @@ pub fn draw(ui: &mut Ui, st: &State, b: R, mut y: i32) -> i32 {
             "off" => t.text_faint,
             _ => t.warn,
         };
-        ui.cv.fill(R::new(b.x, y + 8, 4, 4), dot);
+        ui.cv.dot_mark(R::new(b.x, y + 8, 4, 4), dot);
         let bw = if tp.state == "hand" { 150 } else { 0 };
         let tw = 90;
         ui.text_in(PX, R::new(b.x + 12, y, b.w - 12 - tw - bw - 16, 20), &tp.file, if on { t.text } else { t.text_dim });

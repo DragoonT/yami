@@ -30,9 +30,9 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         for d in &a.sinks {
             let on = d.name == a.sink;
             let r = R::new(b.x, y, b.w, 32);
-            ui.cv.fill(r, if on { t.surface_hi } else { t.surface });
+            ui.cv.plate(r, if on { t.surface_hi } else { t.surface });
             ui.button(r, "", "", Tone::Ghost, on, true, Act::Sink(d.name.clone()));
-            ui.cv.fill(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
+            ui.cv.dot_mark(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
             let name = audio::label(&st.set, d);
             let pct = if d.muted { crate::i18n::tr("тишина").to_string() } else { format!("{:.0}%", d.vol * 100.0) };
             ui.text_in(PX, R::new(r.x + 24, r.y, r.w - 110, r.h), &name, if on { t.on_accent } else { t.text });
@@ -48,9 +48,9 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         for p in &s.ports {
             let on = p.name == s.port;
             let r = R::new(b.x, y, b.w, 30);
-            ui.cv.fill(r, if on { t.surface_hi } else { t.surface });
+            ui.cv.plate(r, if on { t.surface_hi } else { t.surface });
             ui.button(r, "", "", Tone::Ghost, on, true, Act::SinkPort(s.name.clone(), p.name.clone()));
-            ui.cv.fill(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
+            ui.cv.dot_mark(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
             ui.text_in(PX, R::new(r.x + 24, r.y, r.w - 34, r.h), &p.desc, if on { t.on_accent } else { t.text });
             y += 34;
         }
@@ -70,9 +70,9 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
             for p in &c.profiles {
                 let on = p.name == c.active;
                 let r = R::new(b.x, y, b.w, 30);
-                ui.cv.fill(r, if on { t.surface_hi } else { t.surface });
+                ui.cv.plate(r, if on { t.surface_hi } else { t.surface });
                 ui.button(r, "", "", Tone::Ghost, on, true, Act::CardProfile(c.name.clone(), p.name.clone()));
-                ui.cv.fill(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
+                ui.cv.dot_mark(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
                 ui.text_in(PX, R::new(r.x + 24, r.y, r.w - 34, r.h), &p.desc, if on { t.on_accent } else { t.text });
                 y += 34;
             }
@@ -90,9 +90,9 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     for d in &a.sources {
         let on = d.name == a.source;
         let r = R::new(b.x, y, b.w, 32);
-        ui.cv.fill(r, if on { t.surface_hi } else { t.surface });
+        ui.cv.plate(r, if on { t.surface_hi } else { t.surface });
         ui.button(r, "", "", Tone::Ghost, on, true, Act::Source(d.name.clone()));
-        ui.cv.fill(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
+        ui.cv.dot_mark(R::new(r.x + 10, r.cy() - 3, 6, 6), if on { t.on_accent } else { t.border });
         let name = audio::label(&st.set, d);
         let pct = if d.muted { crate::i18n::tr("выкл").to_string() } else { format!("{:.0}%", d.vol * 100.0) };
         ui.text_in(PX, R::new(r.x + 24, r.y, r.w - 110, r.h), &name, if on { t.on_accent } else { t.text });
@@ -113,7 +113,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     for s in &a.streams {
         let ch = if multi { 76 } else { 48 };
         let r = R::new(b.x, y, b.w, ch);
-        ui.cv.fill(r, t.surface);
+        ui.cv.plate(r, t.surface);
         let icon = crate::icons::icon_for(&st.apps, &s.icon.to_lowercase());
         ui.app_icon(&icon, r.x + 8, r.y + 22, 16, if s.muted { 0.4 } else { 1.0 });
         let label = if s.title.is_empty() || s.title == s.app { s.app.clone() } else { format!("{} — {}", s.app, s.title) };

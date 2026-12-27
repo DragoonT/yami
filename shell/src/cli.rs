@@ -77,10 +77,11 @@ fn split_conf() -> i32 {
     type SplitGroup = (&'static str, &'static str, fn(&str) -> bool);
     let groups: &[SplitGroup] = &[
         ("10-appearance.json", "// yami: palette, theme, fonts, wallpaper, animations\n", |k| {
-            matches!(k, "palette" | "accent" | "tint" | "light" | "preset" | "corners" | "radius" | "shadow" | "colors" | "glass" | "lift" | "inner" | "dim" | "blurShell" | "blurTerm" | "animations" | "animSpeed" | "reveal" | "revealGrain" | "animClose" | "themeWave" | "anims" | "scanlines" | "lite" | "cursor" | "cursorSize")
+            matches!(k, "palette" | "accent" | "tint" | "light" | "preset" | "corners" | "radius" | "shadow" | "colors" | "glass" | "lift" | "inner" | "dim" | "blurShell" | "blurTerm" | "animations" | "animSpeed" | "reveal" | "revealGrain" | "animClose" | "themeWave" | "anims" | "scanlines" | "lite" | "cursor" | "cursorSize" | "settingsW" | "settingsH" | "launcherW" | "launcherRows")
                 || k.starts_with("icon")
                 || k.starts_with("wall")
                 || k.starts_with("font")
+                || k.starts_with("style")
         }),
         ("20-bar.json", "// yami: bar layout, modules, clock, tray, workspaces, control center\n", |k| {
             k.starts_with("bar")

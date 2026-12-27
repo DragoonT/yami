@@ -173,7 +173,7 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
         let sel = st.sel_widget == w.id;
         ui.button(r, "", "", Tone::Ghost, sel, true, Act::SWidgetSel(w.id));
         if w.on {
-            ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), t.ok);
+            ui.cv.dot_mark(R::new(r.x + 8, r.cy() - 3, 6, 6), t.ok);
         } else {
             ui.cv.icon("eye_off", r.x + 4, r.cy() - 7, 2, t.text_faint);
         }
@@ -324,17 +324,28 @@ pub(crate) fn tab_look(ui: &mut Ui, st: &State, b: R) {
     let half = (b.w - 20) / 2;
     // стиль — общий для шелла и всех модулей (style.json); свой у модуля — style.<модуль>.json
     let mut y = title(ui, b.x, b.y, b.w, "стиль всех модулей");
-    opt_btn(ui, R::new(b.x, y, half, 26), "стиль", if s.preset == "plain" { "нейтральный" } else { "пиксельный" }, Act::SCycle("preset"));
-    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "углы", corners_name(&s.corners), Act::SCycle("corners"));
-    y += 34;
-    opt_btn(ui, R::new(b.x, y, half, 26), "тень", shadow_name(&s.shadow), Act::SCycle("shadow"));
+    style_pair(ui, st, R::new(b.x, y, b.w, 30));
+    y += 38;
+    opt_btn(ui, R::new(b.x, y, half, 26), "углы", corners_name(&s.corners), Act::SCycle("corners"));
     let rad = if s.radius < 0 { "как у стиля".to_string() } else { format!("{} px", s.radius) };
     opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "радиус углов", &rad, Act::SCycle("radius"));
+    y += 32;
+    opt_btn(ui, R::new(b.x, y, half, 26), "тень", shadow_name(&s.shadow), Act::SCycle("shadow"));
+    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "грань на кнопках", like_style(&s.style_bevel, &[("on", "есть"), ("off", "нет")]), Act::SCycle("style_bevel"));
+    y += 32;
+    opt_btn(ui, R::new(b.x, y, half, 26), "значки и детали", like_style(&s.style_icons, &[("pixel", "пиксельные"), ("line", "гладкие")]), Act::SCycle("style_icons"));
+    let stroke = match s.style_stroke.as_str() { "thin" => "тонкие", "bold" => "толстые", _ => "обычные" };
+    opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "линии значков", stroke, Act::SCycle("style_stroke"));
+    y += 32;
+    opt_btn(ui, R::new(b.x, y, half, 26), "шкалы и ползунки", like_style(&s.style_gauges, &[("cells", "клетками"), ("solid", "сплошные")]), Act::SCycle("style_gauges"));
     y += 38;
     // пиксельность и лёгкий режим — первыми: их ищут, когда стиль надоел или стол тормозит
     y = title(ui, b.x, y, b.w, "пиксельность и нагрузка");
-    let lvl = pixel_level(s);
-    ui.slider(R::new(b.x, y, half, 40), "пиксельность", lvl as f32 / 3.0, PIXEL_LEVELS[lvl], 4, Act::SSlider("pixel_level", 0.0, 3.0, 3));
+    if s.preset == "plain" {
+        ui.toggle(R::new(b.x, y, half, 40), "значки программ пикселями", "рисунок по сетке, как в старой игре", s.icon_pixel, Act::SBool("icon_pixel"));
+    } else {
+        level_slider(ui, st, R::new(b.x, y, half, 40));
+    }
     ui.toggle(R::new(b.x + half + 20, y, half, 40), "лёгкий режим", "без размытия и анимаций", s.lite, Act::SBool("lite"));
     y += 48;
     // размытие рисует niri (ext-background-effect), каждый кадр
@@ -343,6 +354,37 @@ pub(crate) fn tab_look(ui: &mut Ui, st: &State, b: R) {
     y += 38;
     // анимации — своя вкладка (animtab.rs); развёртка — только шелл
     ui.toggle(R::new(b.x, y, b.w, 40), "строки развёртки", "эффект старого монитора на панелях шелла", s.scanlines, Act::SBool("scanlines"));
+    y += 48;
+    y = title(ui, b.x, y, b.w, "размеры окон шелла");
+    num_btn(ui, R::new(b.x, y, half, 26), "программы и буфер: ширина", s.num("launcher_w"), "launcher_w");
+    num_btn(ui, R::new(b.x + half + 20, y, half, 26), "сколько строк", s.num("launcher_rows"), "launcher_rows");
+    y += 32;
+    num_btn(ui, R::new(b.x, y, half, 26), "выбор обоев: в ряду", s.num("wall_cols"), "wall_cols");
+    num_btn(ui, R::new(b.x + half + 20, y, half, 26), "рядов", s.num("wall_rows"), "wall_rows");
+    y += 32;
+    if s.settings_w == 0 && s.settings_h == 0 {
+        ui.text_in(PX, R::new(b.x, y, b.w, 24), "окно настроек: потяни за край или угол", ui.t.text_faint);
+    } else {
+        ui.button(R::new(b.x, y, half, 26), "настройки: обычный размер", "refresh", Tone::Plain, false, true, Act::SCycle("settings_size"));
+    }
+}
+
+/// главный выбор вида: пиксельный или гладкий, целиком
+pub(crate) fn style_pair(ui: &mut Ui, st: &State, r: R) {
+    let plain = st.set.preset == "plain";
+    let hw = (r.w - 8) / 2;
+    ui.button(R::new(r.x, r.y, hw, r.h), "пиксельный", "mosaic", Tone::Plain, !plain, true, Act::WPlain(false));
+    ui.button(R::new(r.right() - hw, r.y, hw, r.h), "гладкий", "drop", Tone::Plain, plain, true, Act::WPlain(true));
+}
+
+/// насколько пиксельный вид yami: от одних панелей до шрифтов программ и курсора
+pub(crate) fn level_slider(ui: &mut Ui, st: &State, r: R) {
+    let lvl = pixel_level(&st.set);
+    ui.slider(r, "пиксельность", lvl as f32 / 3.0, PIXEL_LEVELS[lvl], 4, Act::SSlider("pixel_level", 0.0, 3.0, 3));
+}
+
+fn like_style(id: &str, names: &[(&str, &'static str)]) -> &'static str {
+    names.iter().find(|n| n.0 == id).map_or("как у стиля", |n| n.1)
 }
 
 fn corners_name(id: &str) -> &'static str {

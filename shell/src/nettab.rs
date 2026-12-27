@@ -16,7 +16,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     // сводка сети: адрес и живая скорость
     let sr = R::new(b.x, y, b.w, 34);
     ui.cv.fill(sr, t.surface);
-    ui.cv.fill(R::new(sr.x + 10, sr.cy() - 3, 6, 6), if s.online { t.ok } else { t.border });
+    ui.cv.dot_mark(R::new(sr.x + 10, sr.cy() - 3, 6, 6), if s.online { t.ok } else { t.border });
     let addr = if s.online { s.ip.clone() } else { crate::i18n::tr("нет сети").to_string() };
     ui.text_in(PX, R::new(sr.x + 24, sr.y, 200, sr.h), &addr, if s.online { t.text_hi } else { t.text_faint });
     let rate = crate::tf!("↓ {}/с  ↑ {}/с", "↓ {}/s  ↑ {}/s", "↓ {}/s  ↑ {}/s", crate::sys::rate(s.rx), crate::sys::rate(s.tx));
@@ -29,8 +29,8 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     } else {
         for (name, kind, dev) in &st.net.active {
             let r = R::new(b.x, y, b.w, 28);
-            ui.cv.fill(r, t.surface_hi);
-            ui.cv.fill(R::new(r.x + 10, r.cy() - 3, 6, 6), t.ok);
+            ui.cv.plate(r, t.surface_hi);
+            ui.cv.dot_mark(R::new(r.x + 10, r.cy() - 3, 6, 6), t.ok);
             ui.text_in(PX, R::new(r.x + 24, r.y, r.w - 160, r.h), name, t.text_hi);
             ui.text_right(PX, R::new(r.x, r.y, r.w - 10, r.h), &format!("{} · {dev}", crate::i18n::tr(kind)), t.text_faint);
             y += 32;
@@ -61,7 +61,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         } else {
             for n in &st.net.nets {
                 let r = R::new(b.x, y, b.w, 34);
-                ui.cv.fill(r, if n.active { t.surface_hi } else { t.surface });
+                ui.cv.plate(r, if n.active { t.surface_hi } else { t.surface });
                 for k in 0..4 {
                     let on = n.signal as i32 > k * 25;
                     ui.cv.fill(R::new(r.x + 10 + k * 4, r.y + 22 - k * 3, 3, 3 + k * 3), if on { if n.active { t.ember } else { t.red } } else { t.border });
@@ -100,7 +100,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
 fn saved_row(ui: &mut Ui, st: &State, c: &SavedConn, r: R) {
     let t = ui.t;
     let busy = st.net.busy;
-    ui.cv.fill(r, if c.active { t.surface_hi } else { t.surface });
+    ui.cv.plate(r, if c.active { t.surface_hi } else { t.surface });
     let icon = match c.kind.as_str() {
         "wi-fi" => "wifi",
         "vpn" => "lock",

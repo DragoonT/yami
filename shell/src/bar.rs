@@ -281,7 +281,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
                 let hov = ui.hover(r) || st.modal == Some(crate::app::Modal::Launcher);
                 for i in 0..4 {
                     let c = if i == 0 || hov { t.red } else { t.dim };
-                    ui.cv.fill(R::new(x + 6 + (i % 2) * 8, cy - 7 + (i / 2) * 8, 6, 6), c);
+                    ui.cv.dot_mark(R::new(x + 6 + (i % 2) * 8, cy - 7 + (i / 2) * 8, 6, 6), c);
                 }
                 ui.zone(r, Act::Launcher, Cur::Pointer);
             }
@@ -311,7 +311,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
                 }
                 ui.cv.icon(if open { "up" } else { "down" }, x + 4, cy - 7, 2, if hov || open { t.text_hi } else { t.text_dim });
                 if crate::popups::tray_items(st).any(|i| i.status == "NeedsAttention") {
-                    ui.cv.fill(R::new(x + 17, cy - 9, 4, 4), t.ember);
+                    ui.cv.dot_mark(R::new(x + 17, cy - 9, 4, 4), t.ember);
                 }
                 ui.zone(r, Act::Popup("tray"), Cur::Pointer);
             }
@@ -897,7 +897,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
                 let hov = ui.hover(r) || st.modal == Some(crate::app::Modal::Launcher);
                 for i in 0..4 {
                     let c = if i == 0 || hov { t.red } else { t.dim };
-                    ui.cv.fill(R::new(cx - 7 + (i % 2) * 8, y + 6 + (i / 2) * 8, 6, 6), c);
+                    ui.cv.dot_mark(R::new(cx - 7 + (i % 2) * 8, y + 6 + (i / 2) * 8, 6, 6), c);
                 }
                 ui.zone(r, Act::Launcher, Cur::Pointer);
             }
@@ -926,7 +926,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
                 let back = if away == "left" { "right" } else { "left" };
                 ui.cv.icon(if open { back } else { away }, cx - 7, y + 4, 2, if hov || open { t.text_hi } else { t.text_dim });
                 if crate::popups::tray_items(st).any(|i| i.status == "NeedsAttention") {
-                    ui.cv.fill(R::new(cx + 6, y + 2, 4, 4), t.ember);
+                    ui.cv.dot_mark(R::new(cx + 6, y + 2, 4, 4), t.ember);
                 }
                 ui.zone(r, Act::Popup("tray"), Cur::Pointer);
             }

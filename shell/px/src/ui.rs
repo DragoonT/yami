@@ -475,10 +475,18 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         self.note(text, hint, r);
         let t = self.t;
         let hov = self.hover(r);
-        let b = R::new(r.x, r.y + 4, 16, 16);
-        self.cv.pxbox(b, &BoxStyle::new(t.code_bg, if hov { t.red } else { t.border }));
-        if on {
-            self.cv.fill(R::new(b.x + 4, b.y + 4, 8, 8), t.ember);
+        if self.cv.style.smooth {
+            // гладкий вид — выключатель с круглой ручкой
+            let b = R::new(r.x, r.y + 6, 20, 12);
+            let track = if on { t.red } else { t.surface_hi };
+            self.cv.rounded(b, 6, if hov { track.lerp_rgb(t.text_hi, 0.18) } else { track });
+            self.cv.rounded(R::new(if on { b.right() - 10 } else { b.x + 2 }, b.y + 2, 8, 8), 4, if on { t.on_accent } else { t.text_dim });
+        } else {
+            let b = R::new(r.x, r.y + 4, 16, 16);
+            self.cv.pxbox(b, &BoxStyle::new(t.code_bg, if hov { t.red } else { t.border }));
+            if on {
+                self.cv.fill(R::new(b.x + 4, b.y + 4, 8, 8), t.ember);
+            }
         }
         if !text.is_empty() {
             self.text_in(font::PX, R::new(r.x + 26, r.y + 2, r.w - 26, 20), text, if hov { t.text_hi } else { t.text });
@@ -500,7 +508,20 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         self.text_right(font::PX, R::new(r.x + lw + 6, r.y, (r.w - lw - 6).max(0), 20), vtext, t.red);
         let g = R::new(r.x, r.y + 24, r.w, 12);
         let hov = self.hover(R::new(r.x, r.y + 18, r.w, 22));
-        self.cv.gauge(g, segments, v, if hov { t.ember } else { t.red }, if hov { t.surface_hi } else { t.surface.lerp(t.border, 0.3) }, 2);
+        let (full, empty) = (if hov { t.ember } else { t.red }, if hov { t.surface_hi } else { t.surface.lerp(t.border, 0.3) });
+        if self.cv.style.cells {
+            self.cv.gauge(g, segments, v, full, empty, 2);
+        } else {
+            // дорожка и ручка: ручка не выходит за края, середина — на значении
+            let k = 14;
+            let at = g.x + ((g.w - k) as f32 * v.clamp(0.0, 1.0)).round() as i32;
+            let track = R::new(g.x, g.cy() - 2, g.w, 4);
+            self.cv.notched(track, 1, empty);
+            self.cv.notched(R::new(g.x, track.y, at - g.x + k / 2, 4), 1, full);
+            let knob = R::new(at, g.cy() - k / 2, k, k);
+            self.cv.dot_mark(knob, full);
+            self.cv.dot_mark(knob.inset(4), t.on_accent);
+        }
         self.zone(R::new(r.x, r.y + 18, r.w, 22), act, Cur::Pointer);
     }
 
@@ -512,7 +533,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         let face = font::PX;
         let mask_buf: String;
         let shown: &str = if masked {
-            mask_buf = "■".repeat(f.text.chars().count());
+            mask_buf = if self.cv.style.smooth { "•" } else { "■" }.repeat(f.text.chars().count());
             &mask_buf
         } else {
             &f.text
@@ -543,7 +564,8 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         }
         if focused && self.blink {
             let lh = self.f.line(face);
-            self.cv.fill(R::new(inner.x - shift + bw, r.y + (r.h - lh) / 2, 8, lh), t.ember);
+            let w = if self.cv.style.smooth { 2 } else { 8 };
+            self.cv.fill(R::new(inner.x - shift + bw, r.y + (r.h - lh) / 2, w, lh), t.ember);
         }
         self.cv.pop_clip();
         self.zone(r, act, Cur::Text);
@@ -587,7 +609,7 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         self.cv.header(&t, r);
         let mut x = r.x + 10;
         if icon.is_empty() {
-            self.cv.fill(R::new(x, r.cy() - 3, 6, 6), t.red);
+            self.cv.dot_mark(R::new(x, r.cy() - 3, 6, 6), t.red);
             x += 14;
         } else {
             self.cv.icon(icon, x, r.cy() - 7, 2, t.red);

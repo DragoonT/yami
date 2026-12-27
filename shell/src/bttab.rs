@@ -58,7 +58,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
 fn row(ui: &mut Ui, st: &State, d: &BtDev, r: R) {
     let t = ui.t;
     let busy = st.bt.busy == d.path;
-    ui.cv.fill(r, if d.connected { t.surface_hi } else { t.surface });
+    ui.cv.plate(r, if d.connected { t.surface_hi } else { t.surface });
     ui.cv.icon(d.icon7(), r.x + 10, r.cy() - 7, 2, if d.connected { t.ember } else { t.text_dim });
     let (bw, fw) = (120, if d.paired { 34 } else { 0 });
     let right = r.right() - bw - fw - 16;

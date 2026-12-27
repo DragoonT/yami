@@ -20,7 +20,7 @@ pub const ITEMS: [(&str, &str, &str); 16] = [
     ("ocr", "text", "чтение текста"),
     ("qr", "qr", "QR-код"),
     ("copy", "copy", "в буфер"),
-    ("save", "down", "сохранить"),
+    ("save", "download", "сохранить"),
     ("saveas", "folder", "сохранить как"),
     ("close", "close", "закрыть"),
 ];

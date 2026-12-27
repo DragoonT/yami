@@ -156,7 +156,7 @@ pub fn style(ui: &mut Ui, st: &State, b: R) {
     let plain = s.preset == "plain";
     // стиль: пиксельный или нейтральный
     pick(ui, R::new(b.x, b.y, cw, 166), "пиксельный", "целые пиксели, чёткие фаски", !plain, Act::WPlain(false), |ui, r| art_style(ui, r, Style::PIXEL));
-    pick(ui, R::new(b.x + cw + 16, b.y, cw, 166), "нейтральный", "скругления, гладкие шрифты", plain, Act::WPlain(true), |ui, r| art_style(ui, r, Style::PLAIN));
+    pick(ui, R::new(b.x + cw + 16, b.y, cw, 166), "гладкий", "скругления, гладкие шрифты", plain, Act::WPlain(true), |ui, r| art_style(ui, r, Style::PLAIN));
     let mut y = b.y + 178;
     // тёмная / светлая: внутри карточки — наглядная плашка её собственного фона
     for (i, (icon, name, desc, is_light, act)) in [
@@ -460,7 +460,7 @@ fn install_row(ui: &mut Ui, st: &State, w: &Welcome, b: R, mut y: i32, half: i32
             Some(None) => Some(0),
             None => None,
         };
-        ui.button(R::new(b.x + half + 20, y, half, 30), go, "down", Tone::Primary, false, !w.pass.text.is_empty() && wait.is_none(), Act::WInstall);
+        ui.button(R::new(b.x + half + 20, y, half, 30), go, "download", Tone::Primary, false, !w.pass.text.is_empty() && wait.is_none(), Act::WInstall);
         y += 38;
         match wait {
             Some(0) => ui.wrap(PX, R::new(b.x, y, b.w, 60), "система заперла вход после неверных паролей и сама не отопрёт: нужен root — faillock --user ИМЯ --reset", t.warn, 3),
@@ -475,7 +475,7 @@ fn install_row(ui: &mut Ui, st: &State, w: &Welcome, b: R, mut y: i32, half: i32
             None => ui.wrap(PX, R::new(b.x, y, b.w, 40), "пароль уходит только sudo и нигде не сохраняется", t.text_faint, 2),
         };
     } else {
-        ui.button(R::new(b.x, y, half, 30), go, "down", Tone::Primary, false, true, Act::WInstall);
+        ui.button(R::new(b.x, y, half, 30), go, "download", Tone::Primary, false, true, Act::WInstall);
         if !inst.sudo && w.needs_root() {
             ui.wrap(PX, R::new(b.x + half + 20, y, half, 40), "sudo нет: пакеты потом одной командой — yami update need", t.text_faint, 2);
         }
@@ -712,7 +712,7 @@ fn summary(ui: &mut Ui, st: &State, b: R, y: i32) -> i32 {
     let dock = if s.dock { side(&s.dock_side) } else { crate::i18n::tr("нет").to_string() };
     let mods = st.welcome.as_ref().map(|w| w.mods.iter().filter(|m| m.have).count()).unwrap_or(0);
     let rows: [(&str, &str, String); 7] = [
-        ("eye", "стиль", crate::i18n::tr(if s.preset == "plain" { "нейтральный" } else { "пиксельный" }).to_string()),
+        ("eye", "стиль", crate::i18n::tr(if s.preset == "plain" { "гладкий" } else { "пиксельный" }).to_string()),
         ("moon", "тема", crate::i18n::tr(if s.light { "светлая" } else { "тёмная" }).to_string()),
         ("drop", "палитра", pal),
         ("image", "обои", wall),

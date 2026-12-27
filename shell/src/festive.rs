@@ -99,6 +99,17 @@ fn hash(x: i32) -> u32 {
 /// снежная шапка на верхнем крае плашки r: ровные бугры, местами свисает на клетку ниже
 pub fn cap(ui: &mut Ui, r: R) {
     let c = white(&ui.t);
+    if ui.cv.style.smooth {
+        // гладкий вид: тот же сугроб плавной линией, край сглажен
+        for x in 2..r.w - 2 {
+            let f = x as f32 / (6 * CELL) as f32;
+            let (a, b, k) = ((hash(f as i32) % 4) as f32, (hash(f as i32 + 1) % 4) as f32, f.fract());
+            let h = (a + (b - a) * k * k * (3.0 - 2.0 * k)) * CELL as f32;
+            ui.cv.fill(R::new(r.x + x, r.y, 1, h as i32), c);
+            ui.cv.fill(R::new(r.x + x, r.y + h as i32, 1, 1), c.fade(h.fract()));
+        }
+        return;
+    }
     let n = r.w / CELL;
     for i in 1..n - 1 {
         // бугор — между соседними опорными точками через 6 клеток
@@ -118,7 +129,7 @@ pub fn garland(ui: &mut Ui, r: R, vertical: bool, inward: i32, phase: usize) {
     let mut put = |along: i32, off: i32, s: i32, c: C| {
         // off — от линии внутрь бара
         let q = if inward > 0 { off } else { -off - s };
-        ui.cv.fill(if vertical { R::new(r.x + q, r.y + along, s, s) } else { R::new(r.x + along, r.y + q, s, s) }, c);
+        ui.cv.dot_mark(if vertical { R::new(r.x + q, r.y + along, s, s) } else { R::new(r.x + along, r.y + q, s, s) }, c);
     };
     const GAP: i32 = 24;
     for i in 0..(len - 8) / GAP + 1 {
@@ -267,10 +278,16 @@ impl Field {
         }
     }
 
+    /// угол частицы и её клетка; в гладком виде частица не прыгает по клеткам
+    fn at(&self, p: &P) -> (i32, i32, i32) {
+        let k = self.cell(p);
+        let q = if yami_px::style::current().smooth { 1 } else { k };
+        (p.x as i32 / q * q, p.y as i32 / q * q, k)
+    }
+
     /// прямоугольник частицы на экране
     fn rect(&self, p: &P) -> R {
-        let k = self.cell(p);
-        let (x, y) = (p.x as i32 / k * k, p.y as i32 / k * k);
+        let (x, y, k) = self.at(p);
         match self.kind {
             Kind::Rain => R::new(x, y, CELL, 12 + p.size as i32 * 6),
             _ => R::new(x, y, 5 * k, 5 * k),
@@ -285,12 +302,12 @@ impl Field {
             if r.w <= 0 || r.h <= 0 {
                 continue;
             }
-            let k = self.cell(p);
-            let (x, y) = (p.x as i32 / k * k, p.y as i32 / k * k);
+            let (x, y, k) = self.at(p);
+            let smooth = yami_px::style::current().smooth;
             let turn = (p.ph * 0.8) as usize;
             let (pat, col) = match self.kind {
                 Kind::Rain => {
-                    cv.fill(r, t.text.fade(0.4 + p.size as f32 * 0.15));
+                    cv.fill(if smooth { R::new(r.x, r.y, 1, r.h) } else { r }, t.text.fade(0.4 + p.size as f32 * 0.15));
                     out.push(r);
                     continue;
                 }
@@ -304,11 +321,27 @@ impl Field {
                         continue;
                     }
                     if glow > 0.5 {
-                        cv.fill(r, t.warn.fade(glow * 0.12));
+                        cv.dot_mark(r, t.warn.fade(glow * 0.12));
                     }
                     (FLAKES[(glow > 0.5) as usize], t.warn.fade(0.3 + glow * 0.7))
                 }
             };
+            if smooth {
+                cv.push_clip(R::new(0, 0, self.w, self.h));
+                match self.kind {
+                    Kind::Leaves => cv.icon("leaf", x + 1, y + 1, k - 1, col),
+                    // лепесток поворачивается: лежит, стоит
+                    Kind::Sakura if turn % 2 == 0 => cv.rounded(R::new(x + 1, y + k, 4 * k, 2 * k), k, col),
+                    Kind::Sakura => cv.rounded(R::new(x + k, y + 1, 2 * k, 4 * k), k, col),
+                    _ => {
+                        let d = 3 + p.size as i32 * 2;
+                        cv.rounded(R::new(x + (5 * k - d) / 2, y + (5 * k - d) / 2, d, d), d / 2, col);
+                    }
+                }
+                cv.pop_clip();
+                out.push(r);
+                continue;
+            }
             for (j, row) in pat.iter().enumerate() {
                 for i in 0..5 {
                     if row >> (4 - i) & 1 == 1 {
@@ -410,7 +443,7 @@ impl Show {
         }
         for (p, life) in &self.sparks {
             let s = if *life > 12 { 5 } else { 3 };
-            ui.cv.fill(R::new(p.x as i32 / 3 * 3, p.y as i32 / 3 * 3, s, s), cols[p.size as usize % cols.len()].fade((*life as f32 / 14.0).min(1.0)));
+            ui.cv.dot_mark(R::new(p.x as i32 / 3 * 3, p.y as i32 / 3 * 3, s, s), cols[p.size as usize % cols.len()].fade((*life as f32 / 14.0).min(1.0)));
         }
         let Some((big, small)) = greeting(&yami_px::time::local_now()) else { return };
         let k = (self.frame.min(Self::END - self.frame) as f32 / 14.0).clamp(0.0, 1.0);

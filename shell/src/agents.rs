@@ -239,7 +239,7 @@ fn keys_section(ui: &mut Ui, ag: &AgentsCfg, b: R, y: i32) -> i32 {
     }
     for (app, keys) in apps {
         let r = R::new(b.x, y, b.w, 30);
-        ui.cv.fill(r, t.surface);
+        ui.cv.plate(r, t.surface);
         ui.app_icon(&app, r.x + 8, r.cy() - 8, 16, 1.0);
         let fw = 110;
         let nw = ui.text_in(crate::font::PX, R::new(r.x + 32, r.y, (r.w - fw - 200).max(80), r.h), &app, t.text_hi);

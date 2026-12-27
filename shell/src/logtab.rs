@@ -213,7 +213,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
             }
             let c = color(r.lvl, ui);
             ui.cv.text_in(ui.f, PX, R::new(b.x, y0, tw, LINE), &at[11..19], t.text_faint);
-            ui.cv.fill(R::new(b.x + tw, y0 + 7, 6, 6), c);
+            ui.cv.dot_mark(R::new(b.x + tw, y0 + 7, 6, 6), c);
             ui.cv.text_in(ui.f, PX, R::new(b.x + tw + 14, y0, sw, LINE), &r.src, t.text_dim);
             if open {
                 let h = ui.cv.text_wrap(ui.f, PX, R::new(tx, y0 + 2, b.right() - tx, full), &r.text, c, TALL).max(LINE);

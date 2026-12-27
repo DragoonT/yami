@@ -420,7 +420,7 @@ fn pick(ui: &mut Ui, b: R, mut y: i32, title: &str, rows: &[(&str, String)], cur
         let on = *name == cur;
         let r = R::new(b.x, y, b.w, 24);
         ui.button(r, "", "", Tone::Ghost, on, true, act(name.to_string()));
-        ui.cv.fill(R::new(r.x + 8, r.cy() - 3, 6, 6), if on { on_fg } else { t.border });
+        ui.cv.dot_mark(R::new(r.x + 8, r.cy() - 3, 6, 6), if on { on_fg } else { t.border });
         ui.text_in(PX, R::new(r.x + 22, r.y, r.w - 26, r.h), label, if on { on_fg } else { t.text });
         y += 26;
     }
@@ -460,7 +460,7 @@ fn tray(ui: &mut Ui, st: &State, b: R) {
         let hov = ui.hover(r);
         ui.cv.text_in(ui.f, PX, R::new(r.x + 30, r.y, r.w - 46, r.h), name, if hov { t.text_hi } else { t.text });
         if it.status == "NeedsAttention" {
-            ui.cv.fill(R::new(r.right() - 12, r.cy() - 2, 4, 4), t.ember);
+            ui.cv.dot_mark(R::new(r.right() - 12, r.cy() - 2, 4, 4), t.ember);
         }
         y += 32;
     }
@@ -477,7 +477,7 @@ fn net(ui: &mut Ui, st: &State, b: R) {
         y += 22;
     }
     for (name, kind, dev) in &st.net.active {
-        ui.cv.fill(R::new(b.x, y + 7, 6, 6), t.ok);
+        ui.cv.dot_mark(R::new(b.x, y + 7, 6, 6), t.ok);
         ui.text_in(PX, R::new(b.x + 14, y, b.w - 120, 20), name, t.text);
         ui.text_right(PX, R::new(b.x, y, b.w, 20), &format!("{kind} · {dev}"), t.text_faint);
         y += 22;

@@ -23,7 +23,20 @@ use std::time::Instant;
 
 pub const SIZE: (i32, i32) = (648, 478);
 const ROW: i32 = 30;
-pub const ROWS: usize = 11;
+/// всё, кроме строк: рамка, шапка, поиск, подсказка
+const FRAME_H: i32 = SIZE.1 - 11 * ROW;
+
+/// размер окна и сколько в нём строк: из настроек, но не больше экрана
+pub fn fit(set: &config::Settings, screen: (i32, i32)) -> ((i32, i32), usize) {
+    let w = set.num("launcher_w").min(screen.0 - 16).max(320);
+    let rows = set.num("launcher_rows").min((screen.1 - 2 * crate::settings::RISE - FRAME_H) / ROW).max(3);
+    ((w, FRAME_H + rows * ROW), rows as usize)
+}
+
+/// клеток в ряду сетки программ при ширине окна w
+fn grid_cols(w: i32) -> usize {
+    ((w - 28 - 8) / 150).max(2) as usize
+}
 /// миниатюра картинки из буфера в строке списка
 const TW: i32 = 48;
 const TH: i32 = 24;
@@ -116,6 +129,9 @@ fn unix_now() -> u64 {
 
 #[derive(Default)]
 pub struct LState {
+    /// строк в окне и клеток в ряду сетки при размере, с которым окно открыто (fit)
+    pub rows: usize,
+    pub gcols: usize,
     pub field: Field,
     pub cur: usize,
     pub scroll: usize,
@@ -286,13 +302,21 @@ impl LState {
         self.scroll = 0;
         self.refresh(apps, wins);
     }
+    /// размер окна для этого экрана
+    pub fn fit(&mut self, set: &config::Settings, screen: (i32, i32)) -> (i32, i32) {
+        let (size, rows) = fit(set, screen);
+        (self.rows, self.gcols) = (rows, grid_cols(size.0));
+        size
+    }
     /// выбранная строка всегда в видимой части списка
     pub fn keep_visible(&mut self) {
         if self.cur < self.scroll {
             self.scroll = self.cur;
         }
-        if self.cur >= self.scroll + ROWS {
-            self.scroll = self.cur + 1 - ROWS;
+        // окно ещё не открывали — обычные 11
+        let rows = if self.rows == 0 { 11 } else { self.rows };
+        if self.cur >= self.scroll + rows {
+            self.scroll = self.cur + 1 - rows;
         }
     }
     /// миниатюры картинок, которых ещё нет: одна нить по очереди, сначала закреплённые
@@ -848,7 +872,7 @@ impl App {
 
     pub fn launcher_key(&mut self, e: &KeyEvent) {
         let grid_on = self.st.set.launcher_grid && !self.st.launcher.clip && !self.st.launcher.items.is_empty() && self.st.launcher.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
-        let step: usize = if grid_on { 4 } else { 1 };
+        let step: usize = if grid_on { self.st.launcher.gcols } else { 1 };
         let l = &mut self.st.launcher;
         let n = l.items.len();
         match e.keysym {
@@ -956,17 +980,17 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let list = R::new(fx, field.bottom() + 8, fr.w - 28, fr.h - field.bottom() - 8 - 34);
     let grid_on = st.set.launcher_grid && !l.clip && !l.items.is_empty() && l.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
     if grid_on {
-        const GCOLS: usize = 4;
+        let gcols = grid_cols(w);
         const GH: i32 = 82;
-        let cw = list.w / GCOLS as i32;
+        let cw = list.w / gcols as i32;
         let vis_rows = (list.h / GH).max(1) as usize;
-        let cur_row = l.cur / GCOLS;
-        let total_rows = l.items.len().div_ceil(GCOLS);
+        let cur_row = l.cur / gcols;
+        let total_rows = l.items.len().div_ceil(gcols);
         let top_row = (cur_row.saturating_sub(vis_rows.saturating_sub(1))).min(total_rows.saturating_sub(vis_rows));
         ui.cv.push_clip(list);
         for (vr, row_i) in (top_row..top_row + vis_rows).enumerate() {
-            for col in 0..GCOLS {
-                let vi = row_i * GCOLS + col;
+            for col in 0..gcols {
+                let vi = row_i * gcols + col;
                 let Some(it) = l.items.get(vi) else { continue };
                 let r = R::new(list.x + col as i32 * cw + 3, list.y + vr as i32 * GH + 3, cw - 6, GH - 6);
                 let cur = vi == l.cur;
@@ -1091,6 +1115,23 @@ mod tests {
         let pins = vec![pin];
         let clip_ids = clip_ids(&clip_lines, &pins, |line| lines.iter().find(|(l, _)| *l == line).and_then(|(_, data)| content_hash(*data)));
         LState { clip: true, pins, clip_lines, clip_ids, ..LState::default() }
+    }
+
+    /// окно программ: обычное — прежнего размера, на маленьком экране строк меньше
+    #[test]
+    fn the_window_fits_the_screen() {
+        let mut s = config::Settings::default();
+        assert_eq!(fit(&s, (1920, 1080)), (SIZE, 11));
+        assert_eq!(grid_cols(SIZE.0), 4);
+        (s.launcher_w, s.launcher_rows) = (1000, 24);
+        assert_eq!(fit(&s, (1920, 1080)), ((1000, 868), 24));
+        let ((w, h), rows) = fit(&s, (960, 540));
+        assert!(w <= 944 && h <= 516 && rows == 12, "{w}x{h} {rows}");
+        let mut l = LState::default();
+        l.fit(&s, (1920, 1080));
+        l.cur = 30;
+        l.keep_visible();
+        assert_eq!(l.scroll, 7);
     }
 
     #[test]

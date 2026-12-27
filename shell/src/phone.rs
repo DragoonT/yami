@@ -586,7 +586,7 @@ pub fn bar(ui: &mut Ui, st: &State, x: i32, h: i32, measure: bool) -> i32 {
     let cy = h / 2;
     ui.cv.icon(if asking { "link" } else { "phone" }, x, cy - 7, 2, c);
     if d.is_some_and(|d| d.online && !d.notes.is_empty()) {
-        ui.cv.fill(R::new(x + 12, cy - 9, 4, 4), t.red);
+        ui.cv.dot_mark(R::new(x + 12, cy - 9, 4, 4), t.red);
     }
     if !pct.is_empty() {
         ui.cv.text_in(ui.f, PX, R::new(x + 20, 0, w - 18, h - 1), &pct, c);
@@ -724,7 +724,7 @@ pub fn popup(ui: &mut Ui, st: &State, b: R) {
                 }
                 for n in list {
                     let rr = R::new(r.x, yy, r.w, 30);
-                    ui.cv.fill(rr, t.surface);
+                    ui.cv.plate(rr, t.surface);
                     ui.cv.icon(if n.kind == "phone" || n.kind == "tablet" { "phone" } else { "screen" }, rr.x + 8, rr.cy() - 7, 2, t.text_dim);
                     ui.cv.text_in(ui.f, PX, R::new(rr.x + 30, rr.y, rr.w - 160, rr.h), &n.name, t.text);
                     ui.button(R::new(rr.right() - 120, rr.y + 3, 116, rr.h - 6), "сопрячь", "link", Tone::Plain, false, true, Act::PhonePair(n.id.clone()));
@@ -911,7 +911,7 @@ fn notes(ui: &mut Ui, d: &PDev, r: R) {
     let mut y = r.y + 30;
     for n in d.notes.iter().take(NOTES_SHOWN) {
         let rr = R::new(r.x, y, r.w, 44);
-        ui.cv.fill(rr, t.surface);
+        ui.cv.plate(rr, t.surface);
         let btns = (n.reply as i32 + n.clearable as i32) * 28;
         let head = if n.title.is_empty() { n.app.clone() } else { format!("{} · {}", n.app, n.title) };
         ui.cv.text_in(ui.f, PX, R::new(rr.x + 8, rr.y + 2, rr.w - 16 - btns, 20), &head, t.text_hi);

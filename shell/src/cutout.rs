@@ -888,7 +888,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) -> i32 {
             ui.button(R::new(rx, y, half, 26), "удалить модель", "trash", Tone::Plain, false, true, Act::SCycle("cut_del"));
         }
         None => {
-            ui.button(R::new(rx, y, half, 26), "скачать", "down", Tone::Primary, false, true, Act::SCycle("cut_dl"));
+            ui.button(R::new(rx, y, half, 26), "скачать", "download", Tone::Primary, false, true, Act::SCycle("cut_dl"));
         }
     }
     y += 36;

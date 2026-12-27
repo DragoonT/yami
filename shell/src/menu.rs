@@ -204,7 +204,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             let b = R::new(ic.x + 1, r.cy() - 6, 12, 12);
             ui.cv.pxbox(b, &BoxStyle::new(if on { t.red } else { t.code_bg }, if on { t.ember } else { t.border }));
             if on {
-                ui.cv.fill(R::new(b.x + 3, b.y + 3, 6, 6), t.on_accent);
+                ui.cv.tick(b, 3, t.on_accent);
             }
         } else if !it.icon.is_empty() {
             if crate::gfx::icon7(&it.icon).is_some() {

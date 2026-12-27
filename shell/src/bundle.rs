@@ -24,12 +24,12 @@ const FORMAT: &str = "yami-bundle";
 fn is_look(k: &str) -> bool {
     const EXACT: &[&str] = &[
         "accent", "palette", "tint", "light", "glass", "lift", "inner", "dim", "blurShell", "blurTerm", "animations", "animSpeed", "animClose", "themeWave", "reveal", "revealGrain", "scanlines", "iconTheme", "iconPixel", "iconTint", "iconTone", "iconMix", "iconEdge", "iconCell", "iconVivid", "iconShade", "cursor", "cursorSize",
-        "preset", "corners", "radius", "shadow", "colors", "anims", "themeGtk4", "kittyPixel",
+        "preset", "corners", "radius", "shadow", "styleIcons", "styleStroke", "styleGauges", "styleBevel", "colors", "anims", "themeGtk4", "kittyPixel",
         "curtainStyle", "curtainCell", "cpuStyle", "tempStyle", "trayMode", "clockDate", "clockSeconds", "taskWidth", "widgets", "widgetContrast", "titlebars", "fetchFull", "fetchSpin", "winGap", "winLeft", "winRight", "winTop", "winBottom", "winBorder", "winRadius",
         "mediaViz", "mediaView", "music", "workspaces", "festive",
     ];
     // barOutputs, dockPins, wallDir, wallSkwd — имена экранов, программы, папки и демон этой машины
-    EXACT.contains(&k) || ((k.starts_with("bar") || k.starts_with("wall") || k.starts_with("font") || k.starts_with("dock")) && !matches!(k, "dockPins" | "wallpaper" | "wallOutputs" | "wallDir" | "wallSkwd" | "barOutputs"))
+    EXACT.contains(&k) || ((k.starts_with("bar") || k.starts_with("wall") || k.starts_with("font") || k.starts_with("dock")) && !matches!(k, "dockPins" | "wallpaper" | "wallCols" | "wallRows" | "wallOutputs" | "wallDir" | "wallSkwd" | "barOutputs"))
 }
 
 /// ключи, которые никуда не переносятся: откуда обновления и проверяются ли они

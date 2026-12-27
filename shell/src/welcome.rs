@@ -363,7 +363,12 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let full = if own { body.h } else { ui.cv.reach.saturating_add(off + 12 - body.y).max(body.h) };
     st.sscroll_h.set(full);
     ui.cv.pop_clip();
-    scrollbar(ui, R::new(body.right() + 14, body.y, 4, body.h), body.h, full, off);
+    st.sview_h.set(body.h);
+    if own {
+        crate::settings::own_bar(ui, st, body.right() + 14, body);
+    } else {
+        scrollbar(ui, R::new(body.right() + 14, body.y, 4, body.h), body.h, full, off, 0);
+    }
     // низ: назад · все настройки шага · дальше
     let fy = fr.bottom() - FOOT;
     ui.cv.fill(R::new(1, fy, fr.w - 2, 1), t.border);
@@ -383,6 +388,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let last = wz.step + 1 >= wz.steps.len();
     let (label, icon) = if last { ("готово", "check") } else if wz.step == 0 { ("начать", "right") } else { ("дальше", "right") };
     ui.button(R::new(x + COL - 148, by, 148, 30), label, icon, Tone::Primary, false, true, Act::WNext);
+    crate::settings::edges(ui, fr, w, h);
     if wz.ask {
         leave_sheet(ui, fr);
     }

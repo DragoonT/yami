@@ -21,6 +21,7 @@ pub mod theme;
 pub mod time;
 pub mod trash;
 pub mod ui;
+pub mod vicons;
 
 /// Длина (x, y). Не `f32::hypot`: тот берёт из libm hypotf@GLIBC_2.35, а готовые бинарники обещают 2.34
 /// (tools/dist.sh); `sqrt` — одна инструкция

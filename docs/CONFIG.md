@@ -133,12 +133,14 @@ file for one run. The files are reread when they change.
 
 | Key | Values | Meaning |
 |---|---|---|
-| `preset` | `plain`, `yami` | the base: neutral or the pixel look; everything below overrides it |
+| `preset` | `plain`, `yami` | the base: the smooth or the pixel look; everything below overrides it |
 | `accent`, `palette` | `#rrggbb`, a preset id | the colour every tone is derived from |
 | `light` | `true`, `false` | absent: as the system |
 | `corners` | `notch`, `round`, `square` | panel and button corners |
 | `radius` | pixels | panel corner radius with `round` |
 | `shadow` | `hard`, `soft`, `none` | shadow under panels |
+| `smooth`, `cells`, `bevel` | `true`, `false` | smooth icons and switches; gauges in cells; the light edge on buttons |
+| `stroke` | `6`–`24` | line weight of the smooth icons, tenths of a cell; 13 is usual |
 | `reveal` | `fade`, `none`, `dither`, `scan`, `noise`, `wipe`, `blocks`, `iris`, `split`, `rain`, `diamond`, `spiral` | how panels appear |
 | `font` | a font family | empty: `sans` with `plain`, Tiny5 with `yami` |
 | `iconPixel`, `iconTheme` | `true`, `false`; a theme name | app icons |
@@ -155,8 +157,12 @@ file for one run. The files are reread when they change.
 |---|---|---|
 | `palette` | `"blood"` | preset: `blood` `ash` `sakura` `amber` `venom` `ice` `dusk` `pine` `frost` |
 | `accent` | `""` | own accent `#rrggbb`; empty: the preset's |
-| `preset` | `"yami"` | the style of every module: `yami` (pixel) or `plain` (neutral), [details](#the-look-of-every-module) |
+| `preset` | `"yami"` | the style of every module: `yami` (pixel) or `plain` (smooth), [details](#the-look-of-every-module) |
 | `corners`, `shadow` | `""` | `notch` `round` `square`; `hard` `soft` `none`; empty: from the style |
+| `styleIcons` | `""` | icons, switches, bullets and snow: `pixel`, `line` (smooth lines); empty: from the style |
+| `styleStroke` | `""` | line weight of the smooth icons: `thin`, `bold`; empty: usual |
+| `styleGauges` | `""` | gauges and sliders: `cells`, `solid`; empty: from the style |
+| `styleBevel` | `""` | the light edge on buttons: `on`, `off`; empty: from the style |
 | `radius` | `-1` | corner radius in pixels; `-1`: from the style |
 | `colors` | `{}` | your colours over those derived from the accent |
 | `tint` | `1.0` | how strongly the graphite takes the accent's hue |
@@ -345,6 +351,9 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 | `winCenter` | `"never"` | niri strip: centre the focused column — `never`, `overflow` (when it does not fit next to the previous one), `always` |
 | `winColumn` | `50` | width of a new niri column, % of the screen: `33`, `50`, `67`, `100`; `0` — as the program asks |
 | `swayLook` | `false` | sway: gaps, borders and their colours from these settings, sent over its IPC; off — from your sway config, untouched. sway has no shadows and no transparency of its own |
+| `settingsW`, `settingsH` | `0`, `0` | size of the settings window, px (860–2400, 400–1600): drag its edge or corner; `0`: the usual size. No window of the shell is larger than the screen |
+| `launcherW`, `launcherRows` | `648`, `11` | the programs and clipboard window: width, px (648–1408), and rows (5–24); the grid fits as many columns as the width allows |
+| `wallCols`, `wallRows` | `4`, `4` | the wallpaper picker: pictures in a row (3–8) and rows (2–8) |
 | `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → style → icons, `yami cursor`) |
 | `dock` | `true` | show the dock |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |

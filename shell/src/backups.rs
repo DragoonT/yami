@@ -138,7 +138,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     crate::settings::opt_btn(ui, R::new(x2, y + 7, half, 26), "хранить", &crate::tf!("{} ежедневных", "{} daily ones", "{} diárias", s.backup_keep), Act::BakKeep);
     y += 48;
     ui.button(R::new(b.x, y, half, 28), "вернуть из файла…", "folder", Tone::Ghost, false, !st.bak.busy && crate::proc::have("yami-files"), Act::BakImport);
-    ui.button(R::new(x2, y, half, 28), "сохранить в файл…", "down", Tone::Ghost, false, !st.bak.busy && crate::proc::have("yami-files"), Act::BakExport(String::new()));
+    ui.button(R::new(x2, y, half, 28), "сохранить в файл…", "download", Tone::Ghost, false, !st.bak.busy && crate::proc::have("yami-files"), Act::BakExport(String::new()));
     y += 40;
     if !st.bak.note.is_empty() {
         ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 20), &st.bak.note, if st.bak.err { t.warn } else { t.ok });
@@ -152,7 +152,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     for e in st.bak.list.iter().take(40) {
         // две строки: когда и как снята; подпись, размер, версия yami
         let r = R::new(b.x, y, b.w, 46);
-        ui.cv.fill(r, t.surface);
+        ui.cv.plate(r, t.surface);
         let kind = match e.kind {
             "manual" => crate::i18n::tr("вручную"),
             "daily" => crate::i18n::tr("каждый день"),
@@ -178,7 +178,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
             ui.button(R::new(r.right() - bw - 60, by, bw, 28), "вернуть", "rotl", Tone::Plain, false, !st.bak.busy, Act::BakSure(p.clone()));
         }
         let del_sure = st.bak.sure_del.as_deref() == Some(p.as_str());
-        ui.button(R::new(r.right() - 56, by + 3, 24, 22), "", "down", Tone::Ghost, false, !st.bak.busy && crate::proc::have("yami-files"), Act::BakExport(p.clone()));
+        ui.button(R::new(r.right() - 56, by + 3, 24, 22), "", "download", Tone::Ghost, false, !st.bak.busy && crate::proc::have("yami-files"), Act::BakExport(p.clone()));
         ui.button(R::new(r.right() - 28, by + 3, 24, 22), "", if del_sure { "check" } else { "trash" }, if del_sure { Tone::Danger } else { Tone::Ghost }, false, !st.bak.busy, Act::BakDelete(p));
         y += 50;
     }

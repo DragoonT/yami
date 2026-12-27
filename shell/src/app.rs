@@ -331,6 +331,9 @@ pub struct State {
     pub sscroll: (i32, &'static str),
     /// высота содержимого открытой вкладки и списка вкладок с прошлого кадра
     pub sscroll_h: std::cell::Cell<i32>,
+    /// видимая высота вкладки и списка вкладок с прошлого кадра (окно бывает разного размера)
+    pub sview_h: std::cell::Cell<i32>,
+    pub stab_view: std::cell::Cell<i32>,
     pub stab_scroll: i32,
     pub stab_h: std::cell::Cell<i32>,
     /// полоса вкладок раздела: какая выбрана и когда её выбрали (settings.rs strip)
@@ -727,6 +730,8 @@ impl State {
             sglow: None,
             sscroll: (0, ""),
             sscroll_h: Default::default(),
+            sview_h: Default::default(),
+            stab_view: Default::default(),
             stab_scroll: 0,
             stab_h: Default::default(),
             strip_at: Default::default(),

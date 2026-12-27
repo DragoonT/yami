@@ -33,7 +33,7 @@ pub(crate) fn console(ui: &mut Ui, r: R, log: &[String], busy: bool) {
     let px = crate::font::PX;
     ui.cv.pxbox(r, &BoxStyle::new(t.code_bg, t.border));
     let head = R::new(r.x + 10, r.y + 4, r.w - 20, 18);
-    ui.cv.fill(R::new(head.x, head.y + 6, 6, 6), if busy { t.red } else { t.text_faint });
+    ui.cv.dot_mark(R::new(head.x, head.y + 6, 6, 6), if busy { t.red } else { t.text_faint });
     let name = log_path().display().to_string().replace(&std::env::var("HOME").unwrap_or_default(), "~");
     ui.cv.text_in(ui.f, px, R::new(head.x + 12, head.y, head.w - 12, 18), &name, t.text_faint);
     ui.cv.fill(R::new(r.x + 1, r.y + 24, r.w - 2, 1), t.border);
@@ -105,7 +105,7 @@ pub(crate) fn picker(ui: &mut Ui, st: &State, r: R) {
         let rr = R::new(r.x, y, r.w, 24);
         ui.button(rr, "", "", Tone::Ghost, u.sel == *id, *can, Act::UpdSel(id.clone()));
         let c = if !can { t.text_faint.fade(0.6) } else { t.text };
-        ui.cv.fill(R::new(rr.x + 8, rr.cy() - 3, 6, 6), if u.sel == *id { t.red } else if *can { t.border } else { t.surface });
+        ui.cv.dot_mark(R::new(rr.x + 8, rr.cy() - 3, 6, 6), if u.sel == *id { t.red } else if *can { t.border } else { t.surface });
         ui.cv.text_in(ui.f, px, R::new(rr.x + 22, rr.y, 170, rr.h), name, c);
         let note = ui.f.elide(px, note, rr.w - 200);
         ui.cv.text_in(ui.f, px, R::new(rr.x + 196, rr.y, rr.w - 204, rr.h), &note, if *can { t.text_dim } else { t.text_faint.fade(0.6) });
@@ -236,7 +236,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         ui.button(R::new(card.right() - 16 - bw, card.y + 16, bw, 28), "что нового", "text", Tone::Plain, false, true, Act::STab("news"));
         return;
     }
-    ui.cv.fill(R::new(x, card.y + 80, 6, 6), col);
+    ui.cv.dot_mark(R::new(x, card.y + 80, 6, 6), col);
     let line = ui.f.elide(px, &line, tw - 14);
     ui.cv.text_in(ui.f, px, R::new(x + 14, card.y + 73, tw - 14, 20), &line, col);
     let busy = u.busy.is_some() || u.checking;
@@ -245,7 +245,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     if u.busy.is_some() {
         ui.button(R::new(bx, card.y + 18, bw, 34), "отменить", "close", Tone::Danger, false, true, Act::SCycle("update_cancel"));
     } else if let Some(i) = avail {
-        ui.button(R::new(bx, card.y + 18, bw, 34), &crate::tf!("поставить {}", "install {}", "instalar {}", i.latest), "down", Tone::Primary, false, can && !busy, Act::SCycle("update_apply"));
+        ui.button(R::new(bx, card.y + 18, bw, 34), &crate::tf!("поставить {}", "install {}", "instalar {}", i.latest), "download", Tone::Primary, false, can && !busy, Act::SCycle("update_apply"));
     } else {
         ui.button(R::new(bx, card.y + 18, bw, 34), "проверить", "search", Tone::Primary, false, !busy, Act::SCycle("update_now"));
     }
@@ -264,11 +264,11 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     // новым функциям не хватает пакетов или экран входа не поставлен: обновление без sudo их не
     // ставит — одна кнопка (терминал, sudo спросит там)
     if let Some(n) = &u.need {
-        ui.button(R::new(b.right() - 130, y, 130, 26), "поставить", "down", Tone::Primary, false, u.busy.is_none(), Act::SCycle("need_run"));
+        ui.button(R::new(b.right() - 130, y, 130, 26), "поставить", "download", Tone::Primary, false, u.busy.is_none(), Act::SCycle("need_run"));
         for (i, txt) in n.items().iter().enumerate() {
             let txt = ui.f.elide(px, txt, b.w - 150);
             let ty = y + 3 + i as i32 * 22;
-            ui.cv.fill(R::new(b.x, ty + 7, 6, 6), t.warn);
+            ui.cv.dot_mark(R::new(b.x, ty + 7, 6, 6), t.warn);
             ui.cv.text_in(ui.f, px, R::new(b.x + 14, ty, b.w - 150, 20), &txt, t.warn);
         }
         y += 34 + (n.items().len() as i32 - 1).max(0) * 22;
@@ -285,7 +285,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         // главное из нового: первые строки списка, целиком — в соседней вкладке
         y = title(ui, b.x, y, b.w, &crate::tf!("что нового в {}", "what is new in {}", "novidades em {}", i.latest));
         for n in i.notes().iter().take(5) {
-            ui.cv.fill(R::new(b.x + 2, y + 7, 4, 4), t.red);
+            ui.cv.dot_mark(R::new(b.x + 2, y + 7, 4, 4), t.red);
             y += ui.wrap(px, R::new(b.x + 16, y, b.w - 16, 40), n, t.text_dim, 2) + 6;
         }
         if !i.modules_changed.is_empty() {

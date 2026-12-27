@@ -59,6 +59,13 @@ pub fn look(set: &Settings) -> String {
             o.insert(k.into(), x.clone());
         }
     }
+    // вид, выведенный из своих значков, шкал и граней, — теми же ключами, что в style.json
+    let style = set.style_value();
+    for k in ["smooth", "cells", "bevel", "stroke"] {
+        if let Some(x) = style.get(k) {
+            o.insert(k.into(), x.clone());
+        }
+    }
     o.insert("kbLayout".into(), crate::keys::layouts(set).into());
     o.insert("kbVariant".into(), crate::keys::variants(set).into());
     o.insert("kbSwitch".into(), set.kb_switch.clone().into());

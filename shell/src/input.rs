@@ -27,14 +27,27 @@ impl App {
         zones.iter().rev().find(|z| z.r.contains(x, y)).cloned()
     }
 
+    /// курсор над зоной: у краёв окна настроек — своя стрелка
+    fn zone_cursor(&mut self, z: Option<&Zone>) {
+        match z.map(|z| (&z.act, z.cur)) {
+            Some((Act::MSize(1), _)) => self.set_shape(Shape::EwResize),
+            Some((Act::MSize(2), _)) => self.set_shape(Shape::NsResize),
+            Some((_, c)) => self.set_cursor(c),
+            None => self.set_cursor(Cur::Default),
+        }
+    }
+
     pub(crate) fn set_cursor(&mut self, c: Cur) {
-        let shape = match c {
+        self.set_shape(match c {
             Cur::Default => Shape::Default,
             Cur::Pointer => Shape::Pointer,
             Cur::Grab => Shape::Grabbing,
             Cur::Text => Shape::Text,
             Cur::Resize => Shape::SeResize,
-        };
+        });
+    }
+
+    fn set_shape(&mut self, shape: Shape) {
         if self.cursor_now == Some(shape) {
             return;
         }
@@ -84,8 +97,8 @@ impl App {
                 if serial != 0 {
                     self.enter_serial = serial;
                     self.cursor_now = None;
-                    let c = self.zone_at(sid, x, y).map(|z| z.cur).unwrap_or(Cur::Default);
-                    self.set_cursor(c);
+                    let z = self.zone_at(sid, x, y);
+                    self.zone_cursor(z.as_ref());
                 }
                 self.ptr = Some((sid, x, y));
                 self.peek_over();
@@ -119,8 +132,7 @@ impl App {
                     self.mark(sid);
                 }
                 let after = self.zone_at(sid, x, y);
-                let c = after.as_ref().map(|z| z.cur).unwrap_or(Cur::Default);
-                self.set_cursor(c);
+                self.zone_cursor(after.as_ref());
                 // волна дока идёт за курсором, а не только от значка к значку
                 if self.st.set.dock_anim != "none" && self.surf_kind(sid) == Some(SKind::Dock) {
                     self.mark(sid);
@@ -152,10 +164,12 @@ impl App {
                 let (sx, sy) = self.surfs.get(&sid).map(|s| s.applied).unwrap_or((0, 0));
                 if let Some(z) = z {
                     // тащим от того места, где поверхность реально стоит (для ресайза виджета — его исходный размер)
-                    let start = if matches!(z.act, Act::WResize(_)) {
-                        self.surfs.get(&sid).map(|s| ((s.w - 4).max(120), (s.h - 4).max(56))).unwrap_or((300, 120))
-                    } else {
-                        (sx, sy)
+                    let start = match z.act {
+                        Act::WResize(_) => self.surfs.get(&sid).map(|s| ((s.w - 4).max(120), (s.h - 4).max(56))).unwrap_or((300, 120)),
+                        Act::MSize(_) => self.surfs.get(&sid).map(|s| (s.w, s.h - crate::settings::RISE)).unwrap_or(crate::settings::SIZE),
+                        // ползунок прокрутки: где он был в момент нажатия
+                        Act::SBar(k) => (self.scroll_state(k).0, 0),
+                        _ => (sx, sy),
                     };
                     self.press = Some(Press { sid, act: z.act.clone(), button, x, y, zone: z.r, ax: x + sx as f64, ay: y + sy as f64, moved: false, start, origin: (sx, sy) });
                     if z.act == Act::MaskCanvas && matches!(button, 0x110 | 0x111) {
@@ -170,7 +184,11 @@ impl App {
                         self.on_drag(x, y);
                         // значок дока до первого сдвига — просто нажатая кнопка
                         if !matches!(z.act, Act::DockItem(_) | Act::DeskItem(_) | Act::DeskBg) {
-                            self.set_cursor(if matches!(z.act, Act::TSize(_) | Act::WResize(_)) { Cur::Resize } else { Cur::Grab });
+                            match z.act {
+                                Act::MSize(_) | Act::SBar(_) => self.zone_cursor(Some(&z)),
+                                Act::TSize(_) | Act::WResize(_) => self.set_cursor(Cur::Resize),
+                                _ => self.set_cursor(Cur::Grab),
+                            }
                         }
                     }
                 } else {
@@ -224,7 +242,7 @@ impl App {
                     // окно настроек: колесо листает вкладку, если есть куда (ползунки и числа под
                     // курсором не меняются сами, пока листаешь); листать нечего — как раньше
                     let settings = self.st.modal == Some(crate::app::Modal::Settings) && self.surfs.get(&sid).is_some_and(|s| s.kind == SKind::Modal);
-                    if settings && matches!(z.act, Act::SSideScroll | Act::STab(_)) {
+                    if settings && matches!(z.act, Act::SSideScroll | Act::SBar(1) | Act::STab(_)) {
                         self.settings_side_scroll(d);
                     } else if !(settings && self.settings_scroll(d)) {
                         self.on_wheel(z.act, d);
@@ -270,7 +288,7 @@ impl App {
                 let d = if dy > 0.0 { 1 } else { -1 };
                 let settings = self.st.modal == Some(Modal::Settings) && self.surfs.get(&sid).is_some_and(|s| s.kind == SKind::Modal);
                 if let Some(z) = self.zone_at(sid, x, y) {
-                    if settings && matches!(z.act, Act::SSideScroll | Act::STab(_)) {
+                    if settings && matches!(z.act, Act::SSideScroll | Act::SBar(1) | Act::STab(_)) {
                         self.settings_side_scroll(d);
                     } else if !(settings && self.settings_scroll(d)) {
                         self.on_wheel(z.act, d);
@@ -395,6 +413,17 @@ impl App {
                 if p.moved {
                     self.modal_drag(sid, dx, dy);
                 }
+                return;
+            }
+            Act::MSize(side) => {
+                if p.moved {
+                    let (lx, ly) = (x - p.x, y - p.y);
+                    self.modal_resize(sid, side, start, lx, ly);
+                }
+                return;
+            }
+            Act::SBar(k) => {
+                self.scroll_drag(k, zone, start.0, from.1, y);
                 return;
             }
             Act::SModDrag(..) | Act::SModNew(_) => {
@@ -540,6 +569,9 @@ impl App {
         }
         if let Act::MDrag = p.act {
             self.mdrag = None;
+        }
+        if let (Act::MSize(side), true) = (&p.act, p.moved) {
+            self.modal_resized(p.sid, *side);
         }
         if let Act::SSlider("pixel_level", ..) = p.act {
             self.look_apply();

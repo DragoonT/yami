@@ -365,6 +365,14 @@ pub struct Settings {
     pub radius: i32,
     /// hard | soft | none; пусто — как у пресета
     pub shadow: String,
+    /// значки, переключатели и прочие мелочи шелла и модулей: pixel | line; пусто — как у пресета
+    pub style_icons: String,
+    /// толщина линий гладких значков: thin | bold; пусто — обычная
+    pub style_stroke: String,
+    /// шкалы и ползунки: cells | solid; пусто — как у пресета
+    pub style_gauges: String,
+    /// грань на кнопках: on | off; пусто — как у пресета
+    pub style_bevel: String,
     /// свои цвета поверх выведенных из акцента (ключи — как в palette.json)
     pub colors: std::collections::BTreeMap<String, String>,
 
@@ -730,6 +738,15 @@ pub struct Settings {
     // курсор: yami (пиксельный в палитре) | system
     pub cursor: String,
     pub cursor_size: i32,
+    /// окно настроек, px: 0 — обычный размер (settings.rs SIZE)
+    pub settings_w: i32,
+    pub settings_h: i32,
+    /// окно программ и буфера: ширина и сколько строк видно; выбор обоев: клеток в ряду и рядов.
+    /// На маленьком экране окна сами становятся меньше
+    pub launcher_w: i32,
+    pub launcher_rows: i32,
+    pub wall_cols: i32,
+    pub wall_rows: i32,
     /// UI-шрифт программ (GTK, Qt, kitty, браузер), px по сетке Tiny5: 0 — по экрану, 16 | 24 | 32
     pub font_size: i32,
     // шрифты (вкладка «шрифты»): семейства fontconfig, "" — по умолчанию
@@ -952,6 +969,10 @@ pub const TITLE_OFF: &str = "discord, vesktop, equibop, legcord, webcord, spotif
 /// числа в пикселях, что меняются стрелками в настройках: ключ, от, до, шаг
 pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("win_gap", 0, 64, 2),
+    ("launcher_w", 648, 1408, 20),
+    ("launcher_rows", 5, 24, 1),
+    ("wall_cols", 3, 8, 1),
+    ("wall_rows", 2, 8, 1),
     ("win_left", 0, 128, 2),
     ("win_right", 0, 128, 2),
     ("win_top", 0, 128, 2),
@@ -1004,6 +1025,10 @@ impl Default for Settings {
             corners: String::new(),
             radius: -1,
             shadow: String::new(),
+            style_icons: String::new(),
+            style_stroke: String::new(),
+            style_gauges: String::new(),
+            style_bevel: String::new(),
             colors: Default::default(),
             anim_close: true,
             theme_wave: false,
@@ -1198,6 +1223,12 @@ impl Default for Settings {
             dock_trash: true,
             cursor: "system".into(),
             cursor_size: 24,
+            settings_w: 0,
+            settings_h: 0,
+            launcher_w: crate::launcher::SIZE.0,
+            launcher_rows: 11,
+            wall_cols: 4,
+            wall_rows: 4,
             font_size: 0,
             font_shell: String::new(),
             font_files: String::new(),
@@ -1384,6 +1415,9 @@ impl Settings {
     /// GTK и Qt: имена — без управляющих символов, кавычек и разделителей (иначе перевод строки
     /// в имени шрифта дописал бы в kitty.conf свою команду), акцент — только #rrggbb
     pub fn sanitize(&mut self) {
+        for (v, lo, hi) in [(&mut self.settings_w, 860, 2400), (&mut self.settings_h, 400, 1600)] {
+            *v = if *v <= 0 { 0 } else { (*v).clamp(lo, hi) };
+        }
         // шрифты могут нести fontconfig-суффикс вида «Inter:style=SemiBold», а темы/курсоры — только имена папок
         let font_name = |s: &mut String| {
             s.retain(|c| !c.is_control() && !"\"\\'`$;,{}<>|&#".contains(c));
@@ -1721,6 +1755,10 @@ impl Settings {
             "night_on_h" => self.night_on_h,
             "night_off_h" => self.night_off_h,
             "win_gap" => self.win_gap,
+            "launcher_w" => self.launcher_w,
+            "launcher_rows" => self.launcher_rows,
+            "wall_cols" => self.wall_cols,
+            "wall_rows" => self.wall_rows,
             "win_left" => self.win_left,
             "win_right" => self.win_right,
             "win_top" => self.win_top,
@@ -1759,6 +1797,10 @@ impl Settings {
             "night_on_h" => self.night_on_h = v,
             "night_off_h" => self.night_off_h = v,
             "win_gap" => self.win_gap = v,
+            "launcher_w" => self.launcher_w = v,
+            "launcher_rows" => self.launcher_rows = v,
+            "wall_cols" => self.wall_cols = v,
+            "wall_rows" => self.wall_rows = v,
             "win_left" => self.win_left = v,
             "win_right" => self.win_right = v,
             "win_top" => self.win_top = v,
@@ -1891,6 +1933,15 @@ impl Settings {
         if !self.shadow.is_empty() {
             o.insert("shadow".into(), self.shadow.clone().into());
         }
+        // модулям — готовые значения, которые look.rs знает с первой версии
+        for (key, id, yes, no) in [("smooth", &self.style_icons, "line", "pixel"), ("cells", &self.style_gauges, "cells", "solid"), ("bevel", &self.style_bevel, "on", "off")] {
+            if id == yes || id == no {
+                o.insert(key.into(), (id == yes).into());
+            }
+        }
+        if let Some(w) = match self.style_stroke.as_str() { "thin" => Some(9), "bold" => Some(18), _ => None } {
+            o.insert("stroke".into(), w.into());
+        }
         if self.radius >= 0 {
             o.insert("radius".into(), self.radius.into());
         }
@@ -1898,6 +1949,44 @@ impl Settings {
             o.insert("colors".into(), serde_json::to_value(&self.colors).unwrap_or_default());
         }
         serde_json::Value::Object(o)
+    }
+
+    /// весь вид разом: пиксельный или гладкий. Своё поверх прошлого стиля (углы, тень, значки)
+    /// сбрасывается: оно подбиралось к нему. Шрифты и курсор меняются, только если стоят обычные
+    pub fn set_plain(&mut self, plain: bool) {
+        self.preset = if plain { "plain" } else { "yami" }.into();
+        self.reveal = if plain { "fade" } else { "dither" }.into();
+        self.glass = if plain { 1.0 } else { 0.55 };
+        self.icon_pixel = !plain;
+        if plain {
+            self.tray_pixel = false;
+        }
+        self.radius = -1;
+        for f in [&mut self.corners, &mut self.shadow, &mut self.style_icons, &mut self.style_stroke, &mut self.style_gauges, &mut self.style_bevel] {
+            f.clear();
+        }
+        // пустой шрифт шелла и модулей у гладкого вида и так системный (font_family)
+        for f in [&mut self.font_shell, &mut self.font_files, &mut self.font_view] {
+            if f == "sans" || yami_px::font::is_pixel_family(f) {
+                f.clear();
+            }
+        }
+        if plain && (self.font_ui.is_empty() || yami_px::font::is_pixel_family(&self.font_ui)) {
+            self.font_ui = "sans".into();
+        } else if !plain && self.font_ui == "sans" {
+            self.font_ui.clear();
+        }
+        match (plain, self.cursor.as_str()) {
+            (true, "yami" | "") => self.cursor = "system".into(),
+            (false, "system") => self.cursor = "yami".into(),
+            _ => {}
+        }
+        // углы окон — в тон панелям
+        match (plain, self.win_radius) {
+            (true, 0) => self.win_radius = 8,
+            (false, 8) => self.win_radius = 0,
+            _ => {}
+        }
     }
 
     /// цвета шелла из этих настроек (тем же разбором, что у модулей), без перекраски чего бы то ни было
@@ -2100,6 +2189,27 @@ mod tests {
         s.migrate(raw);
         s.migrate_seps();
         s
+    }
+
+    #[test]
+    fn the_style_switch_keeps_own_fonts_and_cursor_and_comes_back() {
+        let d = Settings::default();
+        let mut s = d.clone();
+        s.set_plain(true);
+        assert_eq!((s.preset.as_str(), s.font_ui.as_str(), s.icon_pixel), ("plain", "sans", false));
+        s.set_plain(false);
+        assert_eq!((s.preset == d.preset, s.win_radius == d.win_radius, s.icon_pixel), (true, true, true));
+        // своё не трогается, а значения для модулей пишутся, только когда заданы
+        s.font_shell = "Inter".into();
+        s.font_ui = "Inter".into();
+        s.cursor = "Breeze".into();
+        s.set_plain(true);
+        assert_eq!((s.font_shell.as_str(), s.font_ui.as_str(), s.cursor.as_str()), ("Inter", "Inter", "Breeze"));
+        assert!(s.style_value().get("smooth").is_none());
+        s.style_icons = "pixel".into();
+        s.style_stroke = "bold".into();
+        let v = s.style_value();
+        assert_eq!((v["smooth"].as_bool(), v["stroke"].as_i64()), (Some(false), Some(18)));
     }
 
     #[test]

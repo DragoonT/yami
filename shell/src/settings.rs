@@ -15,6 +15,22 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use std::time::Instant;
 
 pub const SIZE: (i32, i32) = (860, 620);
+/// меньше этого не бывает; уже обычной ширины — только на узком экране: подписи начинают обрезаться
+pub const MIN: (i32, i32) = (760, 400);
+/// запас поверхности над окном: на столько оно поднимается, открываясь (render.rs)
+pub const RISE: i32 = 12;
+
+/// размер окна: заданный или обычный, но не больше экрана (масштаб 2 на 1080p — это 960×540)
+pub fn size(set: &crate::config::Settings, screen: (i32, i32)) -> (i32, i32) {
+    let one = |own: i32, usual: i32, min: i32, room: i32| (if own > 0 { own } else { usual }).min(room).max(min);
+    (one(set.settings_w, SIZE.0, MIN.0, screen.0 - 16), one(set.settings_h, SIZE.1, MIN.1, screen.1 - 2 * RISE))
+}
+
+/// сторона окна под курсором: чётная, у обычного размера липнет к нему, не шире места на экране
+pub fn stretch(want: i32, usual: i32, min: i32, room: i32) -> i32 {
+    let v = if (want - usual).abs() <= 8 { usual } else { want / 2 * 2 };
+    v.min(room / 2 * 2).max(min)
+}
 const SIDE_W: i32 = 176;
 const SEARCH_H: i32 = 40;
 const ROW_H: i32 = 26;
@@ -88,7 +104,7 @@ pub const GROUPS: &[(&str, &[Page])] = &[
                 name: "стиль",
                 icon: "eye",
                 tabs: &[
-                    tab("look", "вид", "eye", "пиксельность пиксели лёгкий режим слабый тормозит виртуалка развёртка размытие углы тень радиус pixel pixelation lite slow lag vm scanlines blur corners shadow radius visual aparência pixels pixelização leve lento desfoque cantos sombra", tab_look), // i18n-ok
+                    tab("look", "вид", "eye", "пиксельность пиксели лёгкий режим слабый тормозит виртуалка развёртка размытие углы тень радиус pixel pixelation lite slow lag vm scanlines blur corners shadow radius размер ширина окон size width visual aparência pixels pixelização leve lento desfoque cantos sombra", tab_look), // i18n-ok
                     tab("icons", "значки", "grid", "значки иконки набор пиксельные окраска обводка клетка курсор удалить icons icon set pixel tint colour outline cell cursor remove ícones conjunto cor contorno célula cursor remover", tab_icons), // i18n-ok
                     tab("anim", "анимации", "spark", "анимации появление закрытие скорость длительность узор дизеринг развёртка шум диагональ блоки плавно сразу движение animations reveal open close speed duration pattern dither fade motion animações abrir fechar velocidade duração padrão movimento", crate::animtab::tab), // i18n-ok
                     tab("fonts", "шрифты", "text", "шрифт размер браузер fonts size browser fonte fontes tamanho navegador", crate::fonttab::tab), // i18n-ok
@@ -212,9 +228,9 @@ pub const GROUPS: &[(&str, &[Page])] = &[
             Page {
                 id: "updates",
                 name: "обновления",
-                icon: "down",
+                icon: "download",
                 tabs: &[
-                    tab("updates", "версия", "down", "обновления версия откат updates version rollback atualizações atualizar versão reverter", crate::update::tab), // i18n-ok
+                    tab("updates", "версия", "download", "обновления версия откат updates version rollback atualizações atualizar versão reverter", crate::update::tab), // i18n-ok
                     tab("news", "что нового", "text", "что нового изменения список выпуск версия история changelog news release changes history novidades mudanças versão histórico", crate::newstab::tab), // i18n-ok
                     tab("backups", "копии", "save", "копии резервные бэкап сохранить вернуть восстановить экспорт импорт файл настройки backups backup save restore export import file settings cópias backup salvar restaurar exportar importar arquivo configurações", crate::backups::tab), // i18n-ok
                     tab("logs", "журнал", "menu", "журнал лог логи ошибки отладка падение диагностика log logs errors debug crash diagnostics journal registro registros erros depuração falha diagnóstico", crate::logtab::tab), // i18n-ok
@@ -274,9 +290,9 @@ fn strip_of(st: &State) -> Vec<&'static Tab> {
     page_of(st.stab).map(|p| p.tabs.iter().filter(|t| t.id == st.stab || show_tab(st, t.id, false)).collect()).unwrap_or_default()
 }
 
-/// высота видимой части вкладки (для `shot settings:ВКЛАДКА-end`: прокрутить до низа)
+/// высота видимой части вкладки с прошлого кадра
 pub fn view_h(st: &State) -> i32 {
-    body_rect(SIZE.0, SIZE.1, SIDE_W, strip_of(st).len() > 1).h
+    st.sview_h.get()
 }
 
 const FOOT_H: i32 = 34;
@@ -312,16 +328,58 @@ pub fn scroll_of(st: &State) -> i32 {
     }
 }
 
-/// полоса прокрутки: клетки дорожки и бегунок
-pub(crate) fn scrollbar(ui: &mut Ui, r: R, view: i32, full: i32, at: i32) {
+/// бегунок: высота и отступ от верха дорожки
+fn thumb(h: i32, view: i32, full: i32, at: i32) -> (i32, i32) {
+    let max = (full - view).max(1);
+    let th = (h * view / full.max(1)).max(18).min(h);
+    (th, (h - th) * at.clamp(0, max) / max)
+}
+
+/// куда прокрутить, когда бегунок тащат: схватили за него самого — он не прыгает под курсор,
+/// щёлкнули по дорожке — встаёт под курсор серединой. y0 — где нажали, y — где курсор (от верха дорожки)
+fn thumb_drag(h: i32, view: i32, full: i32, start: i32, y0: f64, y: f64) -> i32 {
+    let max = (full - view).max(0);
+    let (th, ty) = thumb(h, view, full, start);
+    let held = y0 - ty as f64;
+    let grab = if (0.0..=th as f64).contains(&held) { held } else { th as f64 / 2.0 };
+    let run = (h - th).max(1) as f64;
+    ((y - grab) / run * max as f64).round().clamp(0.0, max as f64) as i32
+}
+
+/// полоса прокрутки: клетки дорожки и бегунок; k — что листает (Act::SBar)
+pub(crate) fn scrollbar(ui: &mut Ui, r: R, view: i32, full: i32, at: i32, k: u8) {
     let t = ui.t;
-    if full <= view {
+    if full <= view || view <= 0 {
         return;
     }
+    // ловит шире, чем нарисовано: в 4 px не прицелиться
+    let grip = R::new(r.x - 3, r.y, 11, r.h);
     ui.cv.fill(R::new(r.x + 1, r.y, 2, r.h), t.border.alpha(0.5));
-    let th = (r.h * view / full).max(18);
-    let ty = r.y + (r.h - th) * at / (full - view).max(1);
-    ui.cv.fill(R::new(r.x, ty, 4, th), t.red);
+    let (th, ty) = thumb(r.h, view, full, at);
+    let hot = ui.hover(grip);
+    ui.cv.plate(R::new(r.x, r.y + ty, 4, th), if hot { t.ember } else { t.red });
+    ui.zone(grip, Act::SBar(k), Cur::Default);
+}
+
+/// полоса вкладки, которая листает себя сама (клавиши)
+pub(crate) fn own_bar(ui: &mut Ui, st: &State, x: i32, body: R) {
+    let k = &st.keys;
+    let h = k.view.get().min(body.h);
+    scrollbar(ui, R::new(x, body.bottom() - h, 4, h), k.view.get(), k.full.get(), k.scroll, 2);
+}
+
+/// края окна, за которые меняют размер, и уголок из точек
+pub(crate) fn edges(ui: &mut Ui, fr: R, w: i32, h: i32) {
+    ui.zone(R::new(fr.right() - 2, 31, w - fr.right() + 2, h - 31), Act::MSize(1), Cur::Resize);
+    ui.zone(R::new(0, fr.bottom() - 2, w, h - fr.bottom() + 2), Act::MSize(2), Cur::Resize);
+    let grip = R::new(fr.right() - 14, fr.bottom() - 14, w - fr.right() + 14, h - fr.bottom() + 14);
+    let c = if ui.hover(grip) { ui.t.red } else { ui.t.text_faint.alpha(0.6) };
+    for d in 0..3 {
+        for k in 0..=d {
+            ui.cv.fill(R::new(fr.right() - 6 - k * 4, fr.bottom() - 6 - (d - k) * 4, 2, 2), c);
+        }
+    }
+    ui.zone(grip, Act::MSize(3), Cur::Resize);
 }
 
 pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
@@ -380,7 +438,8 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let side_full = y + st.stab_scroll - list.y;
     st.stab_h.set(side_full);
     ui.cv.pop_clip();
-    scrollbar(ui, R::new(list.right() - 5, list.y + 2, 4, list.h - 4), list.h, side_full, st.stab_scroll);
+    scrollbar(ui, R::new(list.right() - 5, list.y + 2, 4, list.h - 4), list.h, side_full, st.stab_scroll, 1);
+    st.stab_view.set(list.h);
     if has_foot {
         let fy = list.bottom();
         ui.cv.fill(R::new(side.x + 8, fy, side.w - 16, 1), t.border.alpha(0.5));
@@ -395,7 +454,10 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         ui.cv.push_clip(R::new(body.x - 4, body.y - 4, body.w + 8, body.h + 8));
         let full = crate::setsearch::draw(ui, st, body, &q);
         st.sscroll_h.set(full);
+        st.sview_h.set(body.h);
         ui.cv.pop_clip();
+        scrollbar(ui, R::new(body.right() + 18, body.y, 4, body.h), body.h, full, scroll_of(st), 0);
+        edges(ui, fr, w, h);
         return;
     }
     let tabs = strip_of(st);
@@ -415,7 +477,13 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let full = if tb.own_scroll { body.h } else { ui.cv.reach.saturating_add(off + 12 - body.y).max(body.h) };
     st.sscroll_h.set(full);
     ui.cv.pop_clip();
-    scrollbar(ui, R::new(body.right() + 18, body.y, 4, body.h), body.h, full, off);
+    st.sview_h.set(body.h);
+    if tb.own_scroll {
+        own_bar(ui, st, body.right() + 18, body);
+    } else {
+        scrollbar(ui, R::new(body.right() + 18, body.y, 4, body.h), body.h, full, off, 0);
+    }
+    edges(ui, fr, w, h);
 }
 
 /// клетка рисунка вкладок — как у значков 7×7
@@ -479,18 +547,23 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
         if on {
             let fill = t.panel.lerp_rgb(t.red, 0.16);
             // тень вправо, рамка, начинка до самого содержимого
-            ui.cv.fill(R::new(f.right(), f.y + 3 * PX2, PX2, f.h - 3 * PX2), C(0xff000000).alpha(0.35));
-            tab_shape(ui, f, t.red);
-            tab_shape(ui, R::new(f.x + PX2, f.y + PX2, f.w - 2 * PX2, f.h), fill);
-            // градиент клетками: под рамкой через одну, ниже через три — и гаснет; от середины, чтобы у обоих
-            // краёв обрывался одинаково
-            for (row, step) in [(0, 2), (1, 4)] {
-                let y = f.y + (2 + row) * PX2;
-                let from = (2 + row) * PX2;
-                let mut dx = from + (f.w - 2 * from - PX2) % (step * PX2) / 2 / PX2 * PX2;
-                while dx <= f.w - from - PX2 {
-                    ui.cv.fill(R::new(f.x + dx, y, PX2, PX2), t.red.alpha(if row == 0 { 0.55 } else { 0.4 }));
-                    dx += step * PX2;
+            if ui.cv.style.smooth {
+                tab_shape(ui, f, t.red.alpha(0.75));
+                tab_shape(ui, R::new(f.x + 1, f.y + 1, f.w - 2, f.h), fill);
+            } else {
+                ui.cv.fill(R::new(f.right(), f.y + 3 * PX2, PX2, f.h - 3 * PX2), C(0xff000000).alpha(0.35));
+                tab_shape(ui, f, t.red);
+                tab_shape(ui, R::new(f.x + PX2, f.y + PX2, f.w - 2 * PX2, f.h), fill);
+                // градиент клетками: под рамкой через одну, ниже через три — и гаснет; от середины, чтобы у обоих
+                // краёв обрывался одинаково
+                for (row, step) in [(0, 2), (1, 4)] {
+                    let y = f.y + (2 + row) * PX2;
+                    let from = (2 + row) * PX2;
+                    let mut dx = from + (f.w - 2 * from - PX2) % (step * PX2) / 2 / PX2 * PX2;
+                    while dx <= f.w - from - PX2 {
+                        ui.cv.fill(R::new(f.x + dx, y, PX2, PX2), t.red.alpha(if row == 0 { 0.55 } else { 0.4 }));
+                        dx += step * PX2;
+                    }
                 }
             }
         } else {
@@ -515,10 +588,10 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
 impl App {
     /// колесо над вкладкой: листать, если есть куда (true — пролистали)
     pub fn settings_scroll(&mut self, d: i32) -> bool {
-        let (w, h) = SIZE;
-        let (view, own) = match &self.st.welcome {
-            Some(wz) => (crate::welcome::body_rect(wz, w, h).h, wz.own_scroll()),
-            None => (view_h(&self.st), find(self.st.stab).is_some_and(|t| t.own_scroll) && self.st.set_search.text.is_empty()),
+        let view = view_h(&self.st);
+        let own = match &self.st.welcome {
+            Some(wz) => wz.own_scroll(),
+            None => find(self.st.stab).is_some_and(|t| t.own_scroll) && self.st.set_search.text.is_empty(),
         };
         let max = (self.st.sscroll_h.get() - view).max(0);
         if max == 0 || own {
@@ -533,10 +606,54 @@ impl App {
         true
     }
 
+    /// прокрутка, которой управляет ползунок k: сдвиг, видимая высота, вся высота
+    pub fn scroll_state(&self, k: u8) -> (i32, i32, i32) {
+        let st = &self.st;
+        match k {
+            1 => (st.stab_scroll, st.stab_view.get(), st.stab_h.get()),
+            2 => (st.keys.scroll, st.keys.view.get(), st.keys.full.get()),
+            _ => (scroll_of(st), view_h(st), st.sscroll_h.get()),
+        }
+    }
+
+    fn scroll_to(&mut self, k: u8, at: i32) {
+        match k {
+            1 => self.st.stab_scroll = at,
+            2 => self.st.keys.scroll = at,
+            _ => {
+                self.st.sscroll = (at, self.st.stab);
+                if at == 0 {
+                    self.logs_top();
+                }
+            }
+        }
+        self.dirty(&SKind::Modal);
+    }
+
+    /// тащат ползунок прокрутки: start — сдвиг при нажатии, y0 — где нажали, y — где курсор
+    pub fn scroll_drag(&mut self, k: u8, track: R, start: i32, y0: f64, y: f64) {
+        let (now, view, full) = self.scroll_state(k);
+        let top = track.y as f64;
+        let at = thumb_drag(track.h, view, full, start, y0 - top, y - top);
+        if at != now {
+            self.scroll_to(k, at);
+        }
+    }
+
+    /// окно стало больше: прокрученное не остаётся за концом содержимого
+    pub fn scroll_rein(&mut self) {
+        for k in 0..3 {
+            let (at, view, full) = self.scroll_state(k);
+            let max = (full - view).max(0);
+            if at > max {
+                self.scroll_to(k, max);
+            }
+        }
+    }
+
     /// колесо над списком вкладок
     pub fn settings_side_scroll(&mut self, d: i32) {
-        let h = SIZE.1;
-        let max = (self.st.stab_h.get() - list_rect(h, SIDE_W, self.st.mods_here.has_hidden_hw()).h).max(0);
+        let max = (self.st.stab_h.get() - self.st.stab_view.get()).max(0);
         self.st.stab_scroll = (self.st.stab_scroll + d * WHEEL).clamp(0, max);
         self.dirty(&SKind::Modal);
     }
@@ -545,7 +662,7 @@ impl App {
 pub fn title(ui: &mut Ui, x: i32, y: i32, w: i32, s: &str) -> i32 {
     ui.note(s, "", R::new(x, y, w, 24));
     let t = ui.t;
-    ui.cv.fill(R::new(x, y + 7, 6, 6), t.red);
+    ui.cv.dot_mark(R::new(x, y + 7, 6, 6), t.red);
     ui.text_in(PX, R::new(x + 14, y, w - 14, 20), s, t.text);
     ui.cv.fill(R::new(x, y + 24, w, 1), t.border);
     y + 34
@@ -857,5 +974,47 @@ impl App {
         if self.st.modal == Some(Modal::Settings) {
             self.dirty(&SKind::Modal);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// бегунок: схваченный не прыгает, щелчок по дорожке ставит его под курсор, края — до упора
+    #[test]
+    fn the_scroll_thumb_follows_the_pointer() {
+        let (h, view, full) = (500, 500, 1500);
+        assert_eq!(thumb(h, view, full, 400), (166, 133));
+        // нажали и не сдвинули: прокрутка та же (с точностью до пикселя бегунка)
+        assert!((thumb_drag(h, view, full, 400, 150.0, 150.0) - 400).abs() <= 3);
+        assert_eq!(thumb_drag(h, view, full, 400, 150.0, 5000.0), 1000);
+        assert_eq!(thumb_drag(h, view, full, 400, 150.0, -5000.0), 0);
+        // мимо бегунка: его середина встаёт под курсор
+        let at = thumb_drag(h, view, full, 0, 400.0, 400.0);
+        let (th, ty) = thumb(h, view, full, at);
+        assert!((ty + th / 2 - 400).abs() <= 1, "{ty}");
+        // листать нечего и сдвиг за концом — без деления на ноль и вылета за дорожку
+        assert_eq!(thumb_drag(h, 500, 300, 0, 10.0, 90.0), 0);
+        let (th, ty) = thumb(h, view, full, 9999);
+        assert_eq!(th + ty, h);
+    }
+
+    /// размер окна: обычный, свой, экран меньше окна (1080p с масштабом 2)
+    #[test]
+    fn the_window_size_fits_the_screen_and_sticks_to_the_usual() {
+        let mut s = crate::config::Settings::default();
+        assert_eq!(size(&s, (1920, 1080)), SIZE);
+        assert_eq!(size(&s, (960, 540)), (860, 516));
+        (s.settings_w, s.settings_h) = (1300, 900);
+        assert_eq!(size(&s, (3840, 2160)), (1300, 900));
+        assert_eq!(size(&s, (1280, 720)), (1264, 696));
+        assert_eq!(stretch(866, SIZE.0, MIN.0, 1900), 860);
+        assert_eq!(stretch(1001, SIZE.0, MIN.0, 1900), 1000);
+        assert_eq!(stretch(10, SIZE.0, SIZE.0, 1900), SIZE.0);
+        assert_eq!(stretch(5000, SIZE.0, MIN.0, 1391), 1390);
+        (s.settings_w, s.settings_h) = (5, 99999);
+        s.sanitize();
+        assert_eq!((s.settings_w, s.settings_h), (860, 1600));
     }
 }

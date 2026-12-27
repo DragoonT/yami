@@ -52,12 +52,15 @@ impl App {
         }
         let out = self.focus_out();
         let (w, h) = match m {
-            Modal::Launcher => launcher::SIZE,
+            Modal::Launcher => self.st.launcher.fit(&self.st.set, self.output_size(&out)),
             Modal::Emoji => crate::emoji::SIZE,
             Modal::Power => crate::power::SIZE,
-            Modal::Settings => crate::settings::SIZE,
+            Modal::Settings => crate::settings::size(&self.st.set, self.output_size(&out)),
             Modal::Reply => crate::reply::SIZE,
-            Modal::Walls => crate::walls::SIZE,
+            Modal::Walls => {
+                self.st.walls.grid = crate::walls::Grid::fit(&self.st.set, self.output_size(&out));
+                self.st.walls.grid.size()
+            }
             Modal::MaskEdit => (0, 0),
         };
         self.st.modal = Some(m);
@@ -116,13 +119,70 @@ impl App {
         let max_x = (ow - 80).max(min_x);
         let nx = (start.0 + dx.round() as i32).clamp(min_x, max_x);
         let ny = (start.1 + dy.round() as i32).clamp(0, (oh - 40).max(0));
-        if at.is_none() {
+        self.modal_pin(sid, nx, ny);
+    }
+
+    /// окно стоит левым верхним углом в (x, y), а не по центру экрана
+    fn modal_pin(&mut self, sid: u32, x: i32, y: i32) {
+        if self.modal_at.is_none_or(|m| m.0 != sid) {
             if let Some(s) = self.surfs.get(&sid) {
                 s.layer.set_anchor(Anchor::TOP | Anchor::LEFT);
             }
         }
-        self.modal_at = Some((sid, (nx, ny)));
-        self.move_surface(sid, nx, ny);
+        self.modal_at = Some((sid, (x, y)));
+        self.move_surface(sid, x, y);
+    }
+
+    /// тащим край или угол окна настроек: левый верхний угол стоит на месте, окно не выходит за экран
+    pub fn modal_resize(&mut self, sid: u32, side: u8, start: (i32, i32), dx: f64, dy: f64) {
+        use crate::settings::{MIN, RISE, SIZE};
+        let Some((w, h, out)) = self.surfs.get(&sid).map(|s| (s.w, s.h, s.output.clone())) else { return };
+        let (ow, oh) = self.output_size(&out);
+        let (x, y) = self.modal_at.filter(|m| m.0 == sid).map_or(((ow - w) / 2, (oh - h) / 2), |m| m.1);
+        let step = |on: bool, from: i32, d: f64, usual: i32, min: i32, room: i32| {
+            if on {
+                crate::settings::stretch(from + d.round() as i32, usual, min, room)
+            } else {
+                from
+            }
+        };
+        let nw = step(side & 1 != 0, start.0, dx, SIZE.0, SIZE.0.min(start.0), ow - x);
+        let nh = step(side & 2 != 0, start.1, dy, SIZE.1, MIN.1, oh - y - RISE);
+        if (nw, nh + RISE) == (w, h) {
+            return;
+        }
+        self.modal_pin(sid, x, y);
+        if let Some(s) = self.surfs.get_mut(&sid) {
+            s.layer.set_size(nw as u32, (nh + RISE) as u32);
+            s.layer.commit();
+        }
+        self.scroll_rein();
+    }
+
+    /// окну настроек — обычный размер, по центру экрана
+    pub fn modal_usual(&mut self) {
+        let Some((sid, out)) = self.surfs.iter().find(|(_, s)| s.kind == SKind::Modal && !s.closing).map(|(id, s)| (*id, s.output.clone())) else { return };
+        let ((w, h), (ow, oh)) = (crate::settings::size(&self.st.set, self.output_size(&out)), self.output_size(&out));
+        self.modal_pin(sid, (ow - w) / 2, (oh - h - crate::settings::RISE) / 2);
+        if let Some(s) = self.surfs.get_mut(&sid) {
+            s.layer.set_size(w as u32, (h + crate::settings::RISE) as u32);
+            s.layer.commit();
+        }
+        self.scroll_rein();
+    }
+
+    /// край отпустили: размер запоминается (обычный — нулём), прокрутка не остаётся за концом вкладки
+    pub fn modal_resized(&mut self, sid: u32, side: u8) {
+        let Some((w, h)) = self.surfs.get(&sid).map(|s| (s.w, s.h - crate::settings::RISE)) else { return };
+        let keep = |v: i32, usual: i32| if v == usual { 0 } else { v };
+        // только ту сторону, которую тянули: другая могла быть урезана экраном
+        if side & 1 != 0 {
+            self.st.set.settings_w = keep(w, crate::settings::SIZE.0);
+        }
+        if side & 2 != 0 {
+            self.st.set.settings_h = keep(h, crate::settings::SIZE.1);
+        }
+        self.scroll_rein();
     }
 
     /// все клавиши — шеллу (запись сочетания): niri не ловит свои бинды, пока фокус у настроек

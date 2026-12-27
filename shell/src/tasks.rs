@@ -90,7 +90,7 @@ pub fn draw(ui: &mut Ui, st: &State, b: R) {
         let sure = st.tasks.sure.as_deref() == Some(k.name.as_str());
         let keep = KEEP.contains(&k.name.as_str());
         if ui.hover(r) {
-            ui.cv.fill(r, t.surface);
+            ui.cv.plate(r, t.surface);
         }
         // имя программы не переводим
         ui.cv.text_in(ui.f, PX, R::new(r.x + 6, r.y, r.w - 236, r.h), &k.name, if keep { t.text_dim } else { t.text });

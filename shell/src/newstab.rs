@@ -260,7 +260,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         ui.cv.pxbox(r, &BoxStyle::new(if on { t.blood } else if hov { t.surface_hi } else { t.surface }, if on || hov || new { t.red } else { t.border }).bevel(true));
         let c = if on { crate::theme::contrast_fg(t.blood) } else if hov { t.text_hi } else { t.text_dim };
         if new {
-            ui.cv.icon("down", r.x + 8, r.cy() - 7, 2, if on { c } else { t.red });
+            ui.cv.icon("download", r.x + 8, r.cy() - 7, 2, if on { c } else { t.red });
         }
         ui.cv.text_in(ui.f, PX, R::new(r.x + if new { 28 } else { 10 }, r.y, w, r.h), &name, c);
         ui.zone(r, Act::News(NewsAct::Version(i)), Cur::Pointer);
@@ -358,7 +358,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
 fn offered(ui: &mut Ui, b: R, mut y: i32, f: &crate::update::Info) {
     let t = ui.t;
     ui.cv.text(ui.f, font::px(24), b.x, y, &format!("yami {}", f.latest), t.text_hi);
-    ui.button(R::new(b.right() - 150, y, 150, 28), "к обновлению", "down", crate::ui::Tone::Primary, false, true, Act::STab("updates"));
+    ui.button(R::new(b.right() - 150, y, 150, 28), "к обновлению", "download", crate::ui::Tone::Primary, false, true, Act::STab("updates"));
     y += 48;
     for n in f.notes() {
         ui.cv.icon("plus", b.x + 6, y + 2, 2, t.red);

@@ -696,7 +696,7 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
                 let sa = (tm.sec as f32 * 6.0 - 90.0).to_radians();
                 px_line(ui, cx, cy, cx + (sa.cos() * rad as f32 * 0.85).round() as i32, cy + (sa.sin() * rad as f32 * 0.85).round() as i32, 2, t.ember);
             }
-            ui.cv.fill(R::new(cx - 3, cy - 3, 6, 6), c);
+            ui.cv.dot_mark(R::new(cx - 3, cy - 3, 6, 6), c);
             if w.date && inner.w > side + 64 {
                 let tx = if w.align == "right" { inner.x } else { cx + side / 2 + 12 };
                 let tw = (inner.w - side - 12).max(40);

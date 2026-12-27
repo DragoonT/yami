@@ -76,6 +76,10 @@ pub enum Act {
     /// колесо над содержимым вкладки и над списком вкладок
     SScroll,
     SSideScroll,
+    /// ползунок прокрутки: 0 — вкладка, 1 — список вкладок, 2 — список клавиш
+    SBar(u8),
+    /// размер окна настроек за край: 1 — правый, 2 — нижний, 3 — угол
+    MSize(u8),
     SPreset(usize),
     SBool(&'static str),
     /// плитка выбора в настройках дока (dockset.rs): ключ и значение
@@ -318,7 +322,7 @@ pub enum Act {
 
 impl Act {
     pub fn is_drag(&self) -> bool {
-        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DeskName | Act::DockItem(_))
+        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::MSize(_) | Act::SBar(_) | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DeskName | Act::DockItem(_))
     }
 }
 

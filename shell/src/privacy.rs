@@ -68,7 +68,7 @@ pub fn popup_h(st: &State) -> i32 {
 /// строка: значок, что, кто; горит — цветом тревоги
 fn row(ui: &mut Ui, r: R, icon: &str, what: &str, who: &str, on: bool) {
     let t = ui.t;
-    ui.cv.fill(r, if on { t.surface_hi } else { t.surface });
+    ui.cv.plate(r, if on { t.surface_hi } else { t.surface });
     ui.cv.icon(icon, r.x + 10, r.y + 6, 2, if on { t.warn } else { t.text_faint });
     ui.text_in(PX, R::new(r.x + 34, r.y + 2, r.w - 150, 18), what, if on { t.text_hi } else { t.text_dim });
     ui.text_in(PX, R::new(r.x + 34, r.y + 20, r.w - 150, 18), who, t.text_faint);

@@ -466,7 +466,7 @@ impl App {
                     audio::set_stream(i, (s.vol + if up { 0.05 } else { -0.05 }).clamp(0.0, 1.0));
                 }
             }
-            Act::KeyScroll | Act::KeyRec(_) | Act::KeyReset(_) | Act::KeyDel(_) => self.keys_wheel(d),
+            Act::KeyScroll | Act::SBar(2) | Act::KeyRec(_) | Act::KeyReset(_) | Act::KeyDel(_) => self.keys_wheel(d),
             Act::Ws(_) | Act::WsAt(_) => self.ws_wheel(up),
             Act::PhoneSlot(w, i) => self.phone_slot(w, i, if up { -1 } else { 1 }),
             Act::SWs(k, _) if !matches!(k, "icons" | "scroll" | "rmb_move" | "blink" | "reset" | "labels_apply") => self.ws_set(k, if up { 1 } else { -1 }),

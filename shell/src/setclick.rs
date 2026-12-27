@@ -21,6 +21,11 @@ impl App {
         }
         let s = &mut self.st.set;
         match a {
+            Act::WPlain(plain) => {
+                if (s.preset == "plain") != *plain {
+                    self.settings_click(&Act::SCycle("preset"));
+                }
+            }
             Act::STab(id) => {
                 let id = crate::settings::find(id).map_or(*id, |t| t.id);
                 self.st.stab = id;
@@ -486,20 +491,38 @@ impl App {
                     s.reveal = cycle(&crate::config::REVEALS.map(|r| (r, "")), &s.reveal).into();
                     self.settings_changed();
                 }
-                // стиль тянет за собой то, что без него выглядит чужим: проявление, значки, матовость
+                // стиль тянет за собой всё, что без него выглядит чужим: значки, шрифты, курсор, проявление
                 "preset" => {
-                    let plain = s.preset != "plain";
-                    s.preset = if plain { "plain" } else { "yami" }.into();
-                    s.reveal = if plain { "fade" } else { "dither" }.into();
-                    s.icon_pixel = !plain;
-                    if plain {
-                        s.tray_pixel = false;
-                    }
-                    s.glass = if plain { 1.0 } else { 0.55 };
+                    let was = (s.font_ui.clone(), s.cursor.clone());
+                    s.set_plain(s.preset != "plain");
+                    self.look_pending.0 |= was.0 != s.font_ui;
+                    self.look_pending.1 |= was.1 != s.cursor;
                     self.settings_changed();
+                    self.look_apply();
                 }
                 "corners" => {
                     s.corners = cycle(&[("", ""), ("notch", ""), ("round", ""), ("square", "")], &s.corners).into();
+                    self.settings_changed();
+                }
+                "style_icons" => {
+                    s.style_icons = cycle(&[("", ""), ("pixel", ""), ("line", "")], &s.style_icons).into();
+                    self.settings_changed();
+                }
+                "style_stroke" => {
+                    s.style_stroke = cycle(&[("", ""), ("bold", ""), ("thin", "")], &s.style_stroke).into();
+                    self.settings_changed();
+                }
+                "style_gauges" => {
+                    s.style_gauges = cycle(&[("", ""), ("cells", ""), ("solid", "")], &s.style_gauges).into();
+                    self.settings_changed();
+                }
+                "settings_size" => {
+                    (s.settings_w, s.settings_h) = (0, 0);
+                    self.settings_changed();
+                    self.modal_usual();
+                }
+                "style_bevel" => {
+                    s.style_bevel = cycle(&[("", ""), ("on", ""), ("off", "")], &s.style_bevel).into();
                     self.settings_changed();
                 }
                 "touchpad_click_method" => {

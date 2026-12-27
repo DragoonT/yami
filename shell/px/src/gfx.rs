@@ -2,7 +2,6 @@
 // в других стилях (углы, тени, значки), решает style.rs.
 // Буфер — ARGB8888 с предумноженной альфой (как ждёт wl_shm), цвет C — обычный 0xAARRGGBB.
 
-use crate::Dist;
 use crate::font::{Fonts, Face};
 use crate::style::{Corners, Shadow, Style};
 use crate::theme::Theme;
@@ -950,28 +949,50 @@ impl<'a> Canvas<'a> {
             }
         }
     }
+
+    /// точка-маркер: в пиксельном виде квадрат, в гладком — круг
+    pub fn dot_mark(&mut self, r: R, c: C) {
+        if self.style.smooth { self.rounded(r, r.w.min(r.h) / 2, c) } else { self.fill(r, c) }
+    }
+
+    /// подложка строки списка: в гладком виде скруглена, как кнопка над ней
+    pub fn plate(&mut self, r: R, c: C) {
+        if self.style.smooth && self.style.corners == Corners::Round {
+            self.rounded(r, (self.style.radius as i32).min(r.h / 2), c)
+        } else {
+            self.fill(r, c)
+        }
+    }
+
+    /// отметка во флажке b: квадрат-«лампочка» или галочка
+    pub fn tick(&mut self, b: R, inset: i32, c: C) {
+        if self.style.smooth {
+            self.icon("check", b.x + (b.w - 7) / 2, b.y + (b.h - 7) / 2, 1, c);
+        } else {
+            self.fill(R::new(b.x + inset, b.y + inset, b.w - 2 * inset, b.h - 2 * inset), c);
+        }
+    }
+
     fn icon_smooth(&mut self, name: &str, x: i32, y: i32, cell: i32, c: C) {
         if cell <= 0 || cell > 64 {
             return;
         }
         let src = self.eff(c);
         let size = self.ml(7 * cell);
+        let key = (size, self.style.stroke);
         let (x, y, cl) = (self.mx(x + self.ox), self.my(y + self.oy), self.mr(self.clip));
         ICONS.with(|m| {
             let mut m = m.borrow_mut();
             // у экранов с дробным масштабом свои размеры; больше десятка разом — остатки прошлых
-            if m.len() > 12 && !m.contains_key(&size) {
+            if m.len() > 12 && !m.contains_key(&key) {
                 m.clear();
             }
-            let by_size = m.entry(size).or_default();
+            let by_size = m.entry(key).or_default();
             if by_size.len() > 256 {
                 by_size.clear();
             }
             if !by_size.contains_key(name) {
-                let cov = smooth_vector(name, size)
-                    .or_else(|| icon7(name).map(|rows| smooth_glyph(rows, size)))
-                    .unwrap_or_default();
-                by_size.insert(name.to_string(), cov);
+                by_size.insert(name.to_string(), crate::vicons::draw(name, size, key.1).unwrap_or_default());
             }
             let Some(cov) = by_size.get(name) else { return };
             if cov.len() != (size * size) as usize {
@@ -1527,6 +1548,9 @@ impl<'a> Canvas<'a> {
 
     /// пунктирный разделитель бара
     pub fn sep(&mut self, x: i32, cy: i32, c: C) {
+        if self.style.smooth {
+            return self.fill(R::new(x, cy - 8, 1, 16), c);
+        }
         for i in 0..4 {
             self.fill(R::new(x, cy - 8 + i * 4, 2, 2), c);
         }
@@ -1558,401 +1582,12 @@ pub fn scale_premul(p: u32, k: f32) -> u32 {
     m(24) | m(16) | m(8) | m(0)
 }
 
+/// имя значка → покрытие
+type Covers = std::collections::HashMap<String, Vec<u8>>;
+
 thread_local! {
     /// сглаженные значки: размер в физических пикселях → (имя → покрытие); поиск по &str без аллокации String на попадании
-    static ICONS: std::cell::RefCell<std::collections::HashMap<i32, std::collections::HashMap<String, Vec<u8>>>> = std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// битмап 7×7 → сглаженное покрытие: маска с запасом, размытие и порог (углы круглятся), затем
-/// усреднение до размера значка
-fn smooth_glyph(rows: &[&str; 7], size: i32) -> Vec<u8> {
-    const OVER: i32 = 4;
-    let size = size.max(1);
-    let cell = (size + 6) / 7;
-    let n = 7 * cell * OVER;
-    let mut mask = vec![0u8; (n * n) as usize];
-    for (j, row) in rows.iter().enumerate() {
-        for (i, ch) in row.bytes().enumerate() {
-            if ch != b'#' {
-                continue;
-            }
-            let (x0, y0) = (i as i32 * cell * OVER, j as i32 * cell * OVER);
-            for y in y0..y0 + cell * OVER {
-                let a = (y * n + x0) as usize;
-                mask[a..a + (cell * OVER) as usize].fill(1);
-            }
-        }
-    }
-    // сумма по окну (две суммы по осям: окно размером с треть клетки)
-    let rad = (cell * OVER / 3).max(1);
-    let wide = 2 * rad + 1;
-    let mut acc = vec![0u32; ((n + 1) * (n + 1)) as usize];
-    for y in 0..n {
-        let mut line = 0u32;
-        for x in 0..n {
-            line += mask[(y * n + x) as usize] as u32;
-            acc[((y + 1) * (n + 1) + x + 1) as usize] = acc[(y * (n + 1) + x + 1) as usize] + line;
-        }
-    }
-    let area = |x0: i32, y0: i32, x1: i32, y1: i32| -> u32 {
-        let (x0, y0, x1, y1) = (x0.clamp(0, n), y0.clamp(0, n), x1.clamp(0, n), y1.clamp(0, n));
-        let at = |x: i32, y: i32| acc[(y * (n + 1) + x) as usize];
-        at(x1, y1) + at(x0, y0) - at(x0, y1) - at(x1, y0)
-    };
-    // размер не кратен семи (дробный масштаб экрана): маска чуть крупнее, точки берутся пропорционально
-    let at = |v: i32| ((2 * v + 1) * n) / (2 * size * OVER);
-    let mut out = vec![0u8; (size * size) as usize];
-    for j in 0..size {
-        for i in 0..size {
-            let mut hit = 0;
-            for sy in 0..OVER {
-                for sx in 0..OVER {
-                    let (px, py) = (at(i * OVER + sx), at(j * OVER + sy));
-                    if area(px - rad, py - rad, px - rad + wide, py - rad + wide) * 2 >= (wide * wide) as u32 {
-                        hit += 1;
-                    }
-                }
-            }
-            out[(j * size + i) as usize] = (hit * 255 / (OVER * OVER)) as u8;
-        }
-    }
-    out
-}
-
-type SegFn<'a> = &'a dyn Fn(f32, f32, f32, f32, f32, f32) -> f32;
-type BoxFn<'a> = &'a dyn Fn(f32, f32, f32, f32, f32, f32, f32) -> f32;
-type SdfIcon = fn(f32, f32, SegFn<'_>, BoxFn<'_>) -> f32;
-
-/// гладкие векторные значки для нейтрального вида (#57): 4× суперсэмплинг по SDF, без пиксельной сетки
-fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
-    if !(7..=1024).contains(&size) {
-        return None;
-    }
-    let sd_seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| -> f32 {
-        let (pax, pay, bax, bay) = (px - ax, py - ay, bx - ax, by - ay);
-        let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay).max(1e-6)).clamp(0.0, 1.0);
-        (pax - bax * h).dist(pay - bay * h)
-    };
-    let sd_box = |px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32| -> f32 {
-        let qx = (px - cx).abs() - hx + r;
-        let qy = (py - cy).abs() - hy + r;
-        qx.max(0.0).dist(qy.max(0.0)) + qx.max(qy).min(0.0) - r
-    };
-    let eval: SdfIcon = match name {
-        "power" => |x, y, seg, _| {
-            let r = (x - 0.5).dist(y - 0.54);
-            let ring = (r - 0.34).abs() - 0.075;
-            let gap = if y < 0.48 && (x - 0.5).abs() < 0.16 { 1.0 } else { ring };
-            gap.min(seg(x, y, 0.5, 0.12, 0.5, 0.48) - 0.075)
-        },
-        "gear" => |x, y, _, _| {
-            let (dx, dy) = (x - 0.5, y - 0.5);
-            let r = dx.dist(dy);
-            let ang = dy.atan2(dx);
-            let teeth = 0.055 * (ang * 6.0).cos();
-            let outer = r - (0.37 + teeth);
-            let hole = 0.16 - r;
-            outer.max(hole)
-        },
-        "menu" => |x, y, seg, _| {
-            seg(x, y, 0.14, 0.24, 0.86, 0.24)
-                .min(seg(x, y, 0.14, 0.50, 0.86, 0.50))
-                .min(seg(x, y, 0.14, 0.76, 0.86, 0.76))
-                - 0.068
-        },
-        "search" => |x, y, seg, _| {
-            let ring = ((x - 0.42).dist(y - 0.42) - 0.24).abs() - 0.07;
-            ring.min(seg(x, y, 0.60, 0.60, 0.86, 0.86) - 0.075)
-        },
-        "close" => |x, y, seg, _| seg(x, y, 0.20, 0.20, 0.80, 0.80).min(seg(x, y, 0.80, 0.20, 0.20, 0.80)) - 0.075,
-        "check" => |x, y, seg, _| seg(x, y, 0.16, 0.54, 0.40, 0.78).min(seg(x, y, 0.40, 0.78, 0.84, 0.24)) - 0.08,
-        "plus" => |x, y, seg, _| seg(x, y, 0.5, 0.16, 0.5, 0.84).min(seg(x, y, 0.16, 0.5, 0.84, 0.5)) - 0.075,
-        "sun" => |x, y, seg, _| {
-            let mut d = (x - 0.5).dist(y - 0.5) - 0.20;
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let (c, s) = (a.cos(), a.sin());
-                d = d.min(seg(x, y, 0.5 + c * 0.30, 0.5 + s * 0.30, 0.5 + c * 0.44, 0.5 + s * 0.44) - 0.055);
-            }
-            d
-        },
-        "moon" => |x, y, _, _| {
-            let a = (x - 0.48).dist(y - 0.50) - 0.34;
-            let b = 0.29 - (x - 0.64).dist(y - 0.40);
-            a.max(b)
-        },
-        "lock" => |x, y, _, bx| {
-            let body = bx(x, y, 0.5, 0.66, 0.32, 0.22, 0.07);
-            let sh = (((x - 0.5).dist(y - 0.38) - 0.19).abs() - 0.065).max(y - 0.48);
-            body.min(sh)
-        },
-        "up" => |x, y, seg, _| seg(x, y, 0.20, 0.66, 0.50, 0.34).min(seg(x, y, 0.50, 0.34, 0.80, 0.66)) - 0.075,
-        "down" => |x, y, seg, _| seg(x, y, 0.20, 0.34, 0.50, 0.66).min(seg(x, y, 0.50, 0.66, 0.80, 0.34)) - 0.075,
-        "left" => |x, y, seg, _| seg(x, y, 0.66, 0.20, 0.34, 0.50).min(seg(x, y, 0.34, 0.50, 0.66, 0.80)) - 0.075,
-        "right" => |x, y, seg, _| seg(x, y, 0.34, 0.20, 0.66, 0.50).min(seg(x, y, 0.66, 0.50, 0.34, 0.80)) - 0.075,
-        "speaker" => |x, y, seg, _| {
-            let cone = seg(x, y, 0.22, 0.50, 0.48, 0.26).min(seg(x, y, 0.22, 0.50, 0.48, 0.74)).min(seg(x, y, 0.48, 0.26, 0.48, 0.74)) - 0.075;
-            let fill = if (0.20..=0.50).contains(&x) && (y - 0.5).abs() <= 0.14 + (x - 0.20).max(0.0) * 0.42 { -0.05 } else { cone };
-            let r = (x - 0.54).dist(y - 0.5);
-            let w1 = if x > 0.58 && (y - 0.5).abs() < (x - 0.52) * 1.1 { (r - 0.17).abs() - 0.055 } else { 1.0 };
-            let w2 = if x > 0.64 && (y - 0.5).abs() < (x - 0.52) * 1.2 { (r - 0.31).abs() - 0.055 } else { 1.0 };
-            fill.min(w1).min(w2)
-        },
-        "mute" => |x, y, seg, _| {
-            let cone: f32 = if (0.18..=0.48).contains(&x) && (y - 0.5).abs() <= 0.13 + (x - 0.18).max(0.0) * 0.42 { -0.05 } else { 1.0 };
-            let cross = seg(x, y, 0.58, 0.34, 0.84, 0.66).min(seg(x, y, 0.84, 0.34, 0.58, 0.66)) - 0.065;
-            cone.min(cross)
-        },
-        "wifi" => |x, y, _, _| {
-            let r = (x - 0.5).dist(y - 0.78);
-            let dot = r - 0.085;
-            let ang = (x - 0.5).abs() <= (0.78 - y) * 1.15 && y < 0.76;
-            let a1 = if ang { (r - 0.28).abs() - 0.058 } else { 1.0 };
-            let a2 = if ang { (r - 0.49).abs() - 0.058 } else { 1.0 };
-            dot.min(a1).min(a2)
-        },
-        "bell" => |x, y, seg, bx| {
-            let dome = ((x - 0.5).dist((y - 0.44) * 0.9) - 0.24).max(y - 0.62);
-            let brim = seg(x, y, 0.18, 0.66, 0.82, 0.66) - 0.06;
-            let clapper = (x - 0.5).dist(y - 0.80) - 0.08;
-            let body = bx(x, y, 0.5, 0.53, 0.24, 0.13, 0.04);
-            dome.min(body).min(brim).min(clapper)
-        },
-        "bellx" => |x, y, seg, bx| {
-            let dome = ((x - 0.5).dist((y - 0.44) * 0.9) - 0.23).max(y - 0.62);
-            let brim = seg(x, y, 0.20, 0.66, 0.80, 0.66) - 0.055;
-            let body = bx(x, y, 0.5, 0.53, 0.23, 0.12, 0.04);
-            let slash = seg(x, y, 0.16, 0.16, 0.84, 0.84) - 0.07;
-            dome.min(body).min(brim).min(slash)
-        },
-        "clock" => |x, y, seg, _| {
-            let ring = ((x - 0.5).dist(y - 0.5) - 0.36).abs() - 0.065;
-            let hands = seg(x, y, 0.5, 0.5, 0.5, 0.26).min(seg(x, y, 0.5, 0.5, 0.69, 0.56)) - 0.06;
-            ring.min(hands)
-        },
-        "eye" => |x, y, _, _| {
-            let upper = (x - 0.5).dist(y - 0.72) - 0.46;
-            let lower = (x - 0.5).dist(y - 0.28) - 0.46;
-            let almond = upper.max(lower);
-            let ring = almond.abs() - 0.06;
-            let pupil = (x - 0.5).dist(y - 0.5) - 0.13;
-            ring.min(pupil)
-        },
-        "eye_off" => |x, y, seg, _| {
-            let upper = (x - 0.5).dist(y - 0.72) - 0.46;
-            let lower = (x - 0.5).dist(y - 0.28) - 0.46;
-            let ring = upper.max(lower).abs() - 0.06;
-            let slash = seg(x, y, 0.16, 0.82, 0.84, 0.18) - 0.07;
-            ring.min(slash)
-        },
-        "play" => |x, y, _, _| {
-            let in_tri = (0.24..=0.82).contains(&x) && (y - 0.5).abs() <= (0.82 - x) * 0.56;
-            if in_tri { -0.05 } else { 0.05 }
-        },
-        "pause" => |x, y, _, bx| bx(x, y, 0.34, 0.5, 0.10, 0.30, 0.04).min(bx(x, y, 0.66, 0.5, 0.10, 0.30, 0.04)),
-        "folder" => |x, y, _, bx| bx(x, y, 0.5, 0.58, 0.36, 0.24, 0.07).min(bx(x, y, 0.32, 0.32, 0.18, 0.10, 0.05)),
-        "shield" => |x, y, _, bx| {
-            let top = bx(x, y, 0.5, 0.38, 0.30, 0.22, 0.06);
-            let bot = (x - 0.5).dist((y - 0.50) * 0.85) - 0.32;
-            top.min(bot.max(0.45 - y))
-        },
-        "rotate" | "reload" | "reboot" => |x, y, seg, _| {
-            let r = (x - 0.5).dist(y - 0.5);
-            let arc = ((r - 0.33).abs() - 0.065).max(if x > 0.55 && y < 0.45 { 0.1 } else { -1.0 });
-            let arr = seg(x, y, 0.58, 0.18, 0.78, 0.24).min(seg(x, y, 0.78, 0.24, 0.70, 0.42)) - 0.06;
-            arc.min(arr)
-        },
-        "bolt" => |x, y, seg, _| {
-            seg(x, y, 0.58, 0.12, 0.28, 0.52)
-                .min(seg(x, y, 0.28, 0.52, 0.54, 0.52))
-                .min(seg(x, y, 0.54, 0.52, 0.42, 0.88))
-                - 0.08
-        },
-        "bt" => |x, y, seg, _| {
-            seg(x, y, 0.48, 0.14, 0.48, 0.86)
-                .min(seg(x, y, 0.48, 0.14, 0.74, 0.32))
-                .min(seg(x, y, 0.74, 0.32, 0.26, 0.66))
-                .min(seg(x, y, 0.26, 0.34, 0.74, 0.68))
-                .min(seg(x, y, 0.74, 0.68, 0.48, 0.86))
-                - 0.062
-        },
-        "cloud" => |x, y, _, bx| {
-            let b = bx(x, y, 0.52, 0.62, 0.32, 0.16, 0.14);
-            let c1 = (x - 0.36).dist(y - 0.52) - 0.20;
-            let c2 = (x - 0.56).dist(y - 0.44) - 0.23;
-            b.min(c1).min(c2)
-        },
-        "music" => |x, y, seg, _| {
-            let n1 = (x - 0.32).dist(y - 0.74) - 0.12;
-            let n2 = (x - 0.70).dist(y - 0.66) - 0.12;
-            let s1 = seg(x, y, 0.42, 0.72, 0.42, 0.24) - 0.055;
-            let s2 = seg(x, y, 0.80, 0.64, 0.80, 0.18) - 0.055;
-            let bar = seg(x, y, 0.42, 0.24, 0.80, 0.18) - 0.068;
-            n1.min(n2).min(s1).min(s2).min(bar)
-        },
-        "dots" => |x, y, _, _| {
-            ((x - 0.22).dist(y - 0.5) - 0.10)
-                .min((x - 0.50).dist(y - 0.5) - 0.10)
-                .min((x - 0.78).dist(y - 0.5) - 0.10)
-        },
-        "user" => |x, y, _, _| {
-            let head = (x - 0.5).dist(y - 0.30) - 0.16;
-            let body = ((x - 0.5).dist((y - 0.84) * 0.85) - 0.34).max(y - 0.86);
-            head.min(body)
-        },
-        "screen" | "monitor" => |x, y, seg, bx| {
-            let frame = bx(x, y, 0.5, 0.42, 0.38, 0.26, 0.06).abs() - 0.055;
-            let stand = seg(x, y, 0.5, 0.68, 0.5, 0.84).min(seg(x, y, 0.30, 0.84, 0.70, 0.84)) - 0.06;
-            frame.min(stand)
-        },
-        "dropper" => |x, y, seg, _| (seg(x, y, 0.72, 0.28, 0.80, 0.20) - 0.13).min(seg(x, y, 0.50, 0.32, 0.68, 0.50) - 0.055).min((seg(x, y, 0.30, 0.70, 0.55, 0.45) - 0.10).abs() - 0.045),
-        "litter" => |x, y, seg, bx| {
-            let lid = seg(x, y, 0.20, 0.24, 0.80, 0.24).min(seg(x, y, 0.40, 0.16, 0.60, 0.16)) - 0.055;
-            let body = bx(x, y, 0.5, 0.56, 0.26, 0.28, 0.05).abs() - 0.055;
-            lid.min(body).min(bx(x, y, 0.5, 0.64, 0.14, 0.12, 0.02))
-        },
-        "trash" => |x, y, seg, bx| {
-            let lid = seg(x, y, 0.20, 0.24, 0.80, 0.24).min(seg(x, y, 0.40, 0.16, 0.60, 0.16)) - 0.055;
-            let body = bx(x, y, 0.5, 0.56, 0.26, 0.28, 0.05).abs() - 0.055;
-            lid.min(body)
-        },
-        "grid" => |x, y, _, bx| {
-            bx(x, y, 0.30, 0.30, 0.14, 0.14, 0.04)
-                .min(bx(x, y, 0.70, 0.30, 0.14, 0.14, 0.04))
-                .min(bx(x, y, 0.30, 0.70, 0.14, 0.14, 0.04))
-                .min(bx(x, y, 0.70, 0.70, 0.14, 0.14, 0.04))
-        },
-        "coffee" => |x, y, seg, bx| {
-            let cup = bx(x, y, 0.44, 0.56, 0.24, 0.24, 0.06);
-            let h = ((x - 0.70).dist(y - 0.54) - 0.12).abs() - 0.05;
-            let saucer = seg(x, y, 0.20, 0.84, 0.72, 0.84) - 0.05;
-            cup.min(h).min(saucer)
-        },
-        "phone" => |x, y, _, bx| {
-            let body = bx(x, y, 0.5, 0.5, 0.24, 0.38, 0.07).abs() - 0.055;
-            let dot = (x - 0.5).dist(y - 0.76) - 0.055;
-            body.min(dot)
-        },
-        "term" => |x, y, seg, bx| {
-            let frame = bx(x, y, 0.5, 0.5, 0.38, 0.32, 0.06).abs() - 0.05;
-            let gt = seg(x, y, 0.26, 0.38, 0.42, 0.50).min(seg(x, y, 0.42, 0.50, 0.26, 0.62)) - 0.055;
-            let bar = seg(x, y, 0.50, 0.62, 0.72, 0.62) - 0.055;
-            frame.min(gt).min(bar)
-        },
-        "min" => |x, y, seg, _| seg(x, y, 0.20, 0.50, 0.80, 0.50) - 0.075,
-        "max" => |x, y, _, bx| bx(x, y, 0.5, 0.5, 0.32, 0.32, 0.06).abs() - 0.06,
-        "restore" => |x, y, _, bx| {
-            let a = bx(x, y, 0.42, 0.58, 0.24, 0.24, 0.05).abs() - 0.055;
-            let b = bx(x, y, 0.58, 0.42, 0.24, 0.24, 0.05).abs() - 0.055;
-            let cut = bx(x, y, 0.42, 0.58, 0.20, 0.20, 0.04);
-            a.min(b.max(-cut))
-        },
-        "file" => |x, y, seg, bx| {
-            let body = bx(x, y, 0.5, 0.5, 0.28, 0.36, 0.05).abs() - 0.055;
-            let l1 = seg(x, y, 0.34, 0.46, 0.66, 0.46) - 0.045;
-            let l2 = seg(x, y, 0.34, 0.64, 0.58, 0.64) - 0.045;
-            body.min(l1).min(l2)
-        },
-        "sliders" => |x, y, seg, _| {
-            let l1 = seg(x, y, 0.14, 0.30, 0.86, 0.30) - 0.05;
-            let l2 = seg(x, y, 0.14, 0.70, 0.86, 0.70) - 0.05;
-            let k1 = (x - 0.36).dist(y - 0.30) - 0.12;
-            let k2 = (x - 0.64).dist(y - 0.70) - 0.12;
-            l1.min(l2).min(k1).min(k2)
-        },
-        "layers" => |x, y, seg, _| {
-            let top = seg(x, y, 0.50, 0.16, 0.84, 0.36)
-                .min(seg(x, y, 0.84, 0.36, 0.50, 0.56))
-                .min(seg(x, y, 0.50, 0.56, 0.16, 0.36))
-                .min(seg(x, y, 0.16, 0.36, 0.50, 0.16))
-                - 0.055;
-            let bot = seg(x, y, 0.16, 0.62, 0.50, 0.82).min(seg(x, y, 0.50, 0.82, 0.84, 0.62)) - 0.055;
-            top.min(bot)
-        },
-        "locate" => |x, y, seg, _| {
-            let ring = ((x - 0.5).dist(y - 0.5) - 0.26).abs() - 0.055;
-            let dot = (x - 0.5).dist(y - 0.5) - 0.09;
-            let ticks = seg(x, y, 0.5, 0.10, 0.5, 0.22)
-                .min(seg(x, y, 0.5, 0.78, 0.5, 0.90))
-                .min(seg(x, y, 0.10, 0.5, 0.22, 0.5))
-                .min(seg(x, y, 0.78, 0.5, 0.90, 0.5))
-                - 0.05;
-            ring.min(dot).min(ticks)
-        },
-        "undo" => |x, y, seg, _| {
-            let r = (x - 0.52).dist(y - 0.56);
-            let arc = ((r - 0.26).abs() - 0.06).max(if x < 0.45 && y < 0.52 { 0.1 } else { -1.0 });
-            let arr = seg(x, y, 0.20, 0.36, 0.42, 0.20).min(seg(x, y, 0.20, 0.36, 0.42, 0.52)) - 0.055;
-            arc.min(arr)
-        },
-        "brush" | "pen" => |x, y, seg, _| {
-            let stem = seg(x, y, 0.26, 0.74, 0.78, 0.22) - 0.08;
-            let tip = seg(x, y, 0.16, 0.84, 0.28, 0.72) - 0.05;
-            stem.min(tip)
-        },
-        "lasso" => |x, y, seg, _| {
-            let loop_d = (((x - 0.48) * 1.05).dist((y - 0.42) * 1.18) - 0.30).abs() - 0.06;
-            let knot = (x - 0.50).dist(y - 0.72) - 0.075;
-            let tail = seg(x, y, 0.52, 0.74, 0.82, 0.84) - 0.055;
-            loop_d.min(knot).min(tail)
-        },
-        "eraser" => |x, y, seg, bx| {
-            let body = bx(x, y, 0.52, 0.46, 0.26, 0.18, 0.06).abs() - 0.055;
-            let line = seg(x, y, 0.18, 0.78, 0.82, 0.78) - 0.055;
-            body.min(line)
-        },
-        "rain" => |x, y, seg, bx| {
-            let c = bx(x, y, 0.50, 0.42, 0.28, 0.13, 0.11).min((x - 0.40).dist(y - 0.34) - 0.16).min((x - 0.58).dist(y - 0.30) - 0.18);
-            let d1 = seg(x, y, 0.32, 0.66, 0.26, 0.84) - 0.05;
-            let d2 = seg(x, y, 0.52, 0.66, 0.46, 0.84) - 0.05;
-            let d3 = seg(x, y, 0.72, 0.66, 0.66, 0.84) - 0.05;
-            c.min(d1).min(d2).min(d3)
-        },
-        "snow" => |x, y, _, bx| {
-            let c = bx(x, y, 0.50, 0.40, 0.28, 0.13, 0.11).min((x - 0.40).dist(y - 0.32) - 0.16).min((x - 0.58).dist(y - 0.28) - 0.18);
-            let f1 = (x - 0.30).dist(y - 0.74) - 0.07;
-            let f2 = (x - 0.52).dist(y - 0.78) - 0.07;
-            let f3 = (x - 0.72).dist(y - 0.72) - 0.07;
-            c.min(f1).min(f2).min(f3)
-        },
-        "storm" => |x, y, seg, bx| {
-            let c = bx(x, y, 0.50, 0.36, 0.28, 0.12, 0.10).min((x - 0.40).dist(y - 0.28) - 0.15).min((x - 0.58).dist(y - 0.26) - 0.17);
-            let b = seg(x, y, 0.54, 0.52, 0.38, 0.70).min(seg(x, y, 0.38, 0.70, 0.56, 0.70)).min(seg(x, y, 0.56, 0.70, 0.44, 0.88)) - 0.055;
-            c.min(b)
-        },
-        "fog" => |x, y, seg, _| {
-            seg(x, y, 0.16, 0.30, 0.76, 0.30)
-                .min(seg(x, y, 0.24, 0.52, 0.86, 0.52))
-                .min(seg(x, y, 0.18, 0.74, 0.72, 0.74))
-                - 0.06
-        },
-        "desk" => |x, y, _, bx| {
-            let frame = bx(x, y, 0.5, 0.5, 0.38, 0.30, 0.06).abs() - 0.05;
-            let i1 = bx(x, y, 0.30, 0.36, 0.08, 0.08, 0.02);
-            let i2 = bx(x, y, 0.30, 0.60, 0.08, 0.08, 0.02);
-            frame.min(i1).min(i2)
-        },
-        _ => return None,
-    };
-    const OVER: i32 = 4;
-    let mut out = vec![0u8; (size * size) as usize];
-    let inv = 1.0 / (size as f32 * OVER as f32);
-    for j in 0..size {
-        for i in 0..size {
-            let mut hit = 0u32;
-            for sy in 0..OVER {
-                for sx in 0..OVER {
-                    let px = (i * OVER + sx) as f32 * inv + 0.5 * inv;
-                    let py = (j * OVER + sy) as f32 * inv + 0.5 * inv;
-                    if eval(px, py, &sd_seg, &sd_box) <= 0.0 {
-                        hit += 1;
-                    }
-                }
-            }
-            out[(j * size + i) as usize] = (hit * 255 / (OVER * OVER) as u32) as u8;
-        }
-    }
-    Some(out)
+    static ICONS: std::cell::RefCell<std::collections::HashMap<(i32, u8), Covers>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 #[derive(Clone, Copy)]
@@ -2121,6 +1756,7 @@ pub fn icon7_names() -> impl Iterator<Item = &'static str> {
 pub fn icon7(name: &str) -> Option<&'static [&'static str; 7]> {
     let key = match name {
         "reload" => "rotate",
+        "download" => "down",
         "monitor" => "screen",
         "brush" => "pen",
         _ => name,

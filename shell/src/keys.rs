@@ -352,6 +352,9 @@ pub struct Custom {
 pub struct KeysUi {
     pub cat: &'static str,
     pub scroll: i32,
+    /// высота списка целиком и видимой части с прошлого кадра
+    pub full: std::cell::Cell<i32>,
+    pub view: std::cell::Cell<i32>,
     /// что сейчас записываем: id бинда, "custom:N" или "new" (новая своя команда)
     pub capture: Option<String>,
     /// снятое из-за конфликта — показать, с чего
@@ -703,13 +706,9 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
             row(ui, st, r, title_of(bind), &key, bind.id, changed);
         }
     }
-    let total = ry + k.scroll - list.y;
-    if total > list.h {
-        // полоса прокрутки
-        let th = (list.h * list.h / total).max(16);
-        let ty = list.y + (list.h - th) * k.scroll / (total - list.h).max(1);
-        ui.cv.fill(R::new(list.right() - 2, ty, 2, th), t.border);
-    }
+    // полосу прокрутки рисует окно (settings.rs own_bar): она стоит там же, где у других вкладок
+    k.full.set(ry + k.scroll - list.y);
+    k.view.set(list.h);
 }
 
 fn key_chip(ui: &mut Ui, st: &State, r: R, key: &str, id: &str) {
@@ -822,13 +821,8 @@ impl App {
     }
 
     pub fn keys_wheel(&mut self, d: i32) {
-        self.st.keys.scroll = (self.st.keys.scroll + d * ROW_H).clamp(0, 2000);
-        let cat = if self.st.keys.cat.is_empty() { "shell" } else { self.st.keys.cat };
-        let n = if cat == "custom" { self.st.set.custom_binds.len() + 3 } else { BINDS.iter().filter(|b| b.cat == cat).count() };
-        // видно строк: высота окна минус шапка, категории и подсказка
-        let seen = (crate::settings::SIZE.1 - 64 - 100) / ROW_H;
-        let max = (n as i32 - seen).max(0) * ROW_H;
-        self.st.keys.scroll = self.st.keys.scroll.min(max);
+        let max = (self.st.keys.full.get() - self.st.keys.view.get()).max(0);
+        self.st.keys.scroll = (self.st.keys.scroll + d * ROW_H).clamp(0, max);
         self.dirty(&SKind::Modal);
     }
 

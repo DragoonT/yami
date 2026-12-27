@@ -40,7 +40,7 @@ pub fn size(p: &Pick) -> (i32, i32) {
 /// заголовок раздела с полоской под ним
 fn title(ui: &mut Ui, x: i32, y: i32, w: i32, s: &str) -> i32 {
     let t = ui.t;
-    ui.cv.fill(R::new(x, y + 7, 6, 6), t.red);
+    ui.cv.dot_mark(R::new(x, y + 7, 6, 6), t.red);
     ui.text_in(PX, R::new(x + 14, y, w - 14, 20), s, t.text);
     ui.cv.fill(R::new(x, y + 24, w, 1), t.border);
     y + 34

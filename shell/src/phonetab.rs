@@ -131,7 +131,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let cmds = c["commands"].as_array().cloned().unwrap_or_else(default_commands);
     for (i, cmd) in cmds.iter().enumerate().take(16) {
         let r = R::new(b.x, y, b.w, 30);
-        ui.cv.fill(r, t.surface);
+        ui.cv.plate(r, t.surface);
         let nw = ui.cv.text_in(ui.f, PX, R::new(r.x + 8, r.y, half - 16, r.h), cmd["name"].as_str().unwrap_or(""), t.text);
         ui.cv.text_in(ui.f, PX, R::new(r.x + 20 + nw.max(half / 2), r.y, r.w - nw.max(half / 2) - 60, r.h), cmd["command"].as_str().unwrap_or(""), t.text_faint);
         ui.ghost(R::new(r.right() - 28, r.y + 4, 24, 22), "trash", Act::PhoneCmdDel(i));
@@ -172,7 +172,7 @@ fn buttons(ui: &mut Ui, st: &State, b: R, y: i32) -> i32 {
     y += 26;
     for (i, c) in s.phone_custom.iter().enumerate() {
         let r = R::new(b.x, y, b.w, 30);
-        ui.cv.fill(r, t.surface);
+        ui.cv.plate(r, t.surface);
         ui.ghost(R::new(r.x + 4, r.y + 4, 24, 22), &c.icon, Act::PhoneBtnIcon(i));
         let nw = ui.cv.text_in(ui.f, PX, R::new(r.x + 36, r.y, half - 44, r.h), &c.name, t.text);
         ui.cv.text_in(ui.f, PX, R::new(r.x + 48 + nw.max(half / 2), r.y, r.w - nw.max(half / 2) - 90, r.h), &c.cmd, t.text_faint);
@@ -199,7 +199,7 @@ fn default_commands() -> Vec<Value> {
 /// строка устройства: значок, имя, состояние, заряд; справа — что можно сделать
 fn row(ui: &mut Ui, d: &PDev, r: R) {
     let t = ui.t;
-    ui.cv.fill(r, if d.online { t.surface_hi } else { t.surface });
+    ui.cv.plate(r, if d.online { t.surface_hi } else { t.surface });
     ui.cv.icon(if d.kind == "phone" || d.kind == "tablet" { "phone" } else { "screen" }, r.x + 10, r.cy() - 7, 2, if d.online { t.ember } else { t.text_dim });
     let nw = ui.cv.text_in(ui.f, PX, R::new(r.x + 34, r.y, r.w / 2 - 40, r.h), &d.name, if d.online { t.text_hi } else { t.text });
     let mut x = r.x + 34 + nw + 12;

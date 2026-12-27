@@ -98,7 +98,16 @@ export DBUS_SESSION_BUS_ADDRESS
   echo "seat seat0 fallback true"
   echo "seat seat0 hide_cursor 0"
   [[ $COMP == sway ]] && echo "bindsym Mod4+F12 nop"
+  [[ $COMP == niri ]] && echo "seat seat0 xcursor_theme nest-none 24"
+  true
 } >"$NEST_DIR/sway.conf"
+if [[ $COMP == niri ]]; then
+  # niri draws the pointer itself: the one of the outer sway is a single clear pixel, or a video shows two
+  mkdir -p "$HOME/.icons/nest-none/cursors"
+  printf 'Xcur\x10\0\0\0\0\0\x01\0\x01\0\0\0\x02\0\xfd\xff\x18\0\0\0\x1c\0\0\0\x24\0\0\0\x02\0\xfd\xff\x18\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' \
+    >"$HOME/.icons/nest-none/cursors/default"
+  for c in left_ptr pointer text grab grabbing; do ln -s default "$HOME/.icons/nest-none/cursors/$c"; done
+fi
 sway -c "$NEST_DIR/sway.conf" >"$OUT/sway.log" 2>&1 &
 pids+=($!)
 wait_for 'compgen -G "$NEST_DIR/run/sway-ipc.*.sock" >/dev/null && compgen -G "$NEST_DIR/run/wayland-*" >/dev/null' || { cat "$OUT/sway.log"; echo "nest: sway did not start" >&2; exit 1; }

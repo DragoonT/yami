@@ -475,6 +475,8 @@ pub struct State {
     pub titles: HashMap<u64, crate::titles::TitleGeo>,
     /// исходная геометрия (x, y, w, h) плавающих окон, развёрнутых в DE-режиме (titles.rs)
     pub saved_max: HashMap<u64, (i32, i32, i32, i32)>,
+    /// «стол»: окно с фокусом — над плавающими (lift.rs)
+    pub lift: crate::lift::Lift,
     /// окно у края экрана: область, куда оно встанет
     pub snap: Option<crate::gfx::R>,
     /// рабочий стол DE: файлы и ярлыки (desktop.rs)
@@ -818,6 +820,7 @@ impl State {
             rss: 0.0,
             titles: HashMap::new(),
             saved_max: HashMap::new(),
+            lift: Default::default(),
             snap: None,
             desk: Default::default(),
             wall_field: Field::default(),

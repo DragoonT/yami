@@ -42,7 +42,7 @@ pub fn titled(st: &State, w: &Win) -> bool {
 }
 
 /// на сколько шапка выше окна; без неё — нисколько
-fn head(st: &State, w: &Win) -> i32 {
+pub(crate) fn head(st: &State, w: &Win) -> i32 {
     if titled(st, w) { title_h(st) - lap(w) } else { 0 }
 }
 

@@ -81,6 +81,7 @@ mod cutout;
 mod ipc;
 mod keys;
 mod launcher;
+mod lift;
 mod logs;
 mod logtab;
 mod lite;

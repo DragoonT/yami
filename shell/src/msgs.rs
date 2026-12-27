@@ -56,6 +56,7 @@ impl App {
                     self.title_carry();
                 }
                 self.game_sync();
+                self.lift_sync();
                 self.sync_titles();
                 if layout_only {
                     self.dock_recheck();

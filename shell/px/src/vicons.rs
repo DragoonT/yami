@@ -1,5 +1,5 @@
-// Значки непиксельного вида: линии одной толщины на сетке 14×14. Середина линии стоит на половине
-// клетки (6.5, а не 7): при обычном размере в 14 px она закрывает ровно пиксель и не мылится.
+// Значки непиксельного вида: линии одной толщины на сетке 13×13 с серединой в 6.5. Линии рисунков стоят на
+// половинах клетки, а Grid сдвигает каждую на целый пиксель экрана — резко при любом размере.
 // Рисунок — команды через «;», в каждой числа через пробел или запятую:
 //   L x,y x,y…        ломаная                 Q x,y cx,cy x,y…  гладкая линия (квадратичные кривые)
 //   P x,y…            контур многоугольника    F x,y…            он же закрашенный
@@ -12,7 +12,44 @@
 
 use crate::Dist;
 
-pub const GRID: f32 = 14.0;
+/// сторона картинки в клетках: рисунок и поля вокруг него
+const SIDE: f32 = 15.2;
+
+/// перенос рисунка на пиксели: половины клеток — на середины линий, между ними поровну. Сдвиг общий для
+/// всех фигур, поэтому они не расходятся
+struct Grid {
+    k: f32,
+    mid: f32,
+}
+
+impl Grid {
+    fn at(&self, v: f32) -> f32 {
+        let snap = |n: f32| (n.abs() * self.k + 0.501).floor().copysign(n);
+        let v = v - 6.5;
+        let n = v.floor();
+        self.mid + snap(n) + (snap(n + 1.0) - snap(n)) * (v - n)
+    }
+
+    /// радиус круга с серединой в c
+    fn r(&self, c: f32, r: f32) -> f32 {
+        (self.at(c + r) - self.at(c - r)) / 2.0
+    }
+}
+
+/// толщина линии в пикселях чётная: её середина — на границе пикселей
+fn even(size: i32, stroke: u8) -> bool {
+    (width(size, stroke) + 0.25).floor() as i32 % 2 == 0 && width(size, stroke) >= 1.75
+}
+
+fn width(size: i32, stroke: u8) -> f32 {
+    stroke as f32 / 10.0 * size as f32 / 17.0
+}
+
+/// сторона картинки для значка на месте side×side: чётность — та же, что у толщины линии
+pub fn size_for(side: i32, stroke: u8) -> i32 {
+    let s = (side as f32 * 19.0 / 14.0).round() as i32;
+    s + (((s % 2 == 0) != even(s, stroke)) as i32)
+}
 
 const CLOUD: &str = "Q3.6,8 1,8 1,5.7 1,3.6 3.3,3.5 3.6,.9 6.6,.9 9.2,.9 9.8,3.2 12.3,3.4 12.3,5.7 12.3,8 9.8,8 6,8 3.6,8";
 const BELL: &str = "Q1.8,9.5 3.2,8 3.2,5.2 3.2,1.7 6.5,1.7 9.8,1.7 9.8,5.2 9.8,8 11.2,9.5;L1.8,9.5 11.2,9.5;A6.5,10.7 1.4 20 160";
@@ -182,7 +219,7 @@ impl Shape {
                 match stroke {
                     Some(w) => d - w,
                     // закрашенный — с теми же скруглёнными углами, что у линий
-                    None => if inside { -d } else { d - 0.65 },
+                    None => if inside { -d } else { d - 0.8 },
                 }
             }
             Shape::Ring(cx, cy, r, w) => ((x - cx).dist(y - cy) - r).abs() - w,
@@ -209,20 +246,20 @@ impl Shape {
 }
 
 /// фигуры рисунка; true — вычесть
-fn parse(src: &str, stroke: f32, out: &mut Vec<(Shape, bool)>) {
+fn parse(src: &str, stroke: f32, g: &Grid, out: &mut Vec<(Shape, bool)>) {
     let mut w = stroke / 2.0;
     for cmd in src.split(';') {
         let (cut, cmd) = cmd.strip_prefix('-').map_or((false, cmd), |c| (true, c));
         let Some(op) = cmd.chars().next() else { continue };
         let n: Vec<f32> = cmd[1..].split([' ', ',']).filter_map(|v| v.parse().ok()).collect();
-        let pts = || n.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect::<Vec<_>>();
+        let pts = || n.as_chunks::<2>().0.iter().map(|c| (g.at(c[0]), g.at(c[1]))).collect::<Vec<_>>();
         let shape = match (op, n.as_slice()) {
             ('W', [v]) => {
-                w = if *v > 0.0 { v / 2.0 } else { stroke / 2.0 };
+                w = if *v > 0.0 { v * g.k / 2.0 } else { stroke / 2.0 };
                 continue;
             }
             ('S', _) => {
-                let line = || vec![(1.6, 1.6), (11.4, 11.4)];
+                let line = || vec![(g.at(1.6), g.at(1.6)), (g.at(11.4), g.at(11.4))];
                 out.push((Shape::Line(line(), stroke * 1.5), true));
                 Shape::Line(line(), w)
             }
@@ -242,16 +279,16 @@ fn parse(src: &str, stroke: f32, out: &mut Vec<(Shape, bool)>) {
             }
             ('P', _) => Shape::Poly(pts(), Some(w)),
             ('F', _) => Shape::Poly(pts(), None),
-            ('C', &[x, y, r]) => Shape::Ring(x, y, r, w),
-            ('D', &[x, y, r]) => Shape::Disc(x, y, r),
-            ('A', &[x, y, r, a0, a1]) => Shape::Arc(x, y, r, a0, a1, w),
-            ('R', &[x0, y0, x1, y1, r]) => Shape::Rect([x0, y0, x1, y1, r], Some(w)),
-            ('B', &[x0, y0, x1, y1, r]) => Shape::Rect([x0, y0, x1, y1, r], None),
-            ('K', &[ax, ay, ar, bx, by, br]) => Shape::Crescent([ax, ay, ar, bx, by, br], w),
+            ('C', &[x, y, r]) => Shape::Ring(g.at(x), g.at(y), g.r(x, r), w),
+            ('D', &[x, y, r]) => Shape::Disc(g.at(x), g.at(y), r * g.k),
+            ('A', &[x, y, r, a0, a1]) => Shape::Arc(g.at(x), g.at(y), g.r(x, r), a0, a1, w),
+            ('R', &[x0, y0, x1, y1, r]) => Shape::Rect([g.at(x0), g.at(y0), g.at(x1), g.at(y1), r * g.k], Some(w)),
+            ('B', &[x0, y0, x1, y1, r]) => Shape::Rect([g.at(x0), g.at(y0), g.at(x1), g.at(y1), r * g.k], None),
+            ('K', &[ax, ay, ar, bx, by, br]) => Shape::Crescent([g.at(ax), g.at(ay), ar * g.k, g.at(bx), g.at(by), br * g.k], w),
             ('T', &[x, y, r0, r1, n]) => {
                 for i in 0..n as i32 {
                     let (s, c) = (i as f32 * std::f32::consts::TAU / n).sin_cos();
-                    out.push((Shape::Line(vec![(x + r0 * c, y + r0 * s), (x + r1 * c, y + r1 * s)], w), cut));
+                    out.push((Shape::Line(vec![(g.at(x + r0 * c), g.at(y + r0 * s)), (g.at(x + r1 * c), g.at(y + r1 * s))], w), cut));
                 }
                 continue;
             }
@@ -264,7 +301,7 @@ fn parse(src: &str, stroke: f32, out: &mut Vec<(Shape, bool)>) {
     }
 }
 
-/// закраска значка size×size (0–255) линиями толщиной stroke десятых клетки; None — такого рисунка нет
+/// закраска значка size×size (0–255, размер — size_for) линиями толщиной stroke десятых пикселя обычного экрана; None — такого рисунка нет
 pub fn draw(name: &str, size: i32, stroke: u8) -> Option<Vec<u8>> {
     let name = match name {
         "reload" => "rotate",
@@ -276,17 +313,17 @@ pub fn draw(name: &str, size: i32, stroke: u8) -> Option<Vec<u8>> {
     if !(4..=1024).contains(&size) {
         return None;
     }
+    let grid = Grid { k: size as f32 / SIDE, mid: size as f32 / 2.0 };
     let mut shapes = Vec::new();
     for p in *parts {
-        parse(p, stroke as f32 / 10.0, &mut shapes);
+        parse(p, width(size, stroke), &grid, &mut shapes);
     }
-    let k = size as f32 / GRID;
     let mut out = Vec::with_capacity((size * size) as usize);
     for j in 0..size {
         for i in 0..size {
-            let (x, y) = ((i as f32 + 0.5) / k, (j as f32 + 0.5) / k);
+            let (x, y) = (i as f32 + 0.5, j as f32 + 0.5);
             let d = shapes.iter().fold(f32::MAX, |d, (s, cut)| if *cut { d.max(-s.at(x, y)) } else { d.min(s.at(x, y)) });
-            out.push(((0.5 - d * k).clamp(0.0, 1.0) * 255.0).round() as u8);
+            out.push(((0.5 - d).clamp(0.0, 1.0) * 255.0).round() as u8);
         }
     }
     Some(out)
@@ -300,7 +337,7 @@ mod tests {
     #[test]
     fn every_pixel_icon_has_a_smooth_one() {
         for name in crate::gfx::icon7_names() {
-            for size in [14, 21, 28] {
+            for size in [14, 21, 28].map(|s| size_for(s, crate::style::STROKE)) {
                 let a = draw(name, size, crate::style::STROKE).unwrap_or_else(|| panic!("{name}: no smooth icon"));
                 let ink = a.iter().map(|v| *v as u32).sum::<u32>() / 255;
                 assert!(ink as i32 > size * size / 25, "{name} at {size}: {ink}");
@@ -313,8 +350,20 @@ mod tests {
     /// при обычном размере прямая линия — один полный пиксель, а не два полупустых
     #[test]
     fn straight_lines_are_sharp_at_the_usual_size() {
-        let a = draw("plus", 14, crate::style::STROKE).unwrap();
-        assert_eq!(a[3 * 14 + 6], 255);
-        assert!(a[3 * 14 + 5] < 60 && a[3 * 14 + 7] < 60);
+        assert_eq!(size_for(14, crate::style::STROKE), 19);
+        let a = draw("plus", 19, crate::style::STROKE).unwrap();
+        assert_eq!(a[4 * 19 + 9], 255);
+        assert!(a[4 * 19 + 8] < 70 && a[4 * 19 + 10] < 70);
+        // линии не по середине рисунка — тоже
+        let a = draw("menu", 19, crate::style::STROKE).unwrap();
+        assert_eq!((0..19).filter(|j| a[j * 19 + 9] == 255).count(), 3);
+        // на экране 2× линия шире, но края у неё такие же ровные
+        for side in [21, 28, 42] {
+            let n = size_for(side, crate::style::STROKE) as usize;
+            let a = draw("menu", n as i32, crate::style::STROKE).unwrap();
+            let col: Vec<u8> = (0..n).map(|j| a[j * n + n / 2]).collect();
+            let rows = col.split(|v| *v == 0).filter(|r| !r.is_empty()).collect::<Vec<_>>();
+            assert!(rows.len() == 3 && rows.iter().all(|r| r == &rows[0] && r.first() == r.last()), "{side}: {rows:?}");
+        }
     }
 }

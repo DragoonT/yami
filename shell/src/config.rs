@@ -1303,8 +1303,9 @@ impl Default for Settings {
 
 /// пружина окон на «столе»: критическое затухание, жёсткость — GLIDE
 pub const GLIDE: f32 = 900.0;
-pub const GLIDE_KDL: &str = "animations {\n    window-movement { spring damping-ratio=1.0 stiffness=900 epsilon=0.001; }\n    window-resize { spring damping-ratio=1.0 stiffness=900 epsilon=0.001; }\n}";
-pub const STILL_KDL: &str = "animations {\n    window-movement { off; }\n    window-resize { off; }\n}";
+/// строки внутри `animations { … }`: блок в файле один, второй niri не примет вместе со всем конфигом
+pub const GLIDE_KDL: &str = "    window-movement { spring damping-ratio=1.0 stiffness=900 epsilon=0.001; }\n    window-resize { spring damping-ratio=1.0 stiffness=900 epsilon=0.001; }";
+pub const STILL_KDL: &str = "    window-movement { off; }\n    window-resize { off; }";
 
 impl Settings {
     pub fn theme_enabled(&self, app: &str) -> bool {
@@ -2149,12 +2150,6 @@ impl Settings {
         self.corners_kdl(&mut l);
         crate::winlook::niri_rules(self, &mut l);
         crate::winanim::kdl(self, &mut l);
-        if self.stacking {
-            // окна едут той же пружиной, что и шапки шелла (titles.rs); пока окно в руке — без неё (App::hold_still)
-            l.push("// desk mode: one spring for windows and their title bars; off while a window is dragged".into());
-            l.push(if self.anim() { GLIDE_KDL } else { STILL_KDL }.into());
-            l.push(String::new());
-        }
         crate::games::kdl(self, lvl > 0, &mut l);
         crate::skwd::kdl(self, &mut l);
         crate::curtain::kdl(lvl, curtain, self.notif_cast, &mut l);

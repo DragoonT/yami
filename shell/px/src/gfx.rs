@@ -978,9 +978,12 @@ impl<'a> Canvas<'a> {
             return;
         }
         let src = self.eff(c);
-        let size = self.ml(7 * cell);
+        let side = self.ml(7 * cell);
+        let size = crate::vicons::size_for(side, self.style.stroke);
         let key = (size, self.style.stroke);
-        let (x, y, cl) = (self.mx(x + self.ox), self.my(y + self.oy), self.mr(self.clip));
+        // рисунок крупнее своей клетки 7×7: тонкие линии в ней выглядели мельче соседнего текста. Середина — на месте
+        let off = (side as f32 * 6.5 / 14.0 - size as f32 / 2.0).round() as i32;
+        let (x, y, cl) = (self.mx(x + self.ox) + off, self.my(y + self.oy) + off, self.mr(self.clip));
         ICONS.with(|m| {
             let mut m = m.borrow_mut();
             // у экранов с дробным масштабом свои размеры; больше десятка разом — остатки прошлых

@@ -165,7 +165,8 @@ fn blank(ui: &mut Ui, st: &State, r: R) {
             ui.cv.fill(R::new(r.x + 6 + i * 6, r.bottom() - 4 - h, 4, h), t.red.fade(0.35));
         }
     }
-    let q = (r.w / 14).clamp(1, 12);
+    // в баре обложка 20–24 px: нота в две клетки, в одну её не разглядеть
+    let q = ((r.w + 8) / 14).clamp(1, 12);
     ui.cv.icon_in("music", r, q, t.red);
 }
 

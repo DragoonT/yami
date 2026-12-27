@@ -63,12 +63,21 @@ pub fn kdl(s: &Settings, l: &mut Vec<String>) {
     let close = if s.anim_close { close } else { "none" };
     let grain = s.reveal_grain.clamp(1, 4);
     let speed = s.anim_ms("apps") / crate::config::anim_base("apps");
-    if open == "dither" && close == "dither" && grain == 1 && (speed - 1.0).abs() < 0.01 {
+    let base = open == "dither" && close == "dither" && grain == 1 && (speed - 1.0).abs() < 0.01;
+    if base && !s.stacking {
         return;
     }
-    l.push("// windows of programs open and close (settings → animations)".into());
+    l.push("// windows of programs (settings → animations)".into());
     l.push("animations {".into());
+    if s.stacking {
+        // окна едут той же пружиной, что и шапки шелла (titles.rs); пока окно в руке — без неё (App::hold_still)
+        l.push("    // desk mode: one spring for windows and their title bars; off while a window is dragged".into());
+        l.push(crate::config::GLIDE_KDL.into());
+    }
     for (name, id, closing) in [("window-open", open, false), ("window-close", close, true)] {
+        if base {
+            break;
+        }
         if id == "none" {
             l.push(format!("    {name} {{ off; }}"));
             continue;
@@ -87,6 +96,31 @@ pub fn kdl(s: &Settings, l: &mut Vec<String>) {
 mod tests {
     use super::*;
     use crate::config::REVEALS;
+
+    /// одинаковые блоки в одном файле niri не принимает — и остаётся без всего конфига
+    #[test]
+    fn every_block_is_written_once() {
+        for bits in 0..64u32 {
+            let on = |n: u32| bits >> n & 1 == 1;
+            let mut s = Settings { stacking: on(0), lite: on(1), animations: !on(2), anim_close: !on(3), ..Default::default() };
+            if on(4) {
+                s.reveal = "fade".into();
+            }
+            if on(5) {
+                s.preset = "plain".into();
+                s.win_radius = 8;
+            }
+            s.sanitize();
+            for lvl in [0, 9] {
+                let k = s.fx_kdl(lvl, on(3));
+                let mut seen = std::collections::HashSet::new();
+                for n in k.lines().filter(|l| l.ends_with('}') || l.ends_with('{')).filter(|l| !l.starts_with([' ', '/', '}'])).filter_map(|l| l.split([' ', '{']).next()) {
+                    assert!(matches!(n, "window-rule" | "layer-rule") || seen.insert(n), "{n} twice: {bits:b}");
+                }
+                assert_eq!(k.contains(crate::config::GLIDE_KDL), s.stacking && s.anim(), "{bits:b}");
+            }
+        }
+    }
 
     #[test]
     fn only_what_differs_from_the_base_config_is_written() {

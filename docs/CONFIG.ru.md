@@ -47,7 +47,9 @@ yami restart                              # перезапустить шелл 
 yami status                               # шелл, портал, композитор, последняя проверка обновлений
 yami doctor                               # программы, службы D-Bus, конфиг: чего не хватает и чего это стоит
 yami doctor games                         # ntsync, gamemode, MangoHud: что есть, одна команда для остального
-yami report [-o FILE]                     # версии, doctor, журнал этой загрузки, конфиги в tar.gz для issue (секреты вычищены)
+yami log [-f] [-n N] [--source X] [--level L]  # общий журнал по времени: шелл, службы, модули, композитор, порталы, обновления (L: error, warn, info, debug); файлы в ~/.local/state/yami/log, по 1 МБ и один прежний
+yami log debug [on|off] | clear | path    # записывать каждый шаг (по умолчанию выключено); очистить журналы yami; где они лежат
+yami report [-o FILE]                     # версии, doctor, общий журнал, журнал этой загрузки, конфиги в tar.gz для issue (секреты вычищены)
 yami setup [STEP]                         # первая настройка заново: язык, вид, бар, клавиши, niri, модули (STEP: niri, modules…)
 yami ocr FILE [--lang eng+rus] | --setup  # текст с картинки, то же распознавание, что «текст» в оверлее скриншота (нужен tesseract); --setup скачивает языки шелла и системы в ~/.local/share/yami/tessdata
 yami theme export FILE | import FILE|URL  # вид одним файлом: палитра, эффекты, шрифты, бар, виджеты, обои (никогда — команды); импортированная тема остаётся в твоих темах, ссылка — только https

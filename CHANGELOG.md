@@ -9,6 +9,18 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ## Unreleased
 
+### New
+
+- **One log for everything** (settings → updates → log, `yami log`): what the shell, its services, the modules, niri, the portals and the updates wrote, in one list by time, with crashes in it. Search, filter by source and by severity, open a line to read it whole, copy the shown lines without passwords and names. «Detailed log» writes down every step while you repeat a problem.
+- `yami report` carries that log too, so an issue comes with what led to it, earlier logins included.
+- `yami msg maximize` maximizes the focused window in desk mode, or puts it back.
+
+### Fixed
+
+- Desk mode: with two maximized windows on one workspace Alt+Tab went to the other window but left the first one on the screen. The window you go to is now always the one on top, also when a program maximized itself.
+- yami-niri did not build where libdisplay-info is already 0.4 (Arch, CachyOS and others, #89). It builds there now, and says before the long build when a system library does not fit.
+- An update no longer spends twenty minutes on a yami-niri that has already failed to build here: it is tried again when the fork or the system library changes. The packaged niri works meanwhile.
+
 ## 4.0.0
 
 ### New

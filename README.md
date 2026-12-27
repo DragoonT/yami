@@ -437,6 +437,7 @@ yami restart                  # restart the shell (waits while a game has focus)
 yami status                   # what runs: shell, portal, niri, the last update check
 yami doctor                   # which programs and D-Bus services are there, what is missing and what it costs
 yami doctor games             # ntsync, gamemode, MangoHud: what is there, how to add the rest
+yami log                      # the common log: shell, services, modules, niri (-f follows; settings → updates → log)
 yami report                   # an archive for an issue: versions, doctor, journal, configs without secrets
 yami ocr image.png            # text from an image (like «text» in the screenshot overlay)
 yami theme export ~/my.yami   # the look as one file (import: yami theme import FILE or https link)

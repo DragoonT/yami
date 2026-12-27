@@ -46,7 +46,9 @@ yami restart                              # restart the shell (refuses while a g
 yami status                               # shell, portal, the compositor, last update check
 yami doctor                               # programs, D-Bus services, config: what is missing and what it costs
 yami doctor games                         # ntsync, gamemode, MangoHud: what is there, one command for the rest
-yami report [-o FILE]                     # versions, doctor, this boot's journal, configs in a tar.gz for an issue (secrets scrubbed)
+yami log [-f] [-n N] [--source X] [--level L]  # the common log by time: shell, agents, modules, compositor, portals, updates (L: error, warn, info, debug); files in ~/.local/state/yami/log, 1 MB each and one older
+yami log debug [on|off] | clear | path    # write every step down (off by default); empty yami's own logs; where they are
+yami report [-o FILE]                     # versions, doctor, the common log, this boot's journal, configs in a tar.gz for an issue (secrets scrubbed)
 yami setup [STEP]                         # the first-run setup again: language, look, bar, keys, niri, modules (STEP: niri, modules…)
 yami ocr FILE [--lang eng+rus] | --setup  # text from an image, the same recognition as «text» in the screenshot overlay (needs tesseract); --setup downloads the languages of the shell and the system into ~/.local/share/yami/tessdata
 yami theme export FILE | import FILE|URL  # the look as one file: palette, effects, fonts, bar, widgets, wallpaper (never commands); an imported theme is kept in your themes, a URL must be https

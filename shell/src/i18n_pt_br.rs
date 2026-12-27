@@ -1969,4 +1969,10 @@ const PT_BR: &[(&str, &str)] = &[
     ("rows", "linhas"),
     ("settings window: drag its edge or corner", "janela de ajustes: arraste a borda ou o canto"),
     ("settings: usual size", "ajustes: tamanho normal"),
+    ("to a file", "em arquivo"),
+    ("last hour", "última hora"),
+    ("last day", "último dia"),
+    ("{} times since {}", "{} vezes desde {}"),
+    ("new lines: {}", "linhas novas: {}"),
+    ("pause", "pausar"),
 ];

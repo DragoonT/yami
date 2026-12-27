@@ -47,7 +47,8 @@ yami status                               # shell, portal, the compositor, last 
 yami doctor                               # programs, D-Bus services, config: what is missing and what it costs
 yami doctor games                         # ntsync, gamemode, MangoHud: what is there, one command for the rest
 yami log [-f] [-n N] [--source X] [--level L]  # the common log by time: shell, agents, modules, compositor, portals, updates (L: error, warn, info, debug); files in ~/.local/state/yami/log, 1 MB each and one older
-yami log debug [on|off] | clear | path    # write every step down (off by default); empty yami's own logs; where they are
+yami log ... [--since 30m|2h|3d] [--grep TEXT] [--copy | -o FILE]  # for a time, by words; to the clipboard or a file, without secrets
+yami log debug [on|off] | clear | path    # write every step down (off by default); empty yami's logs (older lines of the system journal are not shown any more); where they are
 yami report [-o FILE]                     # versions, doctor, the common log, this boot's journal, configs in a tar.gz for an issue (secrets scrubbed)
 yami setup [STEP]                         # the first-run setup again: language, look, bar, keys, niri, modules (STEP: niri, modules…)
 yami ocr FILE [--lang eng+rus] | --setup  # text from an image, the same recognition as «text» in the screenshot overlay (needs tesseract); --setup downloads the languages of the shell and the system into ~/.local/share/yami/tessdata

@@ -1879,4 +1879,11 @@ const PAIRS: &[(&str, &str)] = &[
     ("рядов", "rows"),
     ("окно настроек: потяни за край или угол", "settings window: drag its edge or corner"),
     ("настройки: обычный размер", "settings: usual size"),
+    ("в файл", "to a file"),
+    ("записано", "saved"),
+    ("за час", "last hour"),
+    ("за сутки", "last day"),
+    ("{} раз с {}", "{} times since {}"),
+    ("новых строк: {}", "new lines: {}"),
+    ("на паузу", "pause"),
 ];

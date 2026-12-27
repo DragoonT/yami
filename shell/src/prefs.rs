@@ -52,13 +52,25 @@ pub fn write_style(s: &Settings) {
     let _ = config::write_atomic(&config::config_dir().join("yami/style.json"), &t);
 }
 
-/// какие настройки изменились — в журнал: только имена, значения бывают личными (город, команды)
+/// что изменилось в настройках — в журнал. Значение пишется, когда в нём не может быть личного:
+/// да/нет, числа и ключи вида; у остального (город, команды, папки) — только имя
 fn changed_keys(old: &str, new: &str) -> String {
-    let parse = |s: &str| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&config::strip_jsonc(s)).unwrap_or_default();
+    use serde_json::Value;
+    let parse = |s: &str| serde_json::from_str::<serde_json::Map<String, Value>>(&config::strip_jsonc(s)).unwrap_or_default();
     let (a, b) = (parse(old), parse(new));
-    let changed = b.iter().filter(|(k, v)| a.get(*k) != Some(v)).map(|(k, _)| k.as_str());
-    let gone = a.keys().filter(|k| !b.contains_key(*k)).map(String::as_str);
-    changed.chain(gone).collect::<Vec<_>>().join(", ")
+    let plain = |k: &str, v: Option<&Value>| match v {
+        None => Some("—".to_string()),
+        Some(v @ (Value::Bool(_) | Value::Number(_))) => Some(v.to_string()),
+        Some(Value::String(s)) if crate::bundle::is_look(k) && s.chars().count() <= 40 => Some(if s.is_empty() { "—".into() } else { s.clone() }),
+        _ => None,
+    };
+    let word = |k: &String| match (plain(k, a.get(k)), plain(k, b.get(k))) {
+        (Some(x), Some(y)) if x != y => format!("{k} {x} → {y}"),
+        _ => k.clone(),
+    };
+    let changed = b.iter().filter(|(k, v)| a.get(*k) != Some(v)).map(|(k, _)| k);
+    let gone = a.keys().filter(|k| !b.contains_key(*k));
+    changed.chain(gone).map(word).collect::<Vec<_>>().join(", ")
 }
 
 impl App {

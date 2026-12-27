@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 const FORMAT: &str = "yami-bundle";
 
 /// ключи вида (camelCase, как в yami-shell.json)
-fn is_look(k: &str) -> bool {
+pub fn is_look(k: &str) -> bool {
     const EXACT: &[&str] = &[
         "accent", "palette", "tint", "light", "glass", "lift", "inner", "dim", "blurShell", "blurTerm", "animations", "animSpeed", "animClose", "themeWave", "reveal", "revealGrain", "scanlines", "iconTheme", "iconPixel", "iconTint", "iconTone", "iconMix", "iconEdge", "iconCell", "iconVivid", "iconShade", "cursor", "cursorSize",
         "preset", "corners", "radius", "shadow", "styleIcons", "styleStroke", "styleGauges", "styleBevel", "colors", "anims", "themeGtk4", "kittyPixel",

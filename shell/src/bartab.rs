@@ -534,8 +534,8 @@ pub(crate) fn tab_bar_look(ui: &mut Ui, st: &State, b: R) {
     opt_btn(ui, cell(&mut y), "трей", if s.tray_mode == "arrow" { "стрелкой" } else { "значки" }, Act::SCycle("tray_mode"));
     opt_btn(ui, cell(&mut y), "температура", if s.temp_style == "compact" { "коротко" } else { "как цп" }, Act::SCycle("temp_style"));
     // #13: эквалайзер модуля и всплывашки музыки, что всплывашка показывает
-    let eq = if s.media_viz == "off" { "выкл" } else { crate::widgets::name_of(crate::widgets::STYLES, &s.media_viz) };
-    opt_btn(ui, cell(&mut y), "эквалайзер", eq, Act::SCycle("media_viz"));
+    let eq = if s.media_viz == "off" { "выкл" } else { crate::widgets::name_of(crate::viz::STYLES, &s.media_viz) };
+    opt_btn(ui, cell(&mut y), "визуализатор", eq, Act::SCycle("media_viz"));
     opt_btn(ui, cell(&mut y), "окно музыки", crate::widgets::name_of(crate::config::MEDIA_VIEWS, &s.media_view), Act::SCycle("media_view"));
     y += 6;
     // переключатели — в три столбца, они короче

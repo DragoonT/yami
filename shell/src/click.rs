@@ -12,7 +12,7 @@ const MMB: u32 = 0x112;
 
 impl App {
     /// откуда открывать всплывашку: центр зоны в координатах монитора
-    fn anchor(&self, sid: u32, zone: R) -> (String, i32, i32) {
+    pub(crate) fn anchor(&self, sid: u32, zone: R) -> (String, i32, i32) {
         let s = self.surfs.get(&sid);
         let out = s.map(|s| s.output.clone()).unwrap_or_else(|| self.focus_out());
         let (mx, my) = s.map(|s| s.margin).unwrap_or((0, 0));
@@ -148,6 +148,12 @@ impl App {
                 // музыка: ПКМ — пауза/играть, СКМ — следующий трек
                 ("media", RMB) => self.media_ctl("play-pause"),
                 ("media", MMB) => self.media_ctl("next"),
+                // щелчок по всплывашке из-под курсора — большая на том же месте
+                ("media", _) if kind == Some(SKind::Popup) && self.st.popup_is("peek") => {
+                    if let Some((out, x, y)) = self.st.popup.as_ref().map(|p| p.at.clone()) {
+                        self.open_popup("media", &out, (x, y));
+                    }
+                }
                 ("net", RMB) => self.open_settings_tab("net"),
                 ("bt", RMB) => self.open_settings_tab("bt"),
                 ("cal", RMB) => {
@@ -246,6 +252,7 @@ impl App {
             // шапка всплывашки музыки: ЛКМ — следующий плеер, ПКМ — прошлый
             Act::MediaPlayer => self.media_step(if button == RMB { -1 } else { 1 }),
             Act::MediaView => self.media_view_next(),
+            Act::LyrNext => self.lyrics_next(),
             Act::Wifi(on) => net::wifi_cmd(vec!["radio".into(), "wifi".into(), if on { "on" } else { "off" }.into()], self.tx.clone(), self.st.net.clone()),
             Act::WifiNet(ssid) => self.wifi_connect(&ssid),
             Act::WifiRescan => {

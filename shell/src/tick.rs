@@ -17,15 +17,21 @@ impl App {
         // мигание курсора раз в 500 мс — не будим цикл 10 раз/с ради замка или поля ввода
         let blink = self.st.field_focus.is_some() || self.st.desk.renaming.is_some() || self.st.locked || self.st.modal == Some(Modal::Launcher);
         let ms = if fast { 100 } else if blink { 500 } else { 1000 };
-        // текст песни с метками: следующий тик — к смене строки, а не через секунду
-        let next = self.lyrics_live().then(|| self.st.lyrics.next_in(self.st.media.now_pos())).flatten().map(|s| (s * 1000.0) as u64 + 20);
+        // текст песни с метками: следующий тик — к смене строки, а не через секунду; подсветке по буквам без
+        // кадров визуализатора нужны свои
+        let ms = if self.lyrics_live() && self.lyrics_sweep() { 80 } else { ms };
+        let next = self.lyrics_live().then(|| self.st.lyrics.next_in(crate::songtext::pos(&self.st))).flatten().map(|s| (s * 1000.0) as u64 + 20);
         Duration::from_millis(next.map_or(ms, |n| n.clamp(40, ms)))
     }
 
     /// всплывашка или сцена на столе показывает текст песни с метками времени, и трек играет
     fn lyrics_live(&self) -> bool {
-        let popup = matches!(crate::popups::media_view(&self.st), "lyrics" | "both") && self.st.popup_is("media");
-        self.st.lyrics.synced && self.st.media.playing() && (popup || crate::scene::placed(&self.st))
+        self.st.lyrics.synced && self.st.media.playing() && crate::songtext::wanted(&self.st)
+    }
+
+    /// строка светится по буквам, а кадров визуализатора, что двигали бы её, нет
+    fn lyrics_sweep(&self) -> bool {
+        self.st.set.anim() && !self.st.viz.on && matches!(self.st.set.music.lyr_anim.as_str(), "sweep" | "type")
     }
 
     /// батарея садится: одно уведомление на 10% и одно на 5%, пока не поставят на зарядку
@@ -60,10 +66,11 @@ impl App {
         }
         // текст песни: звучит следующая строка — перерисовать
         if self.lyrics_live() {
-            let at = self.st.lyrics.now(self.st.media.now_pos());
-            if at != self.st.lyrics.shown {
+            let at = self.st.lyrics.now(crate::songtext::pos(&self.st));
+            if at != self.st.lyrics.shown || self.lyrics_sweep() {
                 self.st.lyrics.shown = at;
-                self.dirty(&SKind::Popup);
+                let bar = self.st.set.music.bar_text == "lyrics";
+                self.dirty_where(|k| *k == SKind::Popup || (bar && *k == SKind::Bar));
                 self.scene_dirty();
             }
         }
@@ -90,6 +97,7 @@ impl App {
             let hidden = self.st.game.fullscreen && self.output_names().iter().all(|n| *n == fo || !self.bar_on(n));
             self.st.sys.want_gpu = self.st.sys.has_gpu && self.uses("gpu") && !hidden;
             self.st.sys.sample();
+            self.st.scene.rest();
             self.weather_tick();
             self.wall_park();
             self.bat_check();
@@ -106,8 +114,11 @@ impl App {
                 self.dirty(&SKind::Popup);
             }
             // звук не захвачен — кадров эквалайзера нет: сцену двигает секунда
-            if self.st.media.playing() && self.st.viz.is_empty() {
+            if self.st.media.playing() && !self.st.viz.on {
                 self.scene_dirty();
+                if self.st.set.music.bar_seek && self.st.set.on_bar("media") {
+                    self.dirty(&SKind::Bar);
+                }
             }
             let lt = local_now();
             let sec_needed = self.st.set.clock_seconds || self.st.set.widgets.iter().any(|w| w.on && (w.kind == "clock" || w.kind == "graph" || w.kind == "net"));

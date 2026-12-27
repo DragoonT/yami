@@ -1,11 +1,10 @@
 // Звук через PulseAudio-совместимый слой PipeWire: `pactl subscribe` будит, `pactl -f json`
-// отдаёт устройства, громкости и потоки программ. Эквалайзер — свой: parec снимает звук с
-// монитора выхода, БПФ раскладывает на полосы. Пишет звук только пока его кто-то видит.
+// отдаёт устройства, громкости и потоки программ. Звук для визуализаторов слушает spectrum.rs.
 
 use crate::app::Msg;
 use calloop::channel::Sender;
 use serde_json::Value;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -442,158 +441,7 @@ pub fn spawn(tx: Sender<Msg>) {
             }
         })
         .ok();
-    viz_thread(tx);
-}
-
-// ── эквалайзер ──────────────────────────────────────────────────────────────
-static VIZ_ON: AtomicBool = AtomicBool::new(false);
-/// нить эквалайзера спит (park), пока его никто не видит: ни одного пробуждения без музыки
-static VIZ_THREAD: OnceLock<std::thread::Thread> = OnceLock::new();
-
-pub fn viz_wanted(on: bool) {
-    VIZ_ON.store(on, Ordering::SeqCst);
-    if on {
-        if let Some(t) = VIZ_THREAD.get() {
-            t.unpark();
-        }
-    }
-}
-
-pub const BANDS: usize = 24;
-const N: usize = 1024;
-const RATE: f32 = 44100.0;
-
-fn fft(re: &mut [f32], im: &mut [f32]) {
-    let n = re.len();
-    let mut j = 0;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j |= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-    let mut len = 2;
-    while len <= n {
-        let ang = -2.0 * std::f32::consts::PI / len as f32;
-        let (wr, wi) = (ang.cos(), ang.sin());
-        for i in (0..n).step_by(len) {
-            let (mut cr, mut ci) = (1.0f32, 0.0f32);
-            for k in 0..len / 2 {
-                let (ar, ai) = (re[i + k], im[i + k]);
-                let (br, bi) = (re[i + k + len / 2] * cr - im[i + k + len / 2] * ci, re[i + k + len / 2] * ci + im[i + k + len / 2] * cr);
-                re[i + k] = ar + br;
-                im[i + k] = ai + bi;
-                re[i + k + len / 2] = ar - br;
-                im[i + k + len / 2] = ai - bi;
-                let nr = cr * wr - ci * wi;
-                ci = cr * wi + ci * wr;
-                cr = nr;
-            }
-        }
-        len <<= 1;
-    }
-}
-
-fn viz_thread(tx: Sender<Msg>) {
-    std::thread::Builder::new()
-        .name("viz".into())
-        .spawn(move || {
-            let _ = VIZ_THREAD.set(std::thread::current());
-            // границы полос: логарифмически от 40 Гц до 14 кГц
-            let edges: Vec<usize> = (0..=BANDS).map(|i| ((40.0f32 * (14000.0f32 / 40.0).powf(i as f32 / BANDS as f32)) / RATE * N as f32).round() as usize).collect();
-            let win: Vec<f32> = (0..N).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (N - 1) as f32).cos()).collect();
-            const CHUNK: usize = 512;
-            let (mut ring, mut re, mut im) = (vec![0f32; N], vec![0f32; N], vec![0f32; N]);
-            let mut buf = vec![0u8; CHUNK * 2];
-            let mut fail_wait = 1u64;
-            loop {
-                if !VIZ_ON.load(Ordering::SeqCst) {
-                    fail_wait = 1;
-                    std::thread::park();
-                    continue;
-                }
-                let started = std::time::Instant::now();
-                let Ok(mut c) = crate::proc::owned(
-                    Command::new("parec")
-                        .args(["--raw", "--format=s16le", "--rate=44100", "--channels=1", "--latency-msec=20", "-d", "@DEFAULT_MONITOR@"])
-                        .stdout(Stdio::piped())
-                        .stderr(Stdio::null()),
-                )
-                .spawn() else {
-                    std::thread::sleep(std::time::Duration::from_secs(5));
-                    continue;
-                };
-                let Some(mut out) = c.stdout.take() else {
-                    let _ = c.kill();
-                    let _ = c.wait();
-                    std::thread::sleep(std::time::Duration::from_secs(fail_wait));
-                    fail_wait = (fail_wait * 2).min(10);
-                    continue;
-                };
-                ring.fill(0.0);
-                let mut smooth = vec![0f32; BANDS];
-                let mut bands = [0f32; BANDS];
-                let mut peak = 1e-3f32;
-                let mut last_send = std::time::Instant::now();
-                while VIZ_ON.load(Ordering::SeqCst) {
-                    if out.read_exact(&mut buf).is_err() {
-                        break;
-                    }
-                    // кольцо: старое влево, новые отсчёты в хвост — без выделений на каждые 12 мс
-                    ring.copy_within(CHUNK.., 0);
-                    for (d, b) in ring[N - CHUNK..].iter_mut().zip(buf.as_chunks::<2>().0) {
-                        *d = i16::from_le_bytes(*b) as f32 / 32768.0;
-                    }
-                    // спектр — раз в кадр (~30 мс), а не на каждый кусок: втрое меньше работы
-                    if last_send.elapsed().as_millis() < 30 {
-                        continue;
-                    }
-                    last_send = std::time::Instant::now();
-                    for i in 0..N {
-                        re[i] = ring[i] * win[i];
-                        im[i] = 0.0;
-                    }
-                    fft(&mut re, &mut im);
-                    for b in 0..BANDS {
-                        let (lo, hi) = (edges[b].max(1), edges[b + 1].max(edges[b].max(1) + 1).min(N / 2));
-                        let mut m = 0f32;
-                        for k in lo..hi {
-                            m = m.max(re[k] * re[k] + im[k] * im[k]);
-                        }
-                        // верхние полосы тише — подтягиваем
-                        bands[b] = m.sqrt() * (1.0 + b as f32 * 0.12);
-                    }
-                    let mx = bands.iter().copied().fold(0.0, f32::max);
-                    peak = (peak * 0.987).max(mx).max(1e-3);
-                    for b in 0..BANDS {
-                        let v = (bands[b] / peak).sqrt().min(1.0);
-                        // быстро вверх, медленно вниз — как стрелочные индикаторы
-                        smooth[b] = if v > smooth[b] { v } else { smooth[b] * 0.6 + v * 0.4 };
-                    }
-                    let _ = tx.send(Msg::Viz(smooth.clone()));
-                }
-                let _ = c.kill();
-                let _ = c.wait();
-                let _ = tx.send(Msg::Viz(vec![]));
-                // если parec сразу умер при активном эквалайзере (рестарт PipeWire / нет монитора) —
-                // делаем backoff вместо 100% CPU цикла
-                if VIZ_ON.load(Ordering::SeqCst) {
-                    if started.elapsed().as_secs() < 2 {
-                        std::thread::sleep(std::time::Duration::from_secs(fail_wait));
-                        fail_wait = (fail_wait * 2).min(10);
-                    } else {
-                        fail_wait = 1;
-                    }
-                }
-            }
-        })
-        .ok();
+    crate::spectrum::spawn(tx);
 }
 
 #[cfg(test)]

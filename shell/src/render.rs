@@ -141,6 +141,7 @@ impl App {
         let ptr = self.ptr.filter(|p| p.0 == id).map(|p| (p.1, p.2));
         let down = self.press.as_ref().map(|p| p.sid == id && p.button == 0x110).unwrap_or(false);
         let blur: Vec<R>;
+        let photos;
         {
             let mut ui = Ui {
                 cv: Canvas::new(buf, bw, bh),
@@ -170,6 +171,11 @@ impl App {
             // без движения — сразу на своём месте, только проявление
             let moves = st.set.anims.get(group).is_none_or(|a| a.motion);
             ui.cv.oy = if moves { rise - ((1.0 - k) * rise as f32).round() as i32 } else { rise };
+            if moves && !s.closing && s.kind == SKind::Popup && st.popup_is("peek") {
+                // выпрыгивает из бара: пролетает место на пару пикселей и садится обратно
+                let t = -(1.0 - k).max(0.0).cbrt();
+                ui.cv.oy = ((1.0 + 4.2 * t.powi(3) + 3.2 * t * t) * rise as f32).round() as i32;
+            }
             let (w, h) = (s.w, s.h - rise);
             // док выезжает из-за своего края
             if s.kind == SKind::Dock && moves {
@@ -244,6 +250,7 @@ impl App {
             } else {
                 std::mem::take(&mut ui.cv.blur)
             };
+            photos = std::mem::take(&mut ui.cv.photos);
             s.zones = std::mem::take(&mut ui.zones);
             s.anim = ui.anim;
         }
@@ -260,6 +267,8 @@ impl App {
         if up {
             let dst = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
             crate::gfx::upscale(&scratch, bw, bh, dst, pw, ph);
+            // обложки — в физических пикселях, а не увеличенными клетками
+            yami_px::photo::sharpen(&photos, &scratch, (bw, bh), dst, (pw, ph));
         }
         // большой холст (обои, шторка) не держим; временный HiDPI-холст сохраняем только пока идёт анимация
         let keep_big = s.anim && !matches!(s.kind, SKind::Wall | SKind::WallObj | SKind::Curtain);

@@ -1,23 +1,26 @@
-// Тексты песен для всплывашки музыки (#13). Откуда, по порядку: сам плеер (MPRIS xesam:asText),
-// файл .lrc или .txt рядом с треком (xesam:url), кеш, LRCLIB (lrclib.net) — только если разрешено
-// (службы → «тексты песен из сети»). Ответ сети кешируется в ~/.cache/yami/lyrics, «не нашлось» —
-// тоже, на неделю. В памяти — только текст текущего трека. LRC с метками времени — построчно,
-// звучащая строка подсвечена; без меток — простым текстом.
+// Тексты песен (#13): всплывашка музыки, карточка у бара, сцена. Откуда, по порядку: сам плеер (MPRIS
+// xesam:asText), файл .lrc или .txt рядом с треком (xesam:url), кеш, LRCLIB (подбор — lyrfind.rs) — только
+// если разрешено (службы → «тексты песен из сети»). Ответ сети кешируется в ~/.cache/yami/lyrics, «не
+// нашлось» — тоже, на три дня. В памяти — только текст текущего трека. LRC с метками времени —
+// построчно (у расширенного — и по словам), без меток — простым текстом.
 
 use crate::app::Msg;
 use crate::media::MediaState;
+use crate::lyrfind::Song;
 use calloop::channel::Sender;
 use std::path::PathBuf;
 use std::process::Command;
 
 /// текст длиннее — не текст песни (и не держим его в памяти)
-const MAX_TEXT: u64 = 256 << 10;
+pub const MAX_TEXT: u64 = 256 << 10;
 const MAX_LINES: usize = 2000;
 
 pub struct Line {
     /// секунда трека; у простого текста — -1
     pub at: f64,
     pub text: String,
+    /// расширенный LRC: секунда и доля строки (в буквах), с которой она звучит
+    pub words: Vec<(f64, f32)>,
 }
 
 #[derive(Default)]
@@ -29,6 +32,14 @@ pub struct Lyrics {
     pub synced: bool,
     /// поиск закончен; lines пуст — текста нет
     pub done: bool,
+    /// служба говорит: трек без слов
+    pub instrumental: bool,
+    /// какой по счёту из похожих текстов показан и сколько их всего (кнопка «другой текст»)
+    pub pick: (usize, usize),
+    /// служба не ответила — это не «текста нет»
+    pub failed: bool,
+    /// ищется другой текст, прежний пока на месте
+    pub busy: bool,
     /// строка, с которой всплывашка нарисована последний раз (tick перерисует на следующей)
     pub shown: Option<usize>,
 }
@@ -90,10 +101,10 @@ pub fn parse(text: &str) -> (Vec<Line>, bool) {
         if !times.is_empty() {
             synced = true;
             for t in times {
-                out.push(Line { at: t, text: tidy(rest) });
+                out.push(timed(t, rest));
             }
         } else {
-            out.push(Line { at: -1.0, text: tidy(raw) });
+            out.push(Line { at: -1.0, text: tidy(raw), words: vec![] });
         }
         if out.len() >= MAX_LINES {
             break;
@@ -104,6 +115,9 @@ pub fn parse(text: &str) -> (Vec<Line>, bool) {
         out.retain(|l| l.at >= 0.0);
         for l in out.iter_mut() {
             l.at = (l.at - offset).max(0.0);
+            for w in l.words.iter_mut() {
+                w.0 -= offset;
+            }
         }
         out.sort_by(|a, b| a.at.total_cmp(&b.at));
     }
@@ -116,6 +130,30 @@ pub fn parse(text: &str) -> (Vec<Line>, bool) {
         out.pop();
     }
     (out, synced)
+}
+
+/// строка с меткой: метки слов <мм:сс.xx> (расширенный LRC) вынимаются из текста
+fn timed(at: f64, s: &str) -> Line {
+    let mut marks = vec![];
+    let mut text = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('<') {
+        text.push_str(&rest[..i]);
+        match rest[i + 1..].find('>').and_then(|e| Some((stamp(&rest[i + 1..i + 1 + e])?, i + e + 2))) {
+            Some((t, end)) => {
+                marks.push((t, tidy(&text).chars().count()));
+                rest = &rest[end..];
+            }
+            None => {
+                text.push('<');
+                rest = &rest[i + 1..];
+            }
+        }
+    }
+    text.push_str(rest);
+    let text = tidy(&text).split_whitespace().collect::<Vec<_>>().join(" ");
+    let n = text.chars().count().max(1) as f32;
+    Line { at, words: marks.into_iter().map(|(t, c)| (t, (c as f32 / n).min(1.0))).collect(), text }
 }
 
 /// строка как есть, только без управляющих символов (табуляция — пробел): шрифту их не нарисовать
@@ -144,22 +182,67 @@ fn stamp(tag: &str) -> Option<f64> {
     v.is_finite().then_some(v)
 }
 
-/// найти текст в своей нити → Msg::Lyrics; net — можно спросить lrclib.net
-pub fn fetch(m: &MediaState, net: bool, tx: Sender<Msg>) {
+/// как искать: можно ли в сеть, строгость (lyrfind::MATCH), который из похожих просят (None — любой: и свой, и сохранённый)
+#[derive(Clone)]
+pub struct How {
+    pub net: bool,
+    pub level: String,
+    pub nth: Option<usize>,
+}
+
+/// найти текст в своей нити → Msg::Lyrics
+pub fn fetch(m: &MediaState, how: How, tx: Sender<Msg>) {
     let key = key(m);
     let player = if !m.inst.is_empty() { m.inst.clone() } else { m.player.clone() };
-    let (artist, title, len) = (m.artist.clone(), m.title.clone(), m.length);
-    std::thread::spawn(move || {
-        let text = from_player(&player, "xesam:asText").or_else(|| from_file(&player)).or_else(|| match cached(&key) {
+    let song = Song { artist: m.artist.clone(), title: m.title.clone(), len: m.length };
+    let id = crate::lyrfind::begin();
+    let run = move || {
+        let mut ly = Lyrics { key: key.clone(), done: true, pick: (0, 0), ..Default::default() };
+        // просят другой текст — свой и сохранённый уже видели
+        let own = if how.nth.is_some() { None } else { from_player(&player, "xesam:asText").or_else(|| from_file(&player)) };
+        let text = own.or_else(|| match cached(&key).filter(|_| how.nth.is_none()) {
             Some(hit) => hit,
-            // промах lrclib — в кеш на неделю; нет сети или lrclib не ответил — не запоминаем
-            None if net => from_net(&artist, &title, len).inspect(|t| store(&key, t.as_deref())).ok().flatten(),
+            None if how.net => match patient(&song, &how, id, || tx.send(Msg::Lyrics(Lyrics { key: key.clone(), done: true, failed: true, ..Default::default() })).is_ok()) {
+                Ok(l) => {
+                    ly.pick = (if l.is_empty() { 0 } else { how.nth.unwrap_or(0) % l.len() }, l.len());
+                    let f = l.into_iter().nth(ly.pick.0);
+                    ly.instrumental = f.as_ref().is_some_and(|f| f.text.is_empty());
+                    store(&key, f.as_ref().map(|f| if f.text.is_empty() { INSTRUMENTAL } else { f.text.as_str() }));
+                    f.map(|f| f.text)
+                }
+                Err(()) => {
+                    ly.failed = true;
+                    None
+                }
+            },
             None => None,
         });
-        let (lines, synced) = text.map(|t| parse(&t)).unwrap_or_default();
-        let _ = tx.send(Msg::Lyrics(Lyrics { key, lines, synced, done: true, shown: None }));
-    });
+        if text.as_deref() == Some(INSTRUMENTAL) {
+            ly.instrumental = true;
+        } else {
+            (ly.lines, ly.synced) = text.map(|t| parse(&t)).unwrap_or_default();
+        }
+        let _ = tx.send(Msg::Lyrics(ly));
+    };
+    std::thread::Builder::new().name("lyrics".into()).spawn(run).ok();
 }
+
+/// служба не ответила — скажем об этом и, пока играет та же песня, спросим ещё: чаще всего она просто перегружена
+fn patient(song: &Song, how: &How, id: u64, say: impl Fn() -> bool) -> Result<Vec<crate::lyrfind::Found>, ()> {
+    for wait in [6, 25] {
+        match crate::lyrfind::search(song, &how.level, id) {
+            Err(()) if how.nth.is_none() && !crate::lyrfind::stale(id) && say() => std::thread::sleep(std::time::Duration::from_secs(wait)),
+            r => return r,
+        }
+        if crate::lyrfind::stale(id) {
+            return Err(());
+        }
+    }
+    crate::lyrfind::search(song, &how.level, id)
+}
+
+/// в кеше вместо текста: трек без слов
+const INSTRUMENTAL: &str = "[yami:instrumental]";
 
 /// поле метаданных плеера, как есть (текст бывает многострочным — отдельным вызовом, не в -F)
 fn from_player(player: &str, field: &str) -> Option<String> {
@@ -184,9 +267,10 @@ fn cache_dir() -> PathBuf {
 }
 
 fn cache_file(key: &str) -> PathBuf {
-    // FNV-1a: имя файла из исполнителя и названия, без них самих в пути
+    // FNV-1a: имя файла из исполнителя и названия, без них самих в пути; «2» — подбор с версии 3.2:
+    // прежние «не нашлось» не в счёт
     let h = yami_px::fnv(yami_px::FNV0, key.as_bytes());
-    cache_dir().join(format!("{h:016x}.lrc"))
+    cache_dir().join(format!("2-{h:016x}.lrc"))
 }
 
 /// Some(Some) — текст есть, Some(None) — недавно искали и не нашли, None — не искали
@@ -194,7 +278,7 @@ fn cached(key: &str) -> Option<Option<String>> {
     let p = cache_file(key);
     let m = std::fs::metadata(&p).ok()?;
     if m.len() == 0 {
-        let fresh = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 7 * 86400);
+        let fresh = m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 3 * 86400);
         return fresh.then_some(None);
     }
     let b = yami_px::paths::read_capped(&p, MAX_TEXT)?;
@@ -208,82 +292,6 @@ fn store(key: &str, text: Option<&str>) {
     let _ = yami_px::paths::write_atomic(&cache_file(key), text.unwrap_or(""));
 }
 
-/// исполнитель и название без приписок видео и каналов: «(Official Video)», «[HD]», « - Topic»;
-/// у видео без исполнителя он часто в названии: «Исполнитель - Песня»
-fn clean(artist: &str, title: &str) -> (String, String) {
-    let strip = |s: &str| {
-        let mut o = String::new();
-        let mut depth = 0;
-        for ch in s.chars() {
-            match ch {
-                '(' | '[' => depth += 1,
-                ')' | ']' => depth = (depth - 1).max(0),
-                _ if depth == 0 => o.push(ch),
-                _ => {}
-            }
-        }
-        o.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    let mut a = artist.trim().trim_end_matches(" - Topic").to_string();
-    let mut t = strip(title);
-    if a.is_empty() {
-        if let Some((x, y)) = t.split_once(" - ") {
-            (a, t) = (x.trim().to_string(), y.trim().to_string());
-        }
-    }
-    (a, t)
-}
-
-/// LRCLIB: сначала точное совпадение (исполнитель, название, длительность), потом поиск;
-/// текст с метками времени — лучше простого
-/// Ok(None) — lrclib ответил, что текста нет; Err — ответа нет (сеть, время вышло, ошибка сервера)
-fn from_net(artist: &str, title: &str, len: f64) -> Result<Option<String>, ()> {
-    // без -f: 404 («не нашлось») отличаем от сбоя по коду ответа в последней строке
-    let get = |url: &str, q: &[(&str, String)]| -> Result<Option<serde_json::Value>, ()> {
-        let o = crate::proc::curl_get(8, 2_000_000, url, q).args(["-w", "\n%{http_code}"]).stderr(std::process::Stdio::null()).output().map_err(|_| ())?;
-        let n = o.stdout.iter().rposition(|b| *b == b'\n').ok_or(())?;
-        match (o.status.success(), &o.stdout[n + 1..]) {
-            // при HTTP 200 не-JSON (например HTML captive-портала) считаем ошибкой сети, не «текста нет»
-            (true, b"200") => serde_json::from_slice(&o.stdout[..n]).map(Some).map_err(|_| ()),
-            (true, b"404") => Ok(None),
-            _ => Err(()),
-        }
-    };
-    let text = |v: &serde_json::Value, k: &str| v[k].as_str().filter(|s| !s.trim().is_empty() && s.len() as u64 <= MAX_TEXT).map(String::from);
-    let (a, t) = clean(artist, title);
-    if t.is_empty() {
-        return Ok(None);
-    }
-    let mut q = vec![("artist_name", a.clone()), ("track_name", t.clone())];
-    if len > 0.0 {
-        q.push(("duration", format!("{}", len.round() as i64)));
-    }
-    if let Some(v) = get("https://lrclib.net/api/get", &q)? {
-        if let Some(s) = text(&v, "syncedLyrics").or_else(|| text(&v, "plainLyrics")) {
-            return Ok(Some(s));
-        }
-    }
-    let Some(v) = get("https://lrclib.net/api/search", &[("q", format!("{a} {t}").trim().to_string())])? else { return Ok(None) };
-    let Some(list) = v.as_array() else { return Ok(None) };
-    // поиск возвращает и чужие песни: берём только с тем же названием (и исполнителем, если он
-    // известен и записан так же) и похожей длительностью
-    let (nt, na) = (norm(&t), norm(&a));
-    let fits = |x: &&serde_json::Value| {
-        let (xt, xa) = (norm(x["trackName"].as_str().unwrap_or("")), norm(x["artistName"].as_str().unwrap_or("")));
-        let dur = x["duration"].as_f64().unwrap_or(0.0);
-        let title = !xt.is_empty() && (xt.contains(&nt) || nt.contains(&xt));
-        let artist = na.is_empty() || (!xa.is_empty() && (xa.contains(&na) || na.contains(&xa)));
-        title && (artist || xt == nt) && (len <= 0.0 || dur <= 0.0 || (dur - len).abs() < 15.0)
-    };
-    let good: Vec<&serde_json::Value> = list.iter().filter(fits).collect();
-    Ok(good.iter().find_map(|x| text(x, "syncedLyrics")).or_else(|| good.iter().find_map(|x| text(x, "plainLyrics"))))
-}
-
-/// для сравнения названий: только буквы и цифры, строчные
-fn norm(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,7 +302,7 @@ mod tests {
         assert!(s);
         let v: Vec<(f64, &str)> = l.iter().map(|x| (x.at, x.text.as_str())).collect();
         assert_eq!(v, vec![(0.5, "one"), (3.0, "two"), (9.5, "two"), (61.8, "three")]);
-        let ly = Lyrics { key: String::new(), lines: l, synced: true, done: true, shown: None };
+        let ly = Lyrics { lines: l, synced: true, done: true, ..Default::default() };
         assert_eq!(ly.now(0.0), None);
         assert_eq!(ly.now(3.2), Some(1));
         assert!((ly.next_in(3.2).unwrap() - 6.15).abs() < 1e-9);
@@ -310,22 +318,13 @@ mod tests {
         assert_eq!(l.iter().map(|x| (x.at, x.text.as_str())).collect::<Vec<_>>(), vec![(2.0, "a b"), (3.0, ""), (5.0, "c")]);
     }
 
-    /// живой запрос к lrclib.net: `cargo test -p yami-shell lyrics -- --ignored`
     #[test]
-    #[ignore]
-    fn lrclib_live() {
-        let t = from_net("Kino", "Gruppa krovi (Remastered)", 282.0).expect("lrclib answers").expect("lrclib");
-        assert!(t.lines().count() > 10);
-        let t = from_net("", "Kino - Gruppa krovi [HD]", 0.0).expect("lrclib answers").expect("lrclib search");
-        assert!(!parse(&t).0.is_empty());
-        // нет такой песни — ответ «нет», а не сбой: такой промах кешируется
-        assert_eq!(from_net("zzqx no such band", "zzqx no such song 9137", 77.0), Ok(None));
-    }
-
-    #[test]
-    fn cleans_video_titles() {
-        assert_eq!(clean("", "Artist - Song (Official Video) [HD]"), ("Artist".into(), "Song".into()));
-        assert_eq!(clean("Band - Topic", "Song"), ("Band".into(), "Song".into()));
-        assert_eq!(clean("Band", "Song (Remastered 2011)"), ("Band".into(), "Song".into()));
+    fn word_marks_leave_the_text() {
+        let (l, s) = parse("[00:10.00] <00:10.00> One <00:11.50> two <00:12.00>\n[00:14.00]a < b <3\n");
+        assert!(s);
+        assert_eq!((l[0].text.as_str(), l[1].text.as_str()), ("One two", "a < b <3"));
+        assert_eq!(l[0].words.len(), 3);
+        assert_eq!((l[0].words[1].0, l[0].words[2].1), (11.5, 1.0));
+        assert!(l[1].words.is_empty());
     }
 }

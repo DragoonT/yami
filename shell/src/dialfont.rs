@@ -22,10 +22,11 @@ pub const FILES: u32 = u32::MAX - 1;
 pub const VIEW: u32 = u32::MAX - 2;
 pub const UI: u32 = u32::MAX - 3;
 pub const MONO: u32 = u32::MAX - 4;
+pub const LYRICS: u32 = u32::MAX - 5;
 
 /// не виджет часов
 pub fn special(target: u32) -> bool {
-    matches!(target, LOCK | SHELL | FILES | VIEW | UI | MONO)
+    matches!(target, LOCK | SHELL | FILES | VIEW | UI | MONO | LYRICS)
 }
 
 /// шрифт для текста, а не для цифр часов
@@ -35,7 +36,7 @@ fn words(target: u32) -> bool {
 
 /// шрифт рисует сам yami: пиксельный подгоняется под его вёрстку
 fn inside(target: u32) -> bool {
-    matches!(target, SHELL | FILES | VIEW)
+    matches!(target, SHELL | FILES | VIEW | LYRICS)
 }
 
 /// обычные шрифты, лучшие для интерфейса на 13–14 px (проверены в шелле с хинтингом yami-px ft.rs), и
@@ -239,6 +240,7 @@ fn current(st: &State, target: u32) -> &str {
         VIEW => &s.font_view,
         UI => &s.font_ui,
         MONO => &s.font_mono,
+        LYRICS => &s.music.lyr_font,
         id => s.widgets.iter().find(|w| w.id == id).map(|w| w.clock_font.as_str()).unwrap_or(""),
     }
 }
@@ -251,13 +253,14 @@ fn slot(s: &mut crate::config::Settings, target: u32) -> Option<&mut String> {
         VIEW => &mut s.font_view,
         UI => &mut s.font_ui,
         MONO => &mut s.font_mono,
+        LYRICS => &mut s.music.lyr_font,
         id => &mut s.widget_mut(id)?.clock_font,
     })
 }
 
 /// шрифт убрали: где он стоял, там снова обычный; true — где-то стоял
 pub fn leave(s: &mut crate::config::Settings, family: &str) -> bool {
-    let ids: Vec<u32> = s.widgets.iter().map(|w| w.id).chain([LOCK, SHELL, FILES, VIEW, UI, MONO]).collect();
+    let ids: Vec<u32> = s.widgets.iter().map(|w| w.id).chain([LOCK, SHELL, FILES, VIEW, UI, MONO, LYRICS]).collect();
     let mut hit = false;
     for id in ids {
         if let Some(f) = slot(s, id).filter(|f| split(f).0 == family) {
@@ -329,6 +332,7 @@ pub fn draw(ui: &mut Ui, st: &State, p: &Pick, b: R) {
         VIEW => "шрифт просмотра картинок",
         UI => "шрифт программ",
         MONO => "шрифт терминала",
+        LYRICS => "шрифт текста песен",
         _ => "шрифт циферблата",
     };
     let mut y = title(ui, b.x, b.y, b.w, what);

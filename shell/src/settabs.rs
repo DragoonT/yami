@@ -214,7 +214,15 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
             row(ui, &mut y, "вид графика", name_of(STYLES, &w.style), "style");
             row(ui, &mut y, "анимация", name_of(ANIMS, &w.anim), "anim");
         }
-        "media" | "scene" => row(ui, &mut y, "эквалайзер", name_of(STYLES, &w.style), "style"),
+        "media" | "scene" | "viz" => {
+            if w.kind != "viz" {
+                row(ui, &mut y, "расположение", name_of(widgets::layouts(&w.kind), widgets::layout(w)), "layout");
+                row(ui, &mut y, "обложка", name_of(widgets::COVERS, &w.cover), "cover");
+            }
+            row(ui, &mut y, "визуализатор", name_of(crate::viz::STYLES, &w.style), "style");
+            opt_btn(ui, R::new(px, y, pw, 26), "цвета, эффекты, текст песни", "музыка", Act::STab("music"));
+            y += 30;
+        }
         "clock" => {
             row(ui, &mut y, "циферблат", name_of(CLOCK_STYLES, &w.clock_style), "clock_style");
             // у стрелок цифр нет
@@ -261,7 +269,7 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
     row(ui, &mut y, "видимость", &format!("{}%", (w.opacity * 100.0).round() as i32), "opacity");
     y += 4;
     ui.toggle(R::new(px, y, if w.kind == "clock" { pw / 3 } else { pw / 2 }, 26), "подложка", "", w.frame, Act::SWidgetOpt(id, "frame"));
-    if matches!(w.kind.as_str(), "graph" | "net" | "media") {
+    if matches!(w.kind.as_str(), "graph" | "net" | "media" | "viz") {
         ui.toggle(R::new(px + pw / 2, y, pw / 2, 26), "подпись", "", w.label, Act::SWidgetOpt(id, "label"));
     }
     if w.kind == "clock" {

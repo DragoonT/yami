@@ -75,6 +75,7 @@ impl App {
         self.sync_bar_outputs();
         self.sync_desktop();
         self.dials_prune();
+        self.music_changed();
         self.sync_widgets();
         self.sync_dock();
         self.sync_bar();
@@ -226,6 +227,11 @@ impl App {
     pub fn slider_set(&mut self, key: &str, v: f32) {
         if key == "pixel_level" {
             self.set_pixel_level(v.round().clamp(0.0, 3.0) as usize);
+            return;
+        }
+        if key.starts_with("mus_") {
+            self.st.set.music.put(key, v);
+            self.music_changed();
             return;
         }
         crate::prefs::settings_set_f32(&mut self.st.set, key, v);
@@ -398,6 +404,7 @@ pub fn settings_set_f32(s: &mut Settings, key: &str, v: f32) {
 pub fn settings_get_f32(s: &Settings, key: &str) -> f32 {
     match key {
         "pixel_level" => crate::settabs::pixel_level(s) as f32,
+        k if k.starts_with("mus_") => s.music.get(k),
         "tint" => s.tint,
         "glass" => s.glass,
         "lift" => s.lift,

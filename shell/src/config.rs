@@ -286,6 +286,10 @@ pub struct Widget {
     pub opacity: f32,
     /// рисовать часы за объектом на обоях (глубина)
     pub depth_behind: bool,
+    /// музыка: card | poster | strip; сцена: stage | vinyl | lyrics | city; пусто — первая
+    pub layout: String,
+    /// обложка у музыки и сцены (cover::STYLES); пусто — как в настройках музыки
+    pub cover: String,
 }
 
 impl Default for Widget {
@@ -316,6 +320,8 @@ impl Default for Widget {
             plate_shadow: "hard".into(),
             opacity: 1.0,
             depth_behind: false,
+            layout: String::new(),
+            cover: String::new(),
         }
     }
 }
@@ -795,6 +801,8 @@ pub struct Settings {
     pub media_viz: String,
     /// что показывает всплывашка музыки: cover | lyrics | both | minimal (#13)
     pub media_view: String,
+    /// визуализатор, обложка, модуль бара, всплывашка по наведению, текст песни (music.rs)
+    pub music: crate::music::Music,
     /// свои имена звуковых устройств: имя PipeWire (`pactl list sinks`) → как показывать
     pub audio_names: std::collections::BTreeMap<String, String>,
     /// портал: диалог файлов yami-files (иначе GTK)
@@ -940,6 +948,9 @@ pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("notif_offset", 0, 400, 2),
     ("osd_offset", 0, 400, 4),
     ("finger_tries", 1, 10, 1),
+    ("mus_cell", 1, 4, 1),
+    ("mus_bar_width", 100, 480, 20),
+    ("mus_lyr_shift", -5000, 5000, 100),
 ];
 
 impl Default for Settings {
@@ -1202,6 +1213,7 @@ impl Default for Settings {
             backup_keep: 7,
             media_viz: "bars".into(),
             media_view: "cover".into(),
+            music: Default::default(),
             audio_names: Default::default(),
             portal_files: true,
             manage_portals: false,
@@ -1350,6 +1362,8 @@ impl Settings {
         for w in self.widgets.iter_mut() {
             font_name(&mut w.clock_font);
         }
+        font_name(&mut self.music.lyr_font);
+        self.music.sanitize();
         for f in [&mut self.icon_theme, &mut self.cursor] {
             name(f);
         }
@@ -1534,7 +1548,7 @@ impl Settings {
         if self.tray_mode != "arrow" {
             self.tray_mode = "icons".into();
         }
-        if self.media_viz != "off" && !crate::widgets::STYLES.iter().any(|(k, _)| *k == self.media_viz) {
+        if self.media_viz != "off" && !crate::viz::STYLES.iter().any(|(k, _)| *k == self.media_viz) {
             self.media_viz = "bars".into();
         }
         if !MEDIA_VIEWS.iter().any(|(k, _)| *k == self.media_view) {
@@ -1675,6 +1689,9 @@ impl Settings {
             "notif_offset" => self.notif_offset,
             "osd_offset" => self.osd_offset,
             "finger_tries" => self.finger_tries,
+            "mus_cell" => self.music.cell,
+            "mus_bar_width" => self.music.bar_width,
+            "mus_lyr_shift" => self.music.lyr_shift,
             _ => 0,
         };
         NUMS.iter().find(|n| n.0 == k).map(|n| v.clamp(n.1, n.2)).unwrap_or(v)
@@ -1709,6 +1726,9 @@ impl Settings {
             "notif_offset" => self.notif_offset = v,
             "osd_offset" => self.osd_offset = v,
             "finger_tries" => self.finger_tries = v,
+            "mus_cell" => self.music.cell = v,
+            "mus_bar_width" => self.music.bar_width = v,
+            "mus_lyr_shift" => self.music.lyr_shift = v,
             _ => {}
         }
     }
@@ -1725,7 +1745,7 @@ impl Settings {
 
     /// эквалайзер рисуется вне всплывашек: в модуле `media` (если не выключен) или в виджете музыки
     pub fn viz_placed(&self) -> bool {
-        (self.on_bar("media") && self.media_viz != "off") || self.widgets.iter().any(|w| w.on && matches!(w.kind.as_str(), "media" | "scene"))
+        (self.on_bar("media") && self.media_viz != "off") || self.widgets.iter().any(|w| w.on && crate::widgets::plays(&w.kind))
     }
 
     /// модули стороны бара: 0 — слева, 1 — по центру, 2 — справа

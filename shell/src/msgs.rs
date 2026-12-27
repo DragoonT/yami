@@ -77,15 +77,20 @@ impl App {
                 self.dirty_where(|k| matches!(k, SKind::Bar | SKind::Popup | SKind::Osd) || (tab && *k == SKind::Modal));
             }
             Msg::Viz(v) => {
-                // ~30 раз в секунду: перерисовать только то, где эквалайзер (всплывашка с плеером,
+                // 30–60 раз в секунду: перерисовать только то, где эквалайзер (всплывашка с плеером,
                 // виджет музыки, бар с модулем media), а не все бары и виджеты на всех мониторах
-                self.st.viz = v;
-                let (s, pop) = (&self.st.set, crate::popups::shows_viz(&self.st));
-                let bar = s.on_bar("media") && s.media_viz != "off";
-                let ws: Vec<u32> = s.widgets.iter().filter(|w| w.on && matches!(w.kind.as_str(), "media" | "scene")).map(|w| w.id).collect();
+                let stopped = v.is_none();
+                self.st.viz.push(v, self.st.set.music.sparks && self.st.set.anim());
+                let (s, pop) = (&self.st.set, crate::popups::shows_viz(&self.st) || stopped);
+                // бару и настройкам хватает каждого второго кадра
+                let half = stopped || self.st.viz.n.is_multiple_of(2) || s.lite || s.music.fps <= 30;
+                let bar = s.on_bar("media") && s.media_viz != "off" && half;
+                let tab = half && self.music_tab();
+                let ws: Vec<u32> = s.widgets.iter().filter(|w| w.on && crate::widgets::plays(&w.kind)).map(|w| w.id).collect();
                 self.dirty_where(|k| match k {
                     SKind::Popup => pop,
                     SKind::Bar => bar,
+                    SKind::Modal => tab,
                     SKind::Widget(id) => ws.contains(id),
                     _ => false,
                 });
@@ -103,22 +108,27 @@ impl App {
             Msg::Lyrics(l) => {
                 // ответ на прошлый трек — мимо
                 if l.key == self.st.lyrics.key {
-                    self.st.lyrics = l;
+                    // другой текст просили, а его нет — прежний остаётся
+                    if self.st.lyrics.busy && l.lines.is_empty() && !l.instrumental {
+                        self.st.lyrics.busy = false;
+                    } else {
+                        self.st.lyrics = l;
+                    }
                     // текста нет — всплывашка показывает обложку, и эквалайзеру нужен звук
                     self.viz_sync();
-                    self.dirty(&SKind::Popup);
+                    self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Bar | SKind::Modal));
                     self.scene_dirty();
                 }
             }
             Msg::Art(url, img) => {
-                if self.st.art.len() >= 12 && !self.st.art.contains_key(&url) {
+                if self.st.art.len() >= 4 && !self.st.art.contains_key(&url) {
                     let keep = self.st.media.art.clone();
                     self.st.art.retain(|k, _| *k == keep);
                 }
                 let failed = img.is_none() && url == self.st.media.art;
-                self.st.art.insert(url, img.map(std::rc::Rc::new));
+                self.st.art.insert(url, img.map(|d| crate::cover::Cover::new(*d)));
                 self.scene_sync(failed);
-                self.dirty_where(|k| matches!(k, SKind::Popup | SKind::Widget(_)));
+                self.dirty_where(|k| matches!(k, SKind::Bar | SKind::Popup | SKind::Widget(_)));
             }
             Msg::Notif(n) => self.on_notif(n),
             Msg::Update(i) => self.on_update(i),

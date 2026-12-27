@@ -2,7 +2,7 @@
 // живых плееров — сигналы шины (NameOwnerChanged имён org.mpris.MediaPlayer2.*), без опроса.
 // Показан и управляется один (`App::media_pick_sync`): выбранный в шапке всплывашки, пока жив, иначе
 // заигравший последним (#24: вкладка YouTube на паузе не заслоняет Spotify). Обложка скачивается
-// один раз и пикселизуется под стиль. Кнопки — playerctl -p <плеер> play-pause / next / previous.
+// один раз и раскладывается на снимок, мелкую копию и тона (cover.rs). Кнопки — playerctl -p <плеер> play-pause / next / previous.
 
 use crate::app::{App, Msg, SKind};
 use calloop::channel::Sender;
@@ -18,6 +18,9 @@ pub struct MediaState {
     pub status: String,
     pub artist: String,
     pub title: String,
+    pub album: String,
+    /// что играет: файл или страница
+    pub url: String,
     pub art: String,
     pub length: f64,
     pub pos: f64,
@@ -28,7 +31,7 @@ pub struct MediaState {
 
 impl Default for MediaState {
     fn default() -> Self {
-        MediaState { inst: String::new(), player: String::new(), status: String::new(), artist: String::new(), title: String::new(), art: String::new(), length: 0.0, pos: 0.0, at: Instant::now(), played: None }
+        MediaState { inst: String::new(), player: String::new(), status: String::new(), artist: String::new(), title: String::new(), album: String::new(), url: String::new(), art: String::new(), length: 0.0, pos: 0.0, at: Instant::now(), played: None }
     }
 }
 
@@ -45,10 +48,6 @@ impl MediaState {
             p
         }
     }
-}
-
-pub fn viz_wanted(on: bool) {
-    crate::audio::viz_wanted(on);
 }
 
 /// команда плееру inst (play-pause, next, position 12.5…) через один ограниченный воркер (без плодящихся потоков)
@@ -115,7 +114,7 @@ pub fn spawn(tx: Sender<Msg>) {
     std::thread::Builder::new()
         .name("media".into())
         .spawn(move || loop {
-            let fmt = "{{playerInstance}}\x1f{{playerName}}\x1f{{status}}\x1f{{artist}}\x1f{{title}}\x1f{{mpris:artUrl}}\x1f{{mpris:length}}\x1f{{position}}";
+            let fmt = "{{playerInstance}}\x1f{{playerName}}\x1f{{status}}\x1f{{artist}}\x1f{{title}}\x1f{{mpris:artUrl}}\x1f{{mpris:length}}\x1f{{position}}\x1f{{xesam:album}}\x1f{{xesam:url}}";
             // -a: строки всех плееров, не только «главного» по мнению playerctl; пустая — плееров не осталось
             let Ok(mut c) = crate::proc::owned(Command::new("playerctl").args(["-a", "-F", "metadata", "--format", fmt]).stdout(Stdio::piped()).stderr(Stdio::null())).spawn() else {
                 std::thread::sleep(std::time::Duration::from_secs(30));
@@ -134,22 +133,25 @@ pub fn spawn(tx: Sender<Msg>) {
                 }
                 let f: Vec<&str> = l.split('\x1f').collect();
                 // обломки многострочного заголовка трека не должны инъектить фантомный плеер
-                if f.len() < 8 {
+                if f.len() < 10 {
                     continue;
                 }
                 let g = |i: usize| f.get(i).copied().unwrap_or("").to_string();
-                let m = MediaState {
+                let mut m = MediaState {
                     inst: g(0),
                     player: g(1),
                     status: g(2),
                     artist: g(3),
                     title: g(4),
+                    album: g(8),
+                    url: g(9),
                     art: g(5),
                     length: g(6).parse::<f64>().unwrap_or(0.0) / 1e6,
                     pos: g(7).parse::<f64>().unwrap_or(0.0) / 1e6,
                     at: Instant::now(),
                     played: None,
                 };
+                m.art = art_of(&m.art, &m.url);
                 let _ = tx.send(Msg::Media(m));
             }
             let _ = c.wait();
@@ -267,7 +269,12 @@ fn art_queue() -> &'static ArtQueue {
                     g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
                 }
             };
-            let data = if let Some(p) = url.strip_prefix("file://") {
+            let data = if let Some(d) = url.strip_prefix("data:") {
+                // картинка прямо в ссылке: data:image/png;base64,…
+                d.split_once(";base64,").and_then(|x| crate::bundle::unb64(x.1))
+            } else if url.ends_with('/') && url.starts_with("file://") {
+                crate::icons::uri_path(&url).and_then(|d| beside(&d))
+            } else if let Some(p) = url.strip_prefix("file://") {
                 // путь даёт плеер: только обычный файл и не больше потолка (не /dev/zero)
                 crate::icons::uri_path(&url).or_else(|| Some(p.into())).and_then(|p| yami_px::paths::read_capped(&p, crate::icons::MAX_FILE))
             } else if net && url.starts_with("https://") {
@@ -275,23 +282,16 @@ fn art_queue() -> &'static ArtQueue {
             } else {
                 None
             };
-            let img = data.and_then(|d| crate::icons::decode(&d, crate::icons::MAX_DECODE)).map(|i| {
-                // неквадратная обложка (YouTube 16:9 и т.п.) обрезается по центру, а не сплющивается
-                let rgba = i.to_rgba8();
-                let (rw, rh) = rgba.dimensions();
-                let side = rw.min(rh).max(1);
-                let crop = image::imageops::crop_imm(&rgba, (rw - side) / 2, (rh - side) / 2, side, side);
-                let small = image::imageops::resize(&*crop, 32, 32, image::imageops::FilterType::Triangle);
-                let big = image::imageops::resize(&small, 64, 64, image::imageops::FilterType::Nearest);
-                crate::icons::from_rgba(&big)
-            });
+            let img = data.and_then(|d| crate::cover::decode(&d)).map(Box::new);
+            // снимок 3000×3000 при разборе — десятки мегабайт: вернуть их сразу
+            yami_px::trim_heap();
             let _ = tx.send(Msg::Art(url, img));
         });
         q
     })
 }
 
-/// обложка: файл или https-ссылка → 64×64 клетками по 2 px (через одну рабочую нить)
+/// обложка: файл, папка трека, data: или https-ссылка → cover::Data (через одну рабочую нить)
 /// net: обложки по сети разрешены (агенты → «обложки из сети»)
 pub fn fetch_art(url: String, net: bool, tx: Sender<Msg>) {
     let (mu, cv) = &**art_queue();
@@ -323,7 +323,54 @@ fn pick<'a>(ps: &'a [MediaState], picked: &str) -> Option<&'a MediaState> {
         .or_else(|| ps.iter().max_by_key(|p| p.at))
 }
 
+/// ссылка на обложку: чего плеер не дал, берём из самого трека — папка файла, кадр YouTube
+fn art_of(art: &str, url: &str) -> String {
+    if let Some(id) = art.strip_prefix("https://open.spotify.com/image/") {
+        // старые сборки Spotify дают страницу, а картинка — на другом сервере
+        return format!("https://i.scdn.co/image/{id}");
+    }
+    if !art.is_empty() {
+        return art.into();
+    }
+    if url.starts_with("file://") {
+        // папка (со слешем в конце): что в ней за обложка, решит рабочая нить
+        return url.rsplit_once('/').map(|x| format!("{}/", x.0)).unwrap_or_default();
+    }
+    let host = url.strip_prefix("https://").and_then(|u| u.split_once('/'));
+    let id = match host {
+        Some(("youtu.be", p)) => p,
+        Some(("www.youtube.com" | "youtube.com" | "m.youtube.com" | "music.youtube.com", p)) => p.split_once("v=").map_or("", |x| x.1),
+        _ => "",
+    };
+    let id: String = id.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
+    if id.len() == 11 { format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg") } else { String::new() }
+}
+
+/// обложка в папке альбома
+fn beside(dir: &std::path::Path) -> Option<Vec<u8>> {
+    const NAMES: [&str; 5] = ["cover", "folder", "front", "album", "albumart"];
+    let mut best: Option<(usize, std::path::PathBuf)> = None;
+    for e in std::fs::read_dir(dir).ok()?.flatten().take(4000) {
+        let p = e.path();
+        let low = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if !matches!(low(p.extension()).as_str(), "jpg" | "jpeg" | "png" | "webp") {
+            continue;
+        }
+        if let Some(i) = NAMES.iter().position(|n| *n == low(p.file_stem())) {
+            if best.as_ref().is_none_or(|b| i < b.0) {
+                best = Some((i, p));
+            }
+        }
+    }
+    yami_px::paths::read_capped(&best?.1, crate::icons::MAX_FILE)
+}
+
 impl App {
+    /// открыта вкладка «музыка»: её образцы живут по звуку
+    pub fn music_tab(&self) -> bool {
+        self.st.modal == Some(crate::app::Modal::Settings) && self.st.stab == "music" && self.st.welcome.is_none()
+    }
+
     /// строка плеера из playerctl: пустой inst — плееров не осталось
     pub fn media_got(&mut self, mut m: MediaState) {
         let ps = &mut self.st.players;
@@ -376,7 +423,7 @@ impl App {
         let net_blocked = !self.st.set.media_art_net && (cur.art.starts_with("http://") || cur.art.starts_with("https://"));
         if !cur.art.is_empty() && !net_blocked && !self.st.art.contains_key(&cur.art) {
             // обложки прошлых треков не копим: за долгий вечер с плеером их были бы тысячи
-            if self.st.art.len() >= 8 {
+            if self.st.art.len() >= 3 {
                 let keep = self.st.media.art.clone();
                 self.st.art.retain(|k, _| *k == keep);
             }
@@ -384,6 +431,9 @@ impl App {
             fetch_art(cur.art.clone(), self.st.set.media_art_net, self.tx.clone());
         }
         self.st.media = cur;
+        if self.st.media.title.is_empty() && self.st.popup_is("peek") {
+            self.close_popup();
+        }
         self.lyrics_want();
         self.scene_sync(false);
         self.viz_sync();
@@ -392,12 +442,12 @@ impl App {
 
     /// эквалайзер где-то виден: захвату звука (parec) есть для кого работать
     pub fn media_visible(&self) -> bool {
-        self.st.set.viz_placed() || crate::popups::shows_viz(&self.st)
+        self.st.set.viz_placed() || crate::popups::shows_viz(&self.st) || self.music_tab()
     }
 
     /// захват звука для эквалайзера — пока тот где-то виден и музыка играет
     pub fn viz_sync(&self) {
-        viz_wanted(self.media_visible() && self.st.media.playing());
+        crate::spectrum::wanted(self.media_visible() && self.st.media.playing());
     }
 
     /// вид всплывашки музыки — следующий по кругу (кнопка в её шапке)
@@ -417,8 +467,7 @@ impl App {
     /// текст песни нужен (всплывашка музыки открыта в виде с текстом или сцена на столе) и ещё не искался
     /// для этого трека
     pub fn lyrics_want(&mut self) {
-        let popup = self.st.popup_is("media") && matches!(self.st.set.media_view.as_str(), "lyrics" | "both");
-        if !(popup || crate::scene::placed(&self.st)) || self.st.media.title.is_empty() {
+        if !(crate::songtext::wanted(&self.st) || self.music_tab()) || self.st.media.title.is_empty() {
             return;
         }
         let k = crate::lyrics::key(&self.st.media);
@@ -426,7 +475,8 @@ impl App {
             return;
         }
         self.st.lyrics = crate::lyrics::Lyrics { key: k, ..Default::default() };
-        crate::lyrics::fetch(&self.st.media, self.st.set.lyrics_net, self.tx.clone());
+        let how = crate::lyrics::How { net: self.st.set.lyrics_net, level: self.st.set.music.lyr_match.clone(), nth: None };
+        crate::lyrics::fetch(&self.st.media, how, self.tx.clone());
     }
 }
 
@@ -441,6 +491,17 @@ mod tests {
         assert_eq!(https_host("https://cdn.example.org:8443?cover=1"), Some(("cdn.example.org", 8443)));
         assert_eq!(https_host("https://[2001:4860::1]/cover.png"), Some(("2001:4860::1", 443)));
         assert_eq!(https_host("http://cdn.example.org/album.png"), None);
+    }
+
+    #[test]
+    fn a_track_without_a_cover_borrows_one() {
+        assert_eq!(art_of("", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=4"), "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+        assert_eq!(art_of("", "https://youtu.be/dQw4w9WgXcQ?si=x"), "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+        assert_eq!(art_of("", "https://www.youtube.com/watch?v=../../x"), "");
+        assert_eq!(art_of("", "https://evil.example/watch?v=dQw4w9WgXcQ"), "");
+        assert_eq!(art_of("", "file:///m/Album/01.flac"), "file:///m/Album/");
+        assert_eq!(art_of("https://open.spotify.com/image/ab", ""), "https://i.scdn.co/image/ab");
+        assert_eq!(art_of("file:///a.png", "https://youtu.be/dQw4w9WgXcQ"), "file:///a.png");
     }
 
     fn pl(inst: &str, status: &str) -> MediaState {

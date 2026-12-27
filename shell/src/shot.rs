@@ -31,6 +31,8 @@ const TARGETS: &[&str] = &[
     "bar:tasks-right",
     "bar:tasks-crowd",
     "bar:privacy",
+    "bar:music",
+    "bar:music-lyrics",
     "bar:left",
     "bar:right",
     "bar:left-float",
@@ -60,6 +62,8 @@ const TARGETS: &[&str] = &[
     "settings:wall",
     "settings:system",
     "settings:sound",
+    "settings:music",
+    "settings:music-end",
     "settings:net",
     "settings:bt",
     "settings:about",
@@ -82,6 +86,11 @@ const TARGETS: &[&str] = &[
     "popup:media-plain",
     "popup:media-minimal",
     "popup:media-none",
+    "popup:media-ring",
+    "popup:media-city",
+    "popup:peek",
+    "popup:peek-cover",
+    "popup:peek-viz",
     "popup:net",
     "popup:wifi",
     "popup:wifi-qr",
@@ -107,7 +116,17 @@ const TARGETS: &[&str] = &[
     "widget:graph",
     "widget:net",
     "widget:media",
+    "widget:media-poster",
+    "widget:media-strip",
+    "widget:media-none",
+    "widget:media-card+vinyl",
+    "widget:media-card+disc",
+    "widget:viz",
     "widget:scene",
+    "widget:scene-vinyl",
+    "widget:scene-lyrics",
+    "widget:scene-city",
+    "widget:scene-stage+cubes",
     "widget:scene-s",
     "widget:scene-l",
     "widget:scene-none",
@@ -331,7 +350,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
     let (kind, arg) = target.split_once(':').unwrap_or((target, ""));
     // образцы формы бара: свои настройки — только на этот снимок
     if kind == "bar" && !arg.is_empty() {
-        let (set, media, wins) = (st.set.clone(), st.media.title.clone(), st.niri.wins.clone());
+        let (set, media, wins) = (st.set.clone(), st.media.clone(), st.niri.wins.clone());
         let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         st.set.bar_float = true;
         st.set.bar_center_align = "center".into();
@@ -393,6 +412,19 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             st.set.bar_width_pc = 100;
             st.set.bar_right = v(&["privacy", "sep", "net", "vol", "sep", "clock", "sep", "settings", "power"]);
             mock_privacy(st);
+        } else if arg.starts_with("music") {
+            // модуль музыки: обложка, визуализатор, название; -lyrics — строка песни
+            st.set.bar_width_pc = 100;
+            st.set.bar_center = v(&["media"]);
+            mock_song(st);
+            if arg.ends_with("lyrics") {
+                st.set.music.bar_text = "lyrics".into();
+                st.set.music.bar_width = 400;
+                mock_lyrics(st);
+                // строка, что влезает целиком: длинная едет за спетым, а снимок стоит
+                let l = st.lyrics.lines.iter().find(|l| l.text.len() < 40).map_or(0.0, |l| l.at);
+                st.media.pos = l + 2.0;
+            }
         } else if arg.starts_with("sys") {
             // #8: видеокарта и диск рядом с цп, озу и температурой; sys-graph — стилем «график»
             st.set.bar_width_pc = 100;
@@ -409,9 +441,10 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         }
         let ok = shoot(st, res, "bar", path);
         st.set = set;
-        st.media.title = media;
+        st.media = media;
         st.niri.wins = wins;
         (st.mic, st.camera, st.niri.casts) = (vec![], vec![], vec![]);
+        (st.scene, st.viz, st.lyrics) = Default::default();
         return ok;
     }
     st.modal = None;
@@ -719,15 +752,16 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if arg == "sound" {
                 mock_audio(st);
             }
-            if arg.starts_with("media") || arg == "sound" || arg == "control-media" {
+            if arg.starts_with("media") || arg.starts_with("peek") || arg == "sound" || arg == "control-media" {
                 // играет: эквалайзер виден; за миг снимка позиция не сдвинется (во всплывашке звука
                 // плеер виден, только когда модуля media в баре нет: --defaults)
                 let at = std::time::Instant::now();
-                st.media = crate::media::MediaState { inst: "mpv".into(), player: "mpv".into(), status: "Playing".into(), artist: "Ash Field".into(), title: "Pixel Rain".into(), art: String::new(), length: 245.0, pos: 83.0, at, played: Some(at) };
+                st.media = crate::media::MediaState { inst: "mpv".into(), player: "mpv".into(), status: "Playing".into(), artist: "Ash Field".into(), title: "Pixel Rain".into(), album: "Night Bus".into(), length: 245.0, pos: 83.0, at, played: Some(at), ..Default::default() };
                 // второй плеер на паузе: в шапке всплывашки — переключатель «mpv 1/2» (#24)
                 let other = crate::media::MediaState { inst: "spotify".into(), player: "spotify".into(), status: "Paused".into(), title: "Dust".into(), ..Default::default() };
                 st.players = vec![st.media.clone(), other];
-                st.viz = (0..32).map(|i| ((i * 7 % 11) as f32 / 11.0) * 0.8 + 0.1).collect();
+                st.viz = crate::spectrum::Spectrum::mock(2.1);
+                st.scene = crate::scene::Scene::mock(mock_cover());
             }
             // виды всплывашки музыки (#13): без эквалайзера, с текстом (с метками, простым), коротко, текста нет
             if arg.starts_with("weather") {
@@ -735,22 +769,28 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             }
             let arg = if arg.starts_with("weather") { "weather" } else { arg };
             if let Some(v) = arg.strip_prefix("media-") {
-                st.set.media_viz = if v == "flat" { "off" } else { "bars" }.into();
+                // media-ring, media-flame… — вид визуализатора
+                st.set.media_viz = if v == "flat" { "off" } else if crate::viz::STYLES.iter().any(|x| x.0 == v) { v } else { "bars" }.into();
                 st.set.media_view = match v {
                     "plain" => "lyrics",
                     "none" => "both",
-                    "flat" => "cover",
-                    v => v,
+                    "both" | "lyrics" | "minimal" => v,
+                    _ => "cover",
                 }
                 .into();
                 let text = if v == "plain" { MOCK_LYRICS.lines().map(|l| l.get(10..).unwrap_or("")).collect::<Vec<_>>().join("\n") } else { MOCK_LYRICS.to_string() };
                 let (lines, synced) = crate::lyrics::parse(if v == "none" { "" } else { &text });
-                st.lyrics = crate::lyrics::Lyrics { key: crate::lyrics::key(&st.media), lines, synced, done: true, shown: None };
+                st.lyrics = crate::lyrics::Lyrics { key: crate::lyrics::key(&st.media), lines, synced, done: true, ..Default::default() };
+            }
+            // всплывашка по наведению: карточка, большая обложка, визуализатор
+            if let Some(v) = arg.strip_prefix("peek") {
+                st.set.music.hover_view = if v.is_empty() { "card" } else { v.trim_start_matches('-') }.into();
+                mock_lyrics(st);
             }
             // страница панели управления (#39): Wi-Fi со стрелкой назад
             let page = arg == "control-net";
             let arg = if page { "net" } else if arg.starts_with("media") { "media" } else if arg.starts_with("control") { "control" } else if arg.starts_with("phone") { "phone" } else if arg.starts_with("bright") { "bright" } else { arg };
-            let k = crate::popups::KINDS.iter().copied().find(|k| *k == arg).unwrap_or(if arg.starts_with("wifi") { "net" } else { "cal" });
+            let k = crate::popups::KINDS.iter().copied().chain(["peek"]).find(|k| *k == if arg.starts_with("peek") { "peek" } else { arg }).unwrap_or(if arg.starts_with("wifi") { "net" } else { "cal" });
             st.popup = Some(Popup { kind: k, at: (String::new(), 0, 0), back: page.then_some("control") });
             crate::popups::size(k, st)
         }
@@ -774,14 +814,22 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if matches!(var, "s" | "l") {
                 w.size = var.into();
             }
-            if k == "scene" {
-                w.style = "bars".into();
+            if crate::widgets::plays(k) {
+                // widget:media-poster, scene-city — раскладка; media-poster+cubes — и обложка
+                let (lay, art) = var.split_once('+').unwrap_or((var, ""));
+                if crate::widgets::layouts(k).iter().any(|x| x.0 == lay) {
+                    w.layout = lay.into();
+                }
+                w.cover = art.into();
+                if k == "viz" {
+                    w.style = if crate::viz::STYLES.iter().any(|x| x.0 == var) { var } else { "flame" }.into();
+                }
                 let at = std::time::Instant::now();
-                st.media = crate::media::MediaState { inst: "mpv".into(), player: "mpv".into(), status: "Playing".into(), artist: "Ash Field".into(), title: "Pixel Rain".into(), length: 245.0, pos: 83.0, at, ..Default::default() };
-                st.viz = (0..24).map(|i| ((i * 7 % 11) as f32 / 11.0) * 0.8 + 0.1).collect();
+                st.media = crate::media::MediaState { inst: "mpv".into(), player: "mpv".into(), status: "Playing".into(), artist: "Ash Field".into(), title: "Pixel Rain".into(), album: "Night Bus".into(), length: 245.0, pos: 83.0, at, ..Default::default() };
+                st.viz = crate::spectrum::Spectrum::mock(2.1);
                 // -none — ни обложки, ни текста: сцену держат название и значок
                 let (lines, synced) = crate::lyrics::parse(if var == "none" { "" } else { MOCK_LYRICS });
-                st.lyrics = crate::lyrics::Lyrics { key: crate::lyrics::key(&st.media), lines, synced, done: true, shown: None };
+                st.lyrics = crate::lyrics::Lyrics { key: crate::lyrics::key(&st.media), lines, synced, done: true, ..Default::default() };
                 st.scene = if var == "none" { Default::default() } else { crate::scene::Scene::mock(mock_cover()) };
             }
             // widget:clock-stack+Inter — вид циферблата и шрифт
@@ -1326,14 +1374,31 @@ fn mock_apps() -> Vec<crate::icons::App> {
 }
 
 /// обложка для снимков сцены: закат над водой
-fn mock_cover() -> crate::gfx::Img {
-    crate::icons::from_rgba(&image::RgbaImage::from_fn(64, 64, |x, y| {
-        let (x, y) = (x as f32 / 2.0, y as f32 / 2.0);
-        let sun = (x - 16.0).hypot(y - 14.0) < 7.5 && y < 19.0;
-        let glint = y >= 19.0 && (x - 16.0).abs() < 9.0 - (y - 19.0) * 0.4 && (y as i32) % 3 == 1;
+/// обложка образца: закат над водой, 400×400 — видно, чёткая ли она
+fn mock_cover() -> std::rc::Rc<crate::cover::Cover> {
+    let img = image::RgbaImage::from_fn(400, 400, |x, y| {
+        let (x, y) = (x as f32 / 12.5, y as f32 / 12.5);
+        let far = (x - 16.0).hypot(y - 14.0);
+        // солнце с прорезями, под ним — дорожка на воде
+        let sun = far < 7.5 && y < 19.0 && !(y > 13.0 && (y * 1.4).fract() < 0.12 + (y - 13.0) * 0.07);
+        let glint = y >= 19.0 && (x - 16.0).abs() < 8.0 - (y - 19.0) * 0.4 + (y * 9.0).sin() && (y * 1.3).fract() < 0.45;
+        let hill = y < 19.0 && y > 16.6 + (x * 0.7).sin() * 1.3 + (x * 1.9).sin() * 0.5;
+        let star = y < 9.0 && crate::cover::hash((x * 6.0) as i32, (y * 6.0) as i32) > 0.992;
         let sky = y / 19.0;
-        image::Rgba(if sun || glint { [255, 196, 92, 255] } else if y < 19.0 { [(70.0 + 150.0 * sky) as u8, (38.0 + 52.0 * sky) as u8, (110.0 - 20.0 * sky) as u8, 255] } else { [44, 36, (104.0 - y) as u8, 255] })
-    }))
+        image::Rgba(if hill {
+            [40, 22, 58, 255]
+        } else if sun || glint {
+            [255, (214.0 - y * 5.0) as u8, 92, 255]
+        } else if star {
+            [240, 230, 255, 255]
+        } else if y < 19.0 {
+            let halo = (1.0 - far / 17.0).max(0.0) * 60.0;
+            [(70.0 + 130.0 * sky + halo * 0.9) as u8, (30.0 + 40.0 * sky + halo) as u8, (112.0 - 18.0 * sky) as u8, 255]
+        } else {
+            [44, 30, (110.0 - y) as u8, 255]
+        })
+    });
+    crate::cover::Cover::new(crate::cover::from_rgba(img).expect("a square picture"))
 }
 
 fn mock_note() -> crate::notif::Note {
@@ -1355,6 +1420,19 @@ fn mock_note() -> crate::notif::Note {
 }
 
 /// текст песни для снимков всплывашки музыки: метки вокруг позиции макета (83 с)
+/// играет песня с обложкой, звук слышен
+fn mock_song(st: &mut State) {
+    let at = Instant::now();
+    st.media = crate::media::MediaState { inst: "mpv".into(), player: "mpv".into(), status: "Playing".into(), artist: "Ash Field".into(), title: "Pixel Rain".into(), album: "Night Bus".into(), length: 245.0, pos: 83.0, at, played: Some(at), ..Default::default() };
+    st.viz = crate::spectrum::Spectrum::mock(2.1);
+    st.scene = crate::scene::Scene::mock(mock_cover());
+}
+
+fn mock_lyrics(st: &mut State) {
+    let (lines, synced) = crate::lyrics::parse(MOCK_LYRICS);
+    st.lyrics = crate::lyrics::Lyrics { key: crate::lyrics::key(&st.media), lines, synced, done: true, ..Default::default() };
+}
+
 const MOCK_LYRICS: &str = "[01:02.00]grey morning on the glass
 [01:08.00]the street below is quiet
 [01:14.00]i count the drops in eights and fours

@@ -222,9 +222,13 @@ impl App {
         }
         self.viz_sync();
         let (w, h) = popups::size(kind, &self.st);
-        self.mk_catcher(out);
+        // всплывашка по наведению ничего не ловит и клавиатуру не берёт
+        let peek = kind == "peek";
+        if !peek {
+            self.mk_catcher(out);
+        }
         let (x, top) = self.popup_place(out, at, w, h);
-        let id = self.mk(SKind::Popup, out, Layer::Top, "yami-popup", Anchor::TOP | Anchor::LEFT, (w, h + 12), (top, 0, 0, x), -1, KeyboardInteractivity::OnDemand);
+        let id = self.mk(SKind::Popup, out, Layer::Top, "yami-popup", Anchor::TOP | Anchor::LEFT, (w, h + 12), (top, 0, 0, x), -1, if peek { KeyboardInteractivity::None } else { KeyboardInteractivity::OnDemand });
         if let Some(s) = self.surfs.get_mut(&id) {
             s.margin = (x, top);
             s.applied = s.margin;
@@ -267,7 +271,12 @@ impl App {
     }
 
     pub fn close_popup(&mut self) {
-        if self.st.popup.take().is_some() {
+        if let Some(p) = self.st.popup.take() {
+            if p.kind == "media" {
+                self.peek_off = Some(std::time::Instant::now());
+                // и начатый до щелчка отсчёт — тоже
+                self.peek.1 = self.peek.1.wrapping_add(1);
+            }
             self.dirty(&SKind::Bar);
             self.st.field_focus = None;
             self.st.wifi_target.clear();

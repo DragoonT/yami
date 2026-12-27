@@ -316,20 +316,7 @@ fn media_row(ui: &mut Ui, st: &State, r: R) {
     let m = &st.media;
     ui.cv.pxbox(r, &BoxStyle::new(t.surface, t.border));
     let a = R::new(r.x + 4, r.y + 4, r.h - 8, r.h - 8);
-    match st.art.get(&m.art).cloned().flatten() {
-        Some(img) => {
-            ui.cv.image_scaled(&img, a, 1.0);
-            ui.cv.outline(a, t.border, 1);
-        }
-        None => {
-            ui.cv.fill(a, t.code_bg);
-            for i in 0..5 {
-                let v = st.viz.get(i * 4 + 2).copied().unwrap_or(0.0);
-                let hh = if m.playing() { (3.0 + v * 22.0).round() as i32 } else { 3 };
-                ui.cv.fill(R::new(a.x + 6 + i as i32 * 5, a.bottom() - 6 - hh, 3, hh), t.red);
-            }
-        }
-    }
+    crate::cover::draw(ui, st, a, if matches!(st.set.music.cover.as_str(), "vinyl" | "disc") { "disc" } else { "sharp" });
     let bw = 26;
     let tx = a.right() + 10;
     let tw = r.right() - tx - 3 * (bw + 4) - 8;

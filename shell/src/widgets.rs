@@ -16,9 +16,11 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 use smithay_client_toolkit::shell::WaylandSurface;
 
-pub const KINDS: &[(&str, &str)] = &[("clock", "часы"), ("graph", "график"), ("net", "сеть"), ("media", "музыка"), ("scene", "сцена"), ("cal", "календарь"), ("weather", "погода"), ("bt", "bluetooth"), ("phone", "телефон"), ("script", "скрипт")];
+pub const KINDS: &[(&str, &str)] = &[("clock", "часы"), ("graph", "график"), ("net", "сеть"), ("media", "музыка"), ("scene", "сцена"), ("viz", "спектр"), ("cal", "календарь"), ("weather", "погода"), ("bt", "bluetooth"), ("phone", "телефон"), ("script", "скрипт")];
 pub const SOURCES: &[(&str, &str)] = &[("cpu", "процессор"), ("ram", "память"), ("swap", "подкачка"), ("temp", "температура"), ("gpu", "видеокарта")];
 pub const STYLES: &[(&str, &str)] = &[("bars", "столбики"), ("line", "линия"), ("blocks", "клетки"), ("wave", "волна"), ("dots", "точки")];
+/// обложка у виджетов музыки: своя или общая
+pub const COVERS: &[(&str, &str)] = &[("", "как в настройках музыки"), ("sharp", "чёткая"), ("vinyl", "пластинка"), ("disc", "кружок"), ("cubes", "кубики")];
 pub const ANIMS: &[(&str, &str)] = &[("scroll", "бегущий"), ("rise", "рост"), ("flicker", "мерцание"), ("none", "без анимации")];
 pub const SIZES: &[(&str, &str)] = &[("s", "маленький"), ("m", "средний"), ("l", "большой")];
 pub const COLORS: &[(&str, &str)] = &[
@@ -46,6 +48,26 @@ pub const CLOCK_STYLES: &[(&str, &str)] = &[
 pub const PLATE_SHAPES: &[(&str, &str)] = &[("square", "прямые"), ("round", "мягкие"), ("line", "полоса")];
 pub const PLATE_TONES: &[(&str, &str)] = &[("glass", "стекло"), ("solid", "плотная"), ("tint", "в тон"), ("clear", "рамка")];
 pub const PLATE_SHADOWS: &[(&str, &str)] = &[("hard", "резкая"), ("soft", "мягкая"), ("none", "нет")];
+
+/// виджет слушает звук
+pub fn plays(kind: &str) -> bool {
+    matches!(kind, "media" | "scene" | "viz")
+}
+
+/// виды рисунка: у музыки — визуализаторы, у датчиков — графики
+pub fn styles(kind: &str) -> &'static [(&'static str, &'static str)] {
+    if plays(kind) { crate::viz::STYLES } else { STYLES }
+}
+
+pub fn layouts(kind: &str) -> &'static [(&'static str, &'static str)] {
+    if kind == "scene" { crate::scene::LAYOUTS } else { crate::player::LAYOUTS }
+}
+
+/// раскладка виджета; неизвестная — первая
+pub fn layout(w: &Widget) -> &'static str {
+    let l = layouts(&w.kind);
+    l.iter().find(|x| x.0 == w.layout).unwrap_or(&l[0]).0
+}
 
 pub fn name_of(list: &[(&'static str, &'static str)], id: &str) -> &'static str {
     list.iter().find(|x| x.0 == id).map(|x| x.1).unwrap_or("?")
@@ -111,12 +133,17 @@ pub fn color_for(st: &State, t: &Theme, c: &str) -> C {
 }
 
 /// безопасный минимальный размер виджета (без учёта тени +4)
-pub fn min_size(kind: &str) -> (i32, i32) {
-    match kind {
+pub fn min_size(w: &Widget) -> (i32, i32) {
+    match w.kind.as_str() {
         "clock" => (152, 72),
         "cal" => (216, 200),
-        "media" => (240, 112),
+        "media" => match layout(w) {
+            "poster" => (150, 190),
+            "strip" => (300, 56),
+            _ => (260, 100),
+        },
         "scene" => (320, 112),
+        "viz" => (80, 40),
         "weather" => (192, 84),
         "graph" | "net" => (160, 72),
         _ => (160, 64),
@@ -132,8 +159,13 @@ pub fn preset_size(w: &Widget) -> (i32, i32) {
     let (a, b, c) = match w.kind.as_str() {
         "clock" => ((260, 100), (360, 128), (540, 190)),
         "graph" | "net" => ((220, 96), (300, 124), (440, 180)),
-        "media" => ((320, 112), (400, 136), (500, 170)),
-        "scene" => ((420, 124), (620, 188), (860, 252)),
+        "media" => match layout(w) {
+            "poster" => ((200, 264), (260, 324), (340, 404)),
+            "strip" => ((420, 60), (560, 72), (720, 88)),
+            _ => ((340, 124), (440, 152), (560, 196)),
+        },
+        "scene" => ((460, 148), (680, 220), (920, 300)),
+        "viz" => ((280, 90), (460, 140), (760, 220)),
         "cal" => ((236, 220), (280, 252), (350, 316)),
         "weather" => ((230, 96), (300, 150), (390, 176)),
         "bt" => ((230, 76), (300, 120), (380, 164)),
@@ -146,15 +178,22 @@ pub fn preset_size(w: &Widget) -> (i32, i32) {
 
 pub fn size_of(w: &Widget) -> (i32, i32) {
     let (pw, ph) = preset_size(w);
-    let (mw, mh) = min_size(&w.kind);
+    let (mw, mh) = min_size(w);
     let ww = if w.w > 0 { w.w.clamp(mw, 1600) } else { pw };
     let hh = if w.h > 0 { w.h.clamp(mh, 1000) } else { ph };
     (ww + 4, hh + 4)
 }
 
 pub fn set_opt(w: &mut Widget, key: &str, val: &str) {
-    let (mw, mh) = min_size(&w.kind);
+    let (mw, mh) = min_size(w);
     match key {
+        // у другой раскладки другие пропорции: свой размер ей не подходит
+        "layout" => {
+            w.layout = val.into();
+            w.w = 0;
+            w.h = 0;
+        }
+        "cover" => w.cover = val.into(),
         "source" => w.source = val.into(),
         "style" => w.style = val.into(),
         "anim" => w.anim = val.into(),
@@ -227,9 +266,15 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
             items.push(MItem::sub(&crate::tf!("вид: {}", "style: {}", "estilo: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "grid", pick("style", STYLES, &w.style)));
             items.push(MItem::sub(&crate::tf!("анимация: {}", "animation: {}", "animação: {}", crate::i18n::tr(name_of(ANIMS, &w.anim))), "eye", pick("anim", ANIMS, &w.anim)));
         }
-        "media" | "scene" => {
+        k if plays(k) => {
             items.push(MItem::head("музыка"));
-            items.push(MItem::sub(&crate::tf!("эквалайзер: {}", "equalizer: {}", "equalizador: {}", crate::i18n::tr(name_of(STYLES, &w.style))), "music", pick("style", STYLES, &w.style)));
+            if k != "viz" {
+                let l = layouts(k);
+                items.push(MItem::sub(&crate::tf!("раскладка: {}", "layout: {}", "disposição: {}", crate::i18n::tr(name_of(l, layout(w)))), "grid", pick("layout", l, layout(w))));
+                items.push(MItem::sub(&crate::tf!("обложка: {}", "cover: {}", "capa: {}", crate::i18n::tr(name_of(COVERS, &w.cover))), "image", pick("cover", COVERS, &w.cover)));
+            }
+            let l = crate::viz::STYLES;
+            items.push(MItem::sub(&crate::tf!("визуализатор: {}", "visualizer: {}", "visualizador: {}", crate::i18n::tr(name_of(l, &w.style))), "music", pick("style", l, &w.style)));
         }
         "script" => {
             let names: Vec<MItem> = crate::plugins::scripts().into_iter().map(|n| MItem::new(&n, "", MAct::Widget(id, "source", n.clone())).check(n == w.source).keep()).collect();
@@ -322,7 +367,7 @@ pub fn widget_menu(w: &Widget) -> Vec<MItem> {
             PLATE_SHADOWS.iter().map(|(k, n)| ((*n).to_string(), MAct::Widget(id, "plate_shadow", (*k).to_string()), w.plate_shadow == *k)).collect(),
         ));
     }
-    if matches!(w.kind.as_str(), "graph" | "net" | "media") {
+    if matches!(w.kind.as_str(), "graph" | "net" | "media" | "viz") {
         items.push(MItem::new("подпись", "", MAct::Widget(id, "label", String::new())).check(w.label).keep());
     }
     items.push(MItem::sep());
@@ -554,42 +599,6 @@ pub fn graph(ui: &mut Ui, r: R, data: &[f32], style: &str, anim: &str, phase: f3
     }
     ui.cv.pop_clip();
     ui.cv.fill(R::new(r.x, r.bottom(), r.w, 1), t.border);
-}
-
-/// эквалайзер: полосы 0..1
-pub fn viz(ui: &mut Ui, r: R, bands: &[f32], style: &str, c: C, idle: bool) {
-    let t = ui.t;
-    let n = bands.len().max(1) as i32;
-    let bw = (r.w / n).max(2);
-    for i in 0..n {
-        let v = if idle { 0.04 } else { bands.get(i as usize).copied().unwrap_or(0.0) };
-        let x = r.x + i * bw;
-        let h = ((v * r.h as f32).round() as i32).max(2);
-        match style {
-            "wave" => {
-                let mid = r.y + r.h / 2;
-                ui.cv.fill(R::new(x, mid - h / 2, bw - 1, h.max(2)), c);
-            }
-            "dots" => {
-                ui.cv.fill(R::new(x, r.bottom() - h, bw - 1, 2), c);
-            }
-            "blocks" => {
-                let cells = (h / 4).max(1);
-                for k in 0..cells {
-                    let top = k + 1 == cells;
-                    ui.cv.fill(R::new(x, r.bottom() - (k + 1) * 4 + 1, bw - 1, 3), if top { t.ember } else { c });
-                }
-            }
-            "line" => {
-                let y = r.bottom() - h;
-                ui.cv.fill(R::new(x, y, bw, 2), c);
-            }
-            _ => {
-                ui.cv.fill(R::new(x, r.bottom() - h, bw - 1, h), c);
-                ui.cv.fill(R::new(x, r.bottom() - h, bw - 1, 2), t.ember);
-            }
-        }
-    }
 }
 
 fn panel(ui: &mut Ui, w: &Widget, r: R, c: C) {
@@ -874,10 +883,9 @@ pub fn draw(ui: &mut Ui, st: &State, id: u32, sw: i32, sh: i32) {
         }
         ui.cv.text_shade = Some(if light { C(0xffffffff).alpha(0.55) } else { C(0xff000000).alpha(0.6) });
     }
-    // сцена живёт в цветах обложки: та же тема, но от её тона
-    if w.kind == "scene" {
-        let s = &st.set;
-        ui.t = Theme::new(st.scene.accent(st).0 & 0xff_ffff, s.tint, s.glass, s.lift, s.inner, ui.t.light);
+    // музыка живёт в цветах обложки: та же тема, но от её тона (если цвет виджета не выбран руками)
+    if plays(&w.kind) && w.color == "accent" {
+        ui.t = crate::player::theme(st, ui.t);
     }
     draw_widget(ui, st, w, sw, sh);
     ui.t = saved;
@@ -966,9 +974,8 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
                 graph(ui, R::new(pad, gy, (r.w - 2 * pad).max(8), r.h - gy - pad), &rx, &w.style, &w.anim, phase, c, Some((&tx, t.text_dim)));
             }
         }
-        "media" => {
-            media_card(ui, st, R::new(10, 10, (r.w - 20).max(16), (r.h - 20).max(16)), &w.style, c, w.label, true);
-        }
+        "media" => crate::player::widget(ui, st, w, r, c),
+        "viz" => crate::player::viz_widget(ui, st, w, r, c),
         "scene" => crate::scene::draw(ui, st, w, r, c),
         "cal" => {
             let pad = if w.frame { 12 } else { 2 };
@@ -1013,71 +1020,6 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
             }
         }
         ui.zone(grip, Act::WResize(id), Cur::Resize);
-    }
-}
-
-/// карточка музыки: обложка, трек, полоса, кнопки, эквалайзер
-/// плеер: обложка (show_art; без неё строки начинаются от края), название, исполнитель, кнопки,
-/// полоса позиции и под ними эквалайзер стилем style ("off" — без него)
-#[allow(clippy::too_many_arguments)]
-pub fn media_card(ui: &mut Ui, st: &State, r: R, style: &str, c: C, label: bool, show_art: bool) {
-    let t = ui.t;
-    let m = &st.media;
-    if m.title.is_empty() {
-        ui.cv.icon("music", r.x, r.y + 2, 2, t.text_faint);
-        ui.text_in(PX, R::new(r.x + 22, r.y, r.w, 18), "тишина — ничего не играет", t.text_faint);
-        if style != "off" {
-            viz(ui, R::new(r.x, r.bottom() - 24, r.w, 24), &[], style, t.border, true);
-        }
-        return;
-    }
-    let art = st.art.get(&m.art).cloned().flatten();
-    let side = (r.h - 30).clamp(32, 64);
-    let mut x = r.x;
-    if show_art {
-        let a = R::new(r.x, r.y, side, side);
-        match &art {
-            Some(img) => {
-                ui.cv.image_scaled(img, a, 1.0);
-                ui.cv.outline(a, t.border, 1);
-            }
-            None => {
-                ui.cv.pxbox(a, &BoxStyle::new(t.surface, t.border));
-                ui.cv.icon_in("music", a, 3, t.dim);
-            }
-        }
-        x += side + 10;
-    }
-    let tw = r.right() - x;
-    ui.text_in(PX, R::new(x, r.y, tw, 18), &m.title, t.text);
-    if label || !m.artist.is_empty() {
-        ui.text_in(PX, R::new(x, r.y + 20, tw, 18), if m.artist.is_empty() { &m.player } else { &m.artist }, t.text_dim);
-    }
-    // кнопки (не ниже строки исполнителя, даже на компактной карточке)
-    let by = (r.y + side - 22).max(r.y + 40);
-    ui.button(R::new(x, by, 26, 22), "", "prev", Tone::Ghost, false, true, Act::MediaPrev);
-    ui.button(R::new(x + 30, by, 30, 22), "", if m.playing() { "pause" } else { "play" }, Tone::Primary, false, true, Act::MediaPlay);
-    ui.button(R::new(x + 64, by, 26, 22), "", "next", Tone::Ghost, false, true, Act::MediaNext);
-    // полоса позиции: щёлкнуть или потянуть — перемотка (пока тянут, бегунок там, где курсор)
-    if m.length > 0.0 {
-        let px0 = x + 100;
-        let pw = r.right() - px0;
-        if pw > 40 {
-            let k = st.seek.unwrap_or((m.now_pos() / m.length) as f32).clamp(0.0, 1.0);
-            let zr = R::new(px0, by, pw, 22);
-            let hov = ui.hover(zr) || st.seek.is_some();
-            ui.cv.fill(R::new(px0, by + 10, pw, 2), if hov { t.text_faint } else { t.border });
-            ui.cv.fill(R::new(px0, by + 10, (pw as f32 * k) as i32, 2), c);
-            ui.cv.fill(R::new(px0 + (pw as f32 * k) as i32 - 2, by + if hov { 7 } else { 8 }, 4, if hov { 8 } else { 6 }), t.ember);
-            ui.zone(zr, Act::MediaSeek, Cur::Pointer);
-            if m.playing() {
-                ui.anim = false;
-            }
-        }
-    }
-    let vy = (r.y + side + 6).max(by + 26);
-    if style != "off" && r.bottom() - vy >= 8 {
-        viz(ui, R::new(r.x, vy, r.w, r.bottom() - vy), &st.viz, style, c, st.viz.is_empty() || !m.playing());
     }
 }
 

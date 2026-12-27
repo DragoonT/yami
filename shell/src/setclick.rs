@@ -6,7 +6,7 @@ use crate::config::Widget;
 use crate::settings::cycle;
 use crate::theme::{parse_hex, PRESETS};
 use crate::ui::Act;
-use crate::widgets::{self, ALIGNS, ANIMS, CLOCK_STYLES, COLORS, PLATE_SHADOWS, PLATE_SHAPES, PLATE_TONES, SIZES, SOURCES, STYLES};
+use crate::widgets::{self, ALIGNS, ANIMS, CLOCK_STYLES, COLORS, PLATE_SHADOWS, PLATE_SHAPES, PLATE_TONES, SIZES, SOURCES};
 
 impl App {
     /// клики внутри настроек; true — обработано
@@ -300,6 +300,10 @@ impl App {
                     "update_check" => s.update_check = !s.update_check,
                     "update_auto_rollback" => s.update_auto_rollback = !s.update_auto_rollback,
                     "show_all_tabs" => s.show_all_tabs = !s.show_all_tabs,
+                    k if s.music.toggle(k) => {
+                        self.music_changed();
+                        return true;
+                    }
                     k if crate::login::toggle(s, k) => {}
                     k if crate::agents::toggle(s, k) => {
                         // тексты из сети включили: «не нашлось» для текущего трека — искать заново
@@ -340,6 +344,14 @@ impl App {
                 s.cursor = name;
                 self.settings_changed();
                 self.apply_cursor();
+            }
+            Act::SPlace(k, v) if k.starts_with("mus_") => {
+                if *k == "mus_viz" {
+                    s.media_viz = v.to_string();
+                } else {
+                    s.music.pick(k, v);
+                }
+                self.music_changed();
             }
             Act::SPlace(k, v) => {
                 match *k {
@@ -385,10 +397,17 @@ impl App {
                 }
                 "media_view" => self.media_view_next(),
                 "media_viz" => {
-                    let mut l = crate::widgets::STYLES.to_vec();
+                    let mut l = crate::viz::STYLES.to_vec();
                     l.push(("off", "выкл"));
                     s.media_viz = cycle(&l, &s.media_viz).into();
                     self.media_sync();
+                }
+                k if s.music.cycle(k) => {
+                    // строже или свободнее — этот же трек ищется заново
+                    if k == "mus_lyr_match" && self.st.lyrics.lines.is_empty() {
+                        self.st.lyrics = Default::default();
+                    }
+                    self.music_changed();
                 }
                 "tray_mode" => {
                     s.tray_mode = if s.tray_mode == "arrow" { "icons" } else { "arrow" }.into();
@@ -736,8 +755,8 @@ impl App {
                 if *k == "net" {
                     w.style = "line".into();
                 }
-                if matches!(*k, "media" | "scene") {
-                    w.style = "bars".into();
+                if *k == "viz" {
+                    w.style = "flame".into();
                 }
                 // скрипт — первый из папки модулей
                 if *k == "script" {
@@ -760,7 +779,9 @@ impl App {
                             ("source", v.iter().position(|n| *n == w.source).map(|i| v[(i + 1) % v.len()].clone()).or_else(|| v.first().cloned()).unwrap_or_default())
                         }
                         "source" => ("source", cycle(SOURCES, &w.source).to_string()),
-                        "style" => ("style", cycle(STYLES, &w.style).to_string()),
+                        "style" => ("style", cycle(widgets::styles(&w.kind), &w.style).to_string()),
+                        "layout" => ("layout", cycle(widgets::layouts(&w.kind), widgets::layout(w)).to_string()),
+                        "cover" => ("cover", cycle(widgets::COVERS, &w.cover).to_string()),
                         "anim" => ("anim", cycle(ANIMS, &w.anim).to_string()),
                         "size" => ("size", cycle(SIZES, &w.size).to_string()),
                         "color" => ("color", cycle(COLORS, &w.color).to_string()),

@@ -523,29 +523,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             }
             w
         }
-        "media" => {
-            let me = &st.media;
-            if me.title.is_empty() {
-                return 0;
-            }
-            let w = 200;
-            if !measure {
-                let r = R::new(x, 0, w, H - 1);
-                let hov = ui.hover(r);
-                // эквалайзер выбранного вида (bars/line/blocks/wave/dots, #13)
-                let eq = st.set.media_viz != "off";
-                if eq {
-                    let bars: Vec<f32> = (0..5).map(|i| if me.playing() { st.viz.get(i * 4 + 2).copied().unwrap_or(0.0) } else { 0.08 }).collect();
-                    crate::widgets::viz(ui, R::new(x, cy - 6, 16, 13), &bars, &st.set.media_viz, t.red, !me.playing());
-                } else {
-                    ui.cv.icon("music", x, cy - 6, 2, if me.playing() { t.red } else { t.text_faint });
-                }
-                let label = if me.artist.is_empty() { me.title.clone() } else { format!("{} — {}", me.artist, me.title) };
-                ui.text_in(PX, R::new(x + 20, 0, w - 20, H - 1), &label, if hov { t.text_hi } else { t.text_dim });
-                ui.zone(r, Act::Popup("media"), Cur::Pointer);
-            }
-            w
-        }
+        "media" => crate::player::bar(ui, st, x, H, measure),
         "clock" => {
             let tm = local_now();
             let time = format_time(tm.hour, tm.min, tm.sec, st.set.clock_seconds, st.set.clock_12);
@@ -1108,22 +1086,11 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             vstack(ui, st, y, if a.muted { "mute" } else { "speaker" }, ic, &s, if a.muted { t.text_faint } else if over { t.ember } else { t.text }, Act::Popup("sound"), measure)
         }
         "media" => {
-            let me = &st.media;
-            if me.title.is_empty() {
-                return 0;
+            let h = crate::player::bar_v(ui, st, (x0, y), W, measure);
+            if !measure && h > 0 {
+                mark(ui, R::new(x0, y - 2, W, h + 4));
             }
-            if !measure {
-                let r = R::new(x0, y - 2, W, 18);
-                mark(ui, r);
-                if st.set.media_viz != "off" {
-                    let bars: Vec<f32> = (0..5).map(|i| if me.playing() { st.viz.get(i * 4 + 2).copied().unwrap_or(0.0) } else { 0.08 }).collect();
-                    crate::widgets::viz(ui, R::new(cx - 8, y + 1, 16, 13), &bars, &st.set.media_viz, t.red, !me.playing());
-                } else {
-                    vicon(ui, st, "music", y, if me.playing() { t.red } else { t.text_faint });
-                }
-                ui.zone(r, Act::Popup("media"), Cur::Pointer);
-            }
-            14
+            h
         }
         "clock" => {
             let tm = local_now();

@@ -129,6 +129,14 @@ pub const GROUPS: &[(&str, &[Page])] = &[
                 ],
             },
             Page {
+                id: "music",
+                name: "музыка",
+                icon: "music",
+                tabs: &[
+                    tab("music", "музыка", "music", "музыка визуализатор эквалайзер столбики обложка пластинка текст песни караоке плеер всплывашка наведение music visualizer equalizer bars cover vinyl lyrics karaoke player hover popup música visualizador equalizador capa vinil letra karaokê reprodutor", crate::musictab::tab), // i18n-ok
+                ],
+            },
+            Page {
                 id: "shots",
                 name: "скриншоты",
                 icon: "camera",

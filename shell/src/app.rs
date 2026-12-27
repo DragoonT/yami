@@ -169,7 +169,7 @@ pub enum Msg {
     PrepareSleep,
     Ipc(String),
     Audio(audio::AudioState),
-    Viz(Vec<f32>),
+    Viz(Option<Box<crate::spectrum::Frame>>),
     Media(media::MediaState),
     /// живые плееры MPRIS (имена без «org.mpris.MediaPlayer2.»)
     Players(Vec<String>),
@@ -217,7 +217,7 @@ pub enum Msg {
     Plugin(String, crate::plugins::Plug),
     /// файлы для «/» в лаунчере: запрос и найденное
     LFiles(String, Vec<std::path::PathBuf>),
-    Art(String, Option<crate::gfx::Img>),
+    Art(String, Option<Box<crate::cover::Data>>),
     /// текст песни нашёлся (или нет) для трека Lyrics.key
     Lyrics(crate::lyrics::Lyrics),
     /// ответ Open-Meteo (weather.rs)
@@ -364,7 +364,7 @@ pub struct State {
     pub media: media::MediaState,
     pub players: Vec<media::MediaState>,
     pub media_pick: String,
-    pub art: HashMap<String, Option<std::rc::Rc<crate::gfx::Img>>>,
+    pub art: HashMap<String, Option<std::rc::Rc<crate::cover::Cover>>>,
     /// текст песни текущего трека (#13): ищется, только когда всплывашка его показывает
     pub lyrics: crate::lyrics::Lyrics,
     /// музыкальная сцена на столе (scene.rs)
@@ -411,7 +411,10 @@ pub struct State {
     pub still: bool,
     pub themes: Vec<crate::bundle::Card>,
     pub theme_note: String,
-    pub viz: Vec<f32>,
+    /// звук для визуализаторов (spectrum.rs)
+    pub viz: crate::spectrum::Spectrum,
+    /// свой шрифт текста песен (songtext.rs)
+    pub lyr_fonts: crate::songtext::Own,
     /// куда тянут полосу позиции (доля трека); перемотка — когда отпустят
     pub seek: Option<f32>,
     pub net: net::NetState,
@@ -589,6 +592,10 @@ pub struct App {
     pub(crate) pam_pending: bool,
     /// отложенная ориентация экрана, если поворот пришёл под замком (#64)
     pub(crate) gyro_pending: Option<String>,
+    /// курсор над модулем музыки или его всплывашкой; номер отсчёта (player.rs)
+    pub(crate) peek: (bool, u32),
+    /// когда закрылось окно музыки: сразу за ним всплывашка из-под курсора не выскакивает
+    pub(crate) peek_off: Option<Instant>,
     pub(crate) idle: Option<ext_idle_notifier_v1::ExtIdleNotifierV1>,
     pub(crate) idle_notes: Vec<ext_idle_notification_v1::ExtIdleNotificationV1>,
     pub(crate) idle_cfg: (u32, u32),
@@ -764,7 +771,8 @@ impl State {
             news: Default::default(),
             themes: vec![],
             theme_note: String::new(),
-            viz: vec![],
+            viz: Default::default(),
+            lyr_fonts: Default::default(),
             seek: None,
             net: net::NetState::default(),
             bt: net::BtState::default(),
@@ -955,6 +963,8 @@ pub fn run() {
         lock_gen: 0,
         pam_pending: false,
         gyro_pending: None,
+        peek: (false, 0),
+        peek_off: None,
         idle,
         idle_notes: vec![],
         idle_cfg: (0, 0),

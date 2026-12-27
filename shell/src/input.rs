@@ -88,6 +88,7 @@ impl App {
                     self.set_cursor(c);
                 }
                 self.ptr = Some((sid, x, y));
+                self.peek_over();
                 self.mark(sid);
                 if let Some(SKind::Notifs) = self.surf_kind(sid) {
                     self.st.notifs.hover = true;
@@ -100,6 +101,7 @@ impl App {
                 if self.ptr.map(|p| p.0) == Some(sid) {
                     self.ptr = None;
                 }
+                self.peek_over();
                 self.mark(sid);
                 if let Some(SKind::Notifs) = self.surf_kind(sid) {
                     self.st.notifs.hover = false;
@@ -128,6 +130,7 @@ impl App {
                     if let Some(z) = &after {
                         self.on_hover(&z.act);
                     }
+                    self.peek_over();
                 }
             }
             PointerEventKind::Press { button, serial, .. } => {
@@ -442,8 +445,7 @@ impl App {
                     let (lx, ly) = (x - p.x, y - p.y);
                     let Some((out, sx, sy)) = self.surfs.get(&sid).map(|s| (s.output.clone(), s.margin.0, s.margin.1)) else { return };
                     let (ow, oh) = self.output_size(&out);
-                    let kind = self.st.set.widgets.iter().find(|w| w.id == id).map(|w| w.kind.clone()).unwrap_or_default();
-                    let (min_w, min_h) = crate::widgets::min_size(&kind);
+                    let (min_w, min_h) = self.st.set.widgets.iter().find(|w| w.id == id).map_or((160, 64), crate::widgets::min_size);
                     let max_w = (ow - sx - 4).clamp(min_w, 1600);
                     let max_h = (oh - sy - 4).clamp(min_h, 1000);
                     let nw = (((start.0 as f64 + lx).round() as i32) / step * step).clamp(min_w, max_w);

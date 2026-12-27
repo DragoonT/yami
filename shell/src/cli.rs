@@ -89,6 +89,8 @@ fn split_conf() -> i32 {
                 || k.starts_with("ws")
                 || k.starts_with("privacy")
                 || k.starts_with("media")
+                || k.starts_with("lyrics")
+                || k == "music"
                 || k.starts_with("control")
                 || matches!(k, "cpuStyle" | "tempStyle" | "taskWidth" | "batHideFull" | "volBoost")
         }),

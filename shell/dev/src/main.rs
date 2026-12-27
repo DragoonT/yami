@@ -1,5 +1,5 @@
 // Инструменты разработки репозитория (в установку не входят): tools/check.sh, tools/release.sh и
-// tools/readme-shots.sh зовут их как `yami-dev <команда>`.
+// tools/readme-media.sh зовут их как `yami-dev <команда>`.
 //
 //   yami-dev check-docs [-v]            английские и русские документы — один текст
 //   yami-dev check-i18n [ПАПКА …]       у каждой русской строки есть перевод
@@ -10,13 +10,15 @@
 //   yami-dev nar-hash ПАПКА             sha256 архива NAR (как у nix)
 //   yami-dev flake-lock [МОДУЛИ]        flake.lock: модули по их тегам, без nix
 //   yami-dev input ШxВ                 виртуальные мышь и клавиатура для tools/nest.sh
-//   yami-dev shots …                    помощники tools/readme-shots.sh
+//   yami-dev record FPS                кадры вывода сырыми байтами в stdout: видео скрытого стола (tools/nest.sh)
+//   yami-dev shots demo ПАПКА            картинки палитр для снимков README
 
 mod art;
 mod docs;
 mod flake;
 mod i18n;
 mod input;
+mod record;
 mod shots;
 #[path = "../../src/recolor_data.rs"]
 #[allow(dead_code)]
@@ -46,9 +48,10 @@ fn main() {
         Some("nar-hash") => flake::run_nar(rest),
         Some("flake-lock") => flake::run_lock(rest),
         Some("input") => input::run(rest),
+        Some("record") => record::run(rest),
         Some("shots") => shots::run(rest),
         _ => {
-            eprintln!("yami-dev: check-docs [-v] | check-i18n [DIR…] | i18n-todo CODE [DIR|installer] | i18n-add CODE FILE [DIR|installer] | readme-art [#accent] | changelog VERSION | nar-hash DIR | flake-lock [MODULES] | input WxH | shots …");
+            eprintln!("yami-dev: check-docs [-v] | check-i18n [DIR…] | i18n-todo CODE [DIR|installer] | i18n-add CODE FILE [DIR|installer] | readme-art [#accent] | changelog VERSION | nar-hash DIR | flake-lock [MODULES] | input WxH | record FPS | shots demo DIR");
             2
         }
     });

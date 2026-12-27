@@ -2,9 +2,12 @@
 # Run the shell in a real compositor nobody sees: a headless sway, with niri nested inside it when asked,
 # a throwaway HOME, runtime dir and D-Bus. The live session is never touched, so it is safe at any time.
 # Usage:
-#   tools/nest.sh [--sway] [--size WxH] [--set JSON] [--bin PATH] [--keep DIR] SCRIPT
+#   tools/nest.sh [--sway] [--gpu] [--size WxH] [--scale N] [--set JSON] [--bin PATH] [--keep DIR] [--prep FILE] SCRIPT
+# --prep: a bash file sourced before the compositor and the shell start (stand-ins in $NEST_DIR/bin, the environment).
+# --gpu draws on the graphics card instead of the processor: for smooth video, not for checks.
 # SCRIPT is a bash file sourced once the shell answers; its «# set: {…}» line is the default for --set. Helpers:
 #   shot NAME            screenshot of the whole output → $OUT/NAME.png
+#   record NAME [FPS] | record_stop   video of the output → $OUT/NAME.mkv (lossless, for ffmpeg to cut)
 #   app [ARGS…]          open a terminal window (foot, kitty or alacritty)
 #   move X Y | click X Y [left|right|middle] | down | up | drag X1 Y1 X2 Y2 | wheel N
 #   key [ctrl+shift+…]NAME… | text STR    a virtual keyboard: enter, esc, tab, f2, arrows, letters
@@ -13,15 +16,18 @@
 #   check NAME CMD…      print ✓ or ✗ and remember the failure for the exit code
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMP=niri SIZE=1280x720 SET='' BIN="" KEEP=""
+COMP=niri SIZE=1280x720 SCALE=1 GPU=0 SET='' BIN="" KEEP="" PREP=""
 while (($#)); do
   case $1 in
     --sway) COMP=sway ;;
+    --gpu) GPU=1 ;;
     --size) SIZE=$2; shift ;;
+    --scale) SCALE=$2; shift ;;
     --set) SET=$2; shift ;;
     --bin) BIN=$2; shift ;;
     --keep) KEEP=$2; shift ;;
-    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --prep) PREP=$(realpath "$2"); shift ;;
+    -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "nest: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -68,11 +74,15 @@ trap cleanup EXIT
 export YAMI_GREET_LOOK="$NEST_DIR/greet-look"
 export HOME="$NEST_DIR/home" XDG_RUNTIME_DIR="$NEST_DIR/run" PATH="$NEST_DIR/bin:$PATH" LANG="${LANG:-C.UTF-8}"
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
+if ((GPU)); then WLR_RENDERER=gles2; else export LIBGL_ALWAYS_SOFTWARE=1; fi
 unset DISPLAY WAYLAND_DISPLAY NIRI_SOCKET SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE NIRI_CONFIG
 unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME GTK_USE_PORTAL
 mkdir -p "$HOME/.local/share"
 [[ -d $ROOT/fonts ]] && ln -s "$ROOT/fonts" "$HOME/.local/share/fonts"
 printf '%s\n' "$SET" >"$HOME/.config/yami/shell.json"
+
+# shellcheck source=/dev/null
+[[ -z $PREP ]] || . "$PREP"
 
 wait_for() { local i; for ((i = 0; i < ${2:-80}; i++)); do eval "$1" && return 0; sleep 0.05; done; return 1; }
 
@@ -83,6 +93,7 @@ export DBUS_SESSION_BUS_ADDRESS
 
 {
   echo "output HEADLESS-1 resolution $SIZE position 0 0"
+  [[ $COMP == sway ]] && echo "output HEADLESS-1 scale $SCALE"
   echo "default_border none"
   echo "seat seat0 fallback true"
   echo "seat seat0 hide_cursor 0"
@@ -98,9 +109,11 @@ if [[ $COMP == niri ]]; then
   [[ -f $HOME/.config/niri/config.kdl ]] || cat >"$HOME/.config/niri/config.kdl" <<'K'
 hotkey-overlay { skip-at-startup; }
 prefer-no-csd
+@OUTPUT@
 include optional=true "~/.config/yami/niri/yami.kdl"
 K
-  WAYLAND_DISPLAY="$HOST_WL" LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=niri niri >"$OUT/niri.log" 2>&1 &
+  sed -i "s/^@OUTPUT@$/output \"winit\" { scale $SCALE; }/" "$HOME/.config/niri/config.kdl"
+  WAYLAND_DISPLAY="$HOST_WL" XDG_CURRENT_DESKTOP=niri niri >"$OUT/niri.log" 2>&1 &
   pids+=($!)
   wait_for 'compgen -G "$NEST_DIR/run/niri.*.sock" >/dev/null' 160 || { tail -20 "$OUT/niri.log"; echo "nest: niri did not start" >&2; exit 1; }
   export NIRI_SOCKET="$(compgen -G "$NEST_DIR/run/niri.*.sock" | head -1)" XDG_CURRENT_DESKTOP=niri
@@ -115,6 +128,15 @@ export WAYLAND_DISPLAY
 
 ipc() { yami-shell msg "$@"; }
 shot() { WAYLAND_DISPLAY="$HOST_WL" grim "$OUT/$1.png"; }
+# frames go straight into ffmpeg; the recorder ends when its stdin does
+record() {
+  mkfifo "$NEST_DIR/rec"
+  { WAYLAND_DISPLAY="$HOST_WL" "$DEV" record "${2:-60}" <"$NEST_DIR/rec" 2>"$OUT/$1.rec.log" |
+    ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s "$SIZE" -r "${2:-60}" -i - -c:v libx264rgb -preset ultrafast -qp 0 "$OUT/$1.mkv"; } &
+  REC_PID=$!
+  exec {REC_FD}>"$NEST_DIR/rec"
+}
+record_stop() { exec {REC_FD}>&-; wait "$REC_PID"; rm -f "$NEST_DIR/rec"; }
 coproc INPUT { WAYLAND_DISPLAY="$HOST_WL" exec "$DEV" input "$SIZE" 2>>"$OUT/input.log"; }
 pids+=("$INPUT_PID")
 say() { local r; printf '%s\n' "$*" >&"${INPUT[1]}" && read -r -t 5 r <&"${INPUT[0]}"; }
@@ -139,7 +161,7 @@ app() {
   for t in foot kitty alacritty; do
     command -v $t >/dev/null || continue
     case $t in kitty) set -- -o allow_remote_control=no "$@" ;; esac
-    LIBGL_ALWAYS_SOFTWARE=1 $t "$@" >"$OUT/$t.log" 2>&1 &
+    $t "$@" >"$OUT/$t.log" 2>&1 &
     pids+=($!)
     return 0
   done

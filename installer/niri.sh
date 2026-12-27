@@ -42,6 +42,11 @@ fork_after() {
     # an update (and the first-run setup, which lists it again when it is already there) builds it only
     # when it is missing or its patch series moved, and nothing else failed
     ((${#FAILED[@]} == 0)) && fork_stale || return 0
+    # it did not build here and nothing it depends on has changed: not again on every update
+    if ((UPDATE)) && [[ ",${ONLY_LIST:-}," != *,fork,* ]] && fork_hopeless; then
+      note "$(t "yami-niri на этой системе в прошлый раз не собрался, пропускаю: работает прежний niri. Попробовать ещё раз: yami update apply --only fork" "yami-niri did not build on this system last time, skipped: the niri you have keeps working. To try again: yami update apply --only fork" "o yami-niri não compilou neste sistema da última vez, ignorado: o niri atual continua funcionando. Para tentar novamente: yami update apply --only fork")"
+      return 0
+    fi
     if [[ -x $HOME/.local/lib/yami-niri/current/niri ]]; then
       say "$(t "yami-niri: новая серия патчей — сборка (5–25 минут)" "yami-niri: a new patch series, building (5–25 minutes)" "yami-niri: nova série de patches, compilando (5–25 minutos)")"
     else
@@ -119,6 +124,17 @@ fork_stale() {
   [[ $want != "$have" ]]
 }
 
+# what a build of yami-niri depends on: the series, the compiler, the system libraries it links
+fork_print() {
+  local l
+  sed -n 's/^VERSION="\(.*\)"/\1/p' "$(m_src yami-niri)/yami-niri.sh"
+  rustc --version 2>/dev/null || true
+  for l in libdisplay-info libinput libseat libpipewire-0.3 pango; do
+    printf '%s %s\n' "$l" "$(pkg-config --modversion "$l" 2>/dev/null || echo -)"
+  done
+}
+fork_hopeless() { [[ -f $STATE/fork-failed && "$(<"$STATE/fork-failed")" == "$(fork_print)" ]]; }
+
 # the yami-niri sources and their build cache are ~4 GB and only the next fork build needs them (the
 # installed binary does not), so after a successful build they go; the next build clones them again.
 # Kept with --keep-build / YAMI_KEEP_BUILD, when this is not the updater's own clone (running from
@@ -150,6 +166,14 @@ fork_tidy() {
 
 # yami-niri: build (5–25 min, the output stays on the terminal), then the sources go
 fork_build() {
-  need_rust && "$(m_src yami-niri)/yami-niri.sh" build 2>&1 | tee -a "$LOG" || return 1
+  need_rust || return 1
+  if ! "$(m_src yami-niri)/yami-niri.sh" build 2>&1 | tee -a "$LOG"; then
+    # no network is not a reason to give up: only a failure of the build itself is remembered
+    if [[ -z "$(tail -n 40 "$LOG" | grep -E 'Could not resolve|unable to access|Failed to connect|timed out|SIGKILL|signal: 9|No space left')" ]]; then
+      mkdir -p "$STATE" && fork_print >"$STATE/fork-failed"
+    fi
+    return 1
+  fi
+  rm -f -- "$STATE/fork-failed"
   fork_tidy
 }

@@ -10,6 +10,7 @@
 // мегабайт библиотек не остаются в памяти шелла навсегда, а падение модели не роняет бар. Итог —
 // два PNG в ~/.cache/yami/walls (ключ — путь, время и размер файла, уровень); шелл читает их.
 
+use yami_px::Dist;
 use crate::app::{App, Msg, SKind, State};
 use crate::gfx::R;
 use crate::ui::{Act, Tone, Ui};
@@ -330,7 +331,7 @@ pub fn quality(c: &Cut) -> Option<&'static str> {
         } else {
             (z[i + w] - z[i - w]) / 2.0
         };
-        gx.hypot(gy)
+        gx.dist(gy)
     };
     let inv: Vec<bool> = on.iter().map(|v| !v).collect();
     let near_out = dil(&inv, 1);

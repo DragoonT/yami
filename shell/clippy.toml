@@ -1,0 +1,5 @@
+# hypot в libm новее glibc 2.34, которую обещают готовые бинарники (tools/dist.sh): брать yami_px::Dist
+disallowed-methods = [
+  { path = "f32::hypot", reason = "asks for glibc 2.35: use yami_px::Dist" },
+  { path = "f64::hypot", reason = "asks for glibc 2.35: use sqrt" },
+]

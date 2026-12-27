@@ -6,6 +6,7 @@
 // За мышью окно должно идти без пружины, а выключить её одному действию niri не даёт: пока окно в руке, она
 // выключена в rules.kdl. Первый сдвиг ждёт ответа niri, что файл перечитан (App::hold_still).
 
+use yami_px::Dist;
 use crate::app::{App, SKind};
 use crate::config::{GLIDE, GLIDE_KDL, STILL_KDL};
 use crate::niri::Win;
@@ -53,7 +54,7 @@ impl Way {
         let d = ((self.to.0 - to.0) as f32, (self.to.1 - to.1) as f32);
         if !smooth {
             *self = Way::new(to);
-        } else if d.0.hypot(d.1) > STEP {
+        } else if d.0.dist(d.1) > STEP {
             let k = left(self.at.elapsed().as_secs_f32());
             *self = Way { to, off: (self.off.0 * k + d.0, self.off.1 * k + d.1), at: Instant::now() };
         } else {

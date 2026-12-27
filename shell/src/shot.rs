@@ -6,6 +6,7 @@
 // Без цели — все панели. При --lang en печатает надписи, оставшиеся русскими, и выходит с 1.
 // Окна, программы и уведомление — мок-овые (снимок не зависит от машины), датчики — настоящие.
 
+use yami_px::Dist;
 use crate::app::{Modal, Popup, Res, State, BAR_H};
 use crate::config::{Settings, Widget};
 use crate::font::Fonts;
@@ -1378,7 +1379,7 @@ fn mock_apps() -> Vec<crate::icons::App> {
 fn mock_cover() -> std::rc::Rc<crate::cover::Cover> {
     let img = image::RgbaImage::from_fn(400, 400, |x, y| {
         let (x, y) = (x as f32 / 12.5, y as f32 / 12.5);
-        let far = (x - 16.0).hypot(y - 14.0);
+        let far = (x - 16.0).dist(y - 14.0);
         // солнце с прорезями, под ним — дорожка на воде
         let sun = far < 7.5 && y < 19.0 && !(y > 13.0 && (y * 1.4).fract() < 0.12 + (y - 13.0) * 0.07);
         let glint = y >= 19.0 && (x - 16.0).abs() < 8.0 - (y - 19.0) * 0.4 + (y * 9.0).sin() && (y * 1.3).fract() < 0.45;

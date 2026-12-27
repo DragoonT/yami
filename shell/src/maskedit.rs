@@ -3,6 +3,7 @@
 // контур плавно сглаживается (Chaikin + 4× AA + умная доводка по градиенту цвета обоев), сразу
 // виден живой предпросмотр часов за объектом, их можно тут же подвинуть, и маска сохраняется в кэш.
 
+use yami_px::Dist;
 use crate::app::{App, Modal, SKind, State};
 use crate::cutout::Cut;
 use crate::font::{self, PX};
@@ -340,7 +341,7 @@ pub fn paint_segment(mask: &mut [u8], w: i32, h: i32, a: (f32, f32), b: (f32, f3
     }
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
-    let dist = dx.hypot(dy);
+    let dist = dx.dist(dy);
     let steps = (dist / (rad * 0.25).max(1.0)).ceil().max(1.0) as i32;
     let soft = (rad * 0.25).clamp(1.0, 4.0);
     for s in 0..=steps {
@@ -356,7 +357,7 @@ pub fn paint_segment(mask: &mut [u8], w: i32, h: i32, a: (f32, f32), b: (f32, f3
             let ry = y as f32 + 0.5 - cy;
             for x in x0..=x1 {
                 let rx = x as f32 + 0.5 - cx;
-                let d = rx.hypot(ry);
+                let d = rx.dist(ry);
                 if d > rad {
                     continue;
                 }
@@ -615,7 +616,7 @@ fn draw_preview_clock(ui: &mut Ui, st: &State, cr: R) {
 }
 
 fn draw_line(cv: &mut crate::gfx::Canvas<'_>, a: (f32, f32), b: (f32, f32), c: C) {
-    let steps = (b.0 - a.0).hypot(b.1 - a.1).ceil().max(1.0) as i32;
+    let steps = (b.0 - a.0).dist(b.1 - a.1).ceil().max(1.0) as i32;
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
         let x = (a.0 + (b.0 - a.0) * t).round() as i32;
@@ -625,7 +626,7 @@ fn draw_line(cv: &mut crate::gfx::Canvas<'_>, a: (f32, f32), b: (f32, f32), c: C
 }
 
 fn draw_dashed(cv: &mut crate::gfx::Canvas<'_>, a: (f32, f32), b: (f32, f32), c: C) {
-    let steps = (b.0 - a.0).hypot(b.1 - a.1).ceil().max(1.0) as i32;
+    let steps = (b.0 - a.0).dist(b.1 - a.1).ceil().max(1.0) as i32;
     for i in 0..=steps {
         if (i / 6) % 2 == 1 {
             continue;
@@ -897,7 +898,7 @@ impl App {
             return;
         }
         if ed.tool == Tool::Lasso && !ed.erasing {
-            if ed.stroke.last().is_none_or(|&(lx, ly)| (fx - lx).hypot(fy - ly) >= 2.5) {
+            if ed.stroke.last().is_none_or(|&(lx, ly)| (fx - lx).dist(fy - ly) >= 2.5) {
                 ed.stroke.push((fx, fy));
             }
         } else {
@@ -975,7 +976,7 @@ mod tests {
         assert!((cx - 30.0).abs() < 0.01 && (cy - 30.0).abs() < 0.01);
         // сглаженный контур лежит внутри исходного квадрата и срезает его острые углы
         assert!(sm.iter().all(|&(x, y)| (10.0..=50.0).contains(&x) && (10.0..=50.0).contains(&y)));
-        assert!(sm.iter().all(|&(x, y)| (x - 10.0).hypot(y - 10.0) > 1.0));
+        assert!(sm.iter().all(|&(x, y)| (x - 10.0).dist(y - 10.0) > 1.0));
     }
 
     #[test]

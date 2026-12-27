@@ -5,6 +5,7 @@
 // Пока кадр снимается, шелл не рисует: на снимке не бывает смеси старого и нового. Вне самой коррозии нет
 // ни слоя, ни буфера, ни таймера.
 
+use yami_px::Dist;
 use crate::app::{App, Msg, SKind};
 use crate::gfx::{Img, C, R};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
@@ -205,7 +206,7 @@ impl Live {
         let (fx, fy) = (from.0 - self.pos.0, from.1 - self.pos.1);
         let (w, h) = (self.size.0 as f32 / self.scale, self.size.1 as f32 / self.scale);
         // соседний монитор заражается, когда до него дошло
-        let away = (fx - fx.clamp(0.0, w)).hypot(fy - fy.clamp(0.0, h));
+        let away = (fx - fx.clamp(0.0, w)).dist(fy - fy.clamp(0.0, h));
         let late = (away / (w + h)).min(0.4);
         let quick: Vec<R> = panels.iter().map(|r| R::new(at(r.x as f32), at(r.y as f32), at(r.w as f32) + 1, at(r.h as f32) + 1)).collect();
         self.due = infect(cols, rows, (at(fx), at(fy)), &quick, late, salt);

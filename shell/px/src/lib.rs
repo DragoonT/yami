@@ -21,6 +21,18 @@ pub mod time;
 pub mod trash;
 pub mod ui;
 
+/// Длина (x, y). Не `f32::hypot`: тот берёт из libm hypotf@GLIBC_2.35, а готовые бинарники обещают 2.34
+/// (tools/dist.sh); `sqrt` — одна инструкция
+pub trait Dist {
+    fn dist(self, y: Self) -> Self;
+}
+impl Dist for f32 {
+    #[inline]
+    fn dist(self, y: f32) -> f32 {
+        (self * self + y * y).sqrt()
+    }
+}
+
 /// время «1:05» или «1:02:03» (плееры: шелл, yami-play)
 pub fn clock(secs: f64) -> String {
     let s = secs.max(0.0) as u64;

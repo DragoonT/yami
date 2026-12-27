@@ -2,6 +2,7 @@
 // в других стилях (углы, тени, значки), решает style.rs.
 // Буфер — ARGB8888 с предумноженной альфой (как ждёт wl_shm), цвет C — обычный 0xAARRGGBB.
 
+use crate::Dist;
 use crate::font::{Fonts, Face};
 use crate::style::{Corners, Shadow, Style};
 use crate::theme::Theme;
@@ -1412,23 +1413,23 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
     let sd_seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| -> f32 {
         let (pax, pay, bax, bay) = (px - ax, py - ay, bx - ax, by - ay);
         let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay).max(1e-6)).clamp(0.0, 1.0);
-        (pax - bax * h).hypot(pay - bay * h)
+        (pax - bax * h).dist(pay - bay * h)
     };
     let sd_box = |px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32| -> f32 {
         let qx = (px - cx).abs() - hx + r;
         let qy = (py - cy).abs() - hy + r;
-        qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+        qx.max(0.0).dist(qy.max(0.0)) + qx.max(qy).min(0.0) - r
     };
     let eval: SdfIcon = match name {
         "power" => |x, y, seg, _| {
-            let r = (x - 0.5).hypot(y - 0.54);
+            let r = (x - 0.5).dist(y - 0.54);
             let ring = (r - 0.34).abs() - 0.075;
             let gap = if y < 0.48 && (x - 0.5).abs() < 0.16 { 1.0 } else { ring };
             gap.min(seg(x, y, 0.5, 0.12, 0.5, 0.48) - 0.075)
         },
         "gear" => |x, y, _, _| {
             let (dx, dy) = (x - 0.5, y - 0.5);
-            let r = dx.hypot(dy);
+            let r = dx.dist(dy);
             let ang = dy.atan2(dx);
             let teeth = 0.055 * (ang * 6.0).cos();
             let outer = r - (0.37 + teeth);
@@ -1442,14 +1443,14 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
                 - 0.068
         },
         "search" => |x, y, seg, _| {
-            let ring = ((x - 0.42).hypot(y - 0.42) - 0.24).abs() - 0.07;
+            let ring = ((x - 0.42).dist(y - 0.42) - 0.24).abs() - 0.07;
             ring.min(seg(x, y, 0.60, 0.60, 0.86, 0.86) - 0.075)
         },
         "close" => |x, y, seg, _| seg(x, y, 0.20, 0.20, 0.80, 0.80).min(seg(x, y, 0.80, 0.20, 0.20, 0.80)) - 0.075,
         "check" => |x, y, seg, _| seg(x, y, 0.16, 0.54, 0.40, 0.78).min(seg(x, y, 0.40, 0.78, 0.84, 0.24)) - 0.08,
         "plus" => |x, y, seg, _| seg(x, y, 0.5, 0.16, 0.5, 0.84).min(seg(x, y, 0.16, 0.5, 0.84, 0.5)) - 0.075,
         "sun" => |x, y, seg, _| {
-            let mut d = (x - 0.5).hypot(y - 0.5) - 0.20;
+            let mut d = (x - 0.5).dist(y - 0.5) - 0.20;
             for i in 0..8 {
                 let a = i as f32 * std::f32::consts::FRAC_PI_4;
                 let (c, s) = (a.cos(), a.sin());
@@ -1458,13 +1459,13 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             d
         },
         "moon" => |x, y, _, _| {
-            let a = (x - 0.48).hypot(y - 0.50) - 0.34;
-            let b = 0.29 - (x - 0.64).hypot(y - 0.40);
+            let a = (x - 0.48).dist(y - 0.50) - 0.34;
+            let b = 0.29 - (x - 0.64).dist(y - 0.40);
             a.max(b)
         },
         "lock" => |x, y, _, bx| {
             let body = bx(x, y, 0.5, 0.66, 0.32, 0.22, 0.07);
-            let sh = (((x - 0.5).hypot(y - 0.38) - 0.19).abs() - 0.065).max(y - 0.48);
+            let sh = (((x - 0.5).dist(y - 0.38) - 0.19).abs() - 0.065).max(y - 0.48);
             body.min(sh)
         },
         "up" => |x, y, seg, _| seg(x, y, 0.20, 0.66, 0.50, 0.34).min(seg(x, y, 0.50, 0.34, 0.80, 0.66)) - 0.075,
@@ -1474,7 +1475,7 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
         "speaker" => |x, y, seg, _| {
             let cone = seg(x, y, 0.22, 0.50, 0.48, 0.26).min(seg(x, y, 0.22, 0.50, 0.48, 0.74)).min(seg(x, y, 0.48, 0.26, 0.48, 0.74)) - 0.075;
             let fill = if (0.20..=0.50).contains(&x) && (y - 0.5).abs() <= 0.14 + (x - 0.20).max(0.0) * 0.42 { -0.05 } else { cone };
-            let r = (x - 0.54).hypot(y - 0.5);
+            let r = (x - 0.54).dist(y - 0.5);
             let w1 = if x > 0.58 && (y - 0.5).abs() < (x - 0.52) * 1.1 { (r - 0.17).abs() - 0.055 } else { 1.0 };
             let w2 = if x > 0.64 && (y - 0.5).abs() < (x - 0.52) * 1.2 { (r - 0.31).abs() - 0.055 } else { 1.0 };
             fill.min(w1).min(w2)
@@ -1485,7 +1486,7 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             cone.min(cross)
         },
         "wifi" => |x, y, _, _| {
-            let r = (x - 0.5).hypot(y - 0.78);
+            let r = (x - 0.5).dist(y - 0.78);
             let dot = r - 0.085;
             let ang = (x - 0.5).abs() <= (0.78 - y) * 1.15 && y < 0.76;
             let a1 = if ang { (r - 0.28).abs() - 0.058 } else { 1.0 };
@@ -1493,35 +1494,35 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             dot.min(a1).min(a2)
         },
         "bell" => |x, y, seg, bx| {
-            let dome = ((x - 0.5).hypot((y - 0.44) * 0.9) - 0.24).max(y - 0.62);
+            let dome = ((x - 0.5).dist((y - 0.44) * 0.9) - 0.24).max(y - 0.62);
             let brim = seg(x, y, 0.18, 0.66, 0.82, 0.66) - 0.06;
-            let clapper = (x - 0.5).hypot(y - 0.80) - 0.08;
+            let clapper = (x - 0.5).dist(y - 0.80) - 0.08;
             let body = bx(x, y, 0.5, 0.53, 0.24, 0.13, 0.04);
             dome.min(body).min(brim).min(clapper)
         },
         "bellx" => |x, y, seg, bx| {
-            let dome = ((x - 0.5).hypot((y - 0.44) * 0.9) - 0.23).max(y - 0.62);
+            let dome = ((x - 0.5).dist((y - 0.44) * 0.9) - 0.23).max(y - 0.62);
             let brim = seg(x, y, 0.20, 0.66, 0.80, 0.66) - 0.055;
             let body = bx(x, y, 0.5, 0.53, 0.23, 0.12, 0.04);
             let slash = seg(x, y, 0.16, 0.16, 0.84, 0.84) - 0.07;
             dome.min(body).min(brim).min(slash)
         },
         "clock" => |x, y, seg, _| {
-            let ring = ((x - 0.5).hypot(y - 0.5) - 0.36).abs() - 0.065;
+            let ring = ((x - 0.5).dist(y - 0.5) - 0.36).abs() - 0.065;
             let hands = seg(x, y, 0.5, 0.5, 0.5, 0.26).min(seg(x, y, 0.5, 0.5, 0.69, 0.56)) - 0.06;
             ring.min(hands)
         },
         "eye" => |x, y, _, _| {
-            let upper = (x - 0.5).hypot(y - 0.72) - 0.46;
-            let lower = (x - 0.5).hypot(y - 0.28) - 0.46;
+            let upper = (x - 0.5).dist(y - 0.72) - 0.46;
+            let lower = (x - 0.5).dist(y - 0.28) - 0.46;
             let almond = upper.max(lower);
             let ring = almond.abs() - 0.06;
-            let pupil = (x - 0.5).hypot(y - 0.5) - 0.13;
+            let pupil = (x - 0.5).dist(y - 0.5) - 0.13;
             ring.min(pupil)
         },
         "eye_off" => |x, y, seg, _| {
-            let upper = (x - 0.5).hypot(y - 0.72) - 0.46;
-            let lower = (x - 0.5).hypot(y - 0.28) - 0.46;
+            let upper = (x - 0.5).dist(y - 0.72) - 0.46;
+            let lower = (x - 0.5).dist(y - 0.28) - 0.46;
             let ring = upper.max(lower).abs() - 0.06;
             let slash = seg(x, y, 0.16, 0.82, 0.84, 0.18) - 0.07;
             ring.min(slash)
@@ -1534,11 +1535,11 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
         "folder" => |x, y, _, bx| bx(x, y, 0.5, 0.58, 0.36, 0.24, 0.07).min(bx(x, y, 0.32, 0.32, 0.18, 0.10, 0.05)),
         "shield" => |x, y, _, bx| {
             let top = bx(x, y, 0.5, 0.38, 0.30, 0.22, 0.06);
-            let bot = (x - 0.5).hypot((y - 0.50) * 0.85) - 0.32;
+            let bot = (x - 0.5).dist((y - 0.50) * 0.85) - 0.32;
             top.min(bot.max(0.45 - y))
         },
         "rotate" | "reload" | "reboot" => |x, y, seg, _| {
-            let r = (x - 0.5).hypot(y - 0.5);
+            let r = (x - 0.5).dist(y - 0.5);
             let arc = ((r - 0.33).abs() - 0.065).max(if x > 0.55 && y < 0.45 { 0.1 } else { -1.0 });
             let arr = seg(x, y, 0.58, 0.18, 0.78, 0.24).min(seg(x, y, 0.78, 0.24, 0.70, 0.42)) - 0.06;
             arc.min(arr)
@@ -1559,26 +1560,26 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
         },
         "cloud" => |x, y, _, bx| {
             let b = bx(x, y, 0.52, 0.62, 0.32, 0.16, 0.14);
-            let c1 = (x - 0.36).hypot(y - 0.52) - 0.20;
-            let c2 = (x - 0.56).hypot(y - 0.44) - 0.23;
+            let c1 = (x - 0.36).dist(y - 0.52) - 0.20;
+            let c2 = (x - 0.56).dist(y - 0.44) - 0.23;
             b.min(c1).min(c2)
         },
         "music" => |x, y, seg, _| {
-            let n1 = (x - 0.32).hypot(y - 0.74) - 0.12;
-            let n2 = (x - 0.70).hypot(y - 0.66) - 0.12;
+            let n1 = (x - 0.32).dist(y - 0.74) - 0.12;
+            let n2 = (x - 0.70).dist(y - 0.66) - 0.12;
             let s1 = seg(x, y, 0.42, 0.72, 0.42, 0.24) - 0.055;
             let s2 = seg(x, y, 0.80, 0.64, 0.80, 0.18) - 0.055;
             let bar = seg(x, y, 0.42, 0.24, 0.80, 0.18) - 0.068;
             n1.min(n2).min(s1).min(s2).min(bar)
         },
         "dots" => |x, y, _, _| {
-            ((x - 0.22).hypot(y - 0.5) - 0.10)
-                .min((x - 0.50).hypot(y - 0.5) - 0.10)
-                .min((x - 0.78).hypot(y - 0.5) - 0.10)
+            ((x - 0.22).dist(y - 0.5) - 0.10)
+                .min((x - 0.50).dist(y - 0.5) - 0.10)
+                .min((x - 0.78).dist(y - 0.5) - 0.10)
         },
         "user" => |x, y, _, _| {
-            let head = (x - 0.5).hypot(y - 0.30) - 0.16;
-            let body = ((x - 0.5).hypot((y - 0.84) * 0.85) - 0.34).max(y - 0.86);
+            let head = (x - 0.5).dist(y - 0.30) - 0.16;
+            let body = ((x - 0.5).dist((y - 0.84) * 0.85) - 0.34).max(y - 0.86);
             head.min(body)
         },
         "screen" | "monitor" => |x, y, seg, bx| {
@@ -1605,13 +1606,13 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
         },
         "coffee" => |x, y, seg, bx| {
             let cup = bx(x, y, 0.44, 0.56, 0.24, 0.24, 0.06);
-            let h = ((x - 0.70).hypot(y - 0.54) - 0.12).abs() - 0.05;
+            let h = ((x - 0.70).dist(y - 0.54) - 0.12).abs() - 0.05;
             let saucer = seg(x, y, 0.20, 0.84, 0.72, 0.84) - 0.05;
             cup.min(h).min(saucer)
         },
         "phone" => |x, y, _, bx| {
             let body = bx(x, y, 0.5, 0.5, 0.24, 0.38, 0.07).abs() - 0.055;
-            let dot = (x - 0.5).hypot(y - 0.76) - 0.055;
+            let dot = (x - 0.5).dist(y - 0.76) - 0.055;
             body.min(dot)
         },
         "term" => |x, y, seg, bx| {
@@ -1637,8 +1638,8 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
         "sliders" => |x, y, seg, _| {
             let l1 = seg(x, y, 0.14, 0.30, 0.86, 0.30) - 0.05;
             let l2 = seg(x, y, 0.14, 0.70, 0.86, 0.70) - 0.05;
-            let k1 = (x - 0.36).hypot(y - 0.30) - 0.12;
-            let k2 = (x - 0.64).hypot(y - 0.70) - 0.12;
+            let k1 = (x - 0.36).dist(y - 0.30) - 0.12;
+            let k2 = (x - 0.64).dist(y - 0.70) - 0.12;
             l1.min(l2).min(k1).min(k2)
         },
         "layers" => |x, y, seg, _| {
@@ -1651,8 +1652,8 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             top.min(bot)
         },
         "locate" => |x, y, seg, _| {
-            let ring = ((x - 0.5).hypot(y - 0.5) - 0.26).abs() - 0.055;
-            let dot = (x - 0.5).hypot(y - 0.5) - 0.09;
+            let ring = ((x - 0.5).dist(y - 0.5) - 0.26).abs() - 0.055;
+            let dot = (x - 0.5).dist(y - 0.5) - 0.09;
             let ticks = seg(x, y, 0.5, 0.10, 0.5, 0.22)
                 .min(seg(x, y, 0.5, 0.78, 0.5, 0.90))
                 .min(seg(x, y, 0.10, 0.5, 0.22, 0.5))
@@ -1661,7 +1662,7 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             ring.min(dot).min(ticks)
         },
         "undo" => |x, y, seg, _| {
-            let r = (x - 0.52).hypot(y - 0.56);
+            let r = (x - 0.52).dist(y - 0.56);
             let arc = ((r - 0.26).abs() - 0.06).max(if x < 0.45 && y < 0.52 { 0.1 } else { -1.0 });
             let arr = seg(x, y, 0.20, 0.36, 0.42, 0.20).min(seg(x, y, 0.20, 0.36, 0.42, 0.52)) - 0.055;
             arc.min(arr)
@@ -1672,8 +1673,8 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             stem.min(tip)
         },
         "lasso" => |x, y, seg, _| {
-            let loop_d = (((x - 0.48) * 1.05).hypot((y - 0.42) * 1.18) - 0.30).abs() - 0.06;
-            let knot = (x - 0.50).hypot(y - 0.72) - 0.075;
+            let loop_d = (((x - 0.48) * 1.05).dist((y - 0.42) * 1.18) - 0.30).abs() - 0.06;
+            let knot = (x - 0.50).dist(y - 0.72) - 0.075;
             let tail = seg(x, y, 0.52, 0.74, 0.82, 0.84) - 0.055;
             loop_d.min(knot).min(tail)
         },
@@ -1683,21 +1684,21 @@ fn smooth_vector(name: &str, size: i32) -> Option<Vec<u8>> {
             body.min(line)
         },
         "rain" => |x, y, seg, bx| {
-            let c = bx(x, y, 0.50, 0.42, 0.28, 0.13, 0.11).min((x - 0.40).hypot(y - 0.34) - 0.16).min((x - 0.58).hypot(y - 0.30) - 0.18);
+            let c = bx(x, y, 0.50, 0.42, 0.28, 0.13, 0.11).min((x - 0.40).dist(y - 0.34) - 0.16).min((x - 0.58).dist(y - 0.30) - 0.18);
             let d1 = seg(x, y, 0.32, 0.66, 0.26, 0.84) - 0.05;
             let d2 = seg(x, y, 0.52, 0.66, 0.46, 0.84) - 0.05;
             let d3 = seg(x, y, 0.72, 0.66, 0.66, 0.84) - 0.05;
             c.min(d1).min(d2).min(d3)
         },
         "snow" => |x, y, _, bx| {
-            let c = bx(x, y, 0.50, 0.40, 0.28, 0.13, 0.11).min((x - 0.40).hypot(y - 0.32) - 0.16).min((x - 0.58).hypot(y - 0.28) - 0.18);
-            let f1 = (x - 0.30).hypot(y - 0.74) - 0.07;
-            let f2 = (x - 0.52).hypot(y - 0.78) - 0.07;
-            let f3 = (x - 0.72).hypot(y - 0.72) - 0.07;
+            let c = bx(x, y, 0.50, 0.40, 0.28, 0.13, 0.11).min((x - 0.40).dist(y - 0.32) - 0.16).min((x - 0.58).dist(y - 0.28) - 0.18);
+            let f1 = (x - 0.30).dist(y - 0.74) - 0.07;
+            let f2 = (x - 0.52).dist(y - 0.78) - 0.07;
+            let f3 = (x - 0.72).dist(y - 0.72) - 0.07;
             c.min(f1).min(f2).min(f3)
         },
         "storm" => |x, y, seg, bx| {
-            let c = bx(x, y, 0.50, 0.36, 0.28, 0.12, 0.10).min((x - 0.40).hypot(y - 0.28) - 0.15).min((x - 0.58).hypot(y - 0.26) - 0.17);
+            let c = bx(x, y, 0.50, 0.36, 0.28, 0.12, 0.10).min((x - 0.40).dist(y - 0.28) - 0.15).min((x - 0.58).dist(y - 0.26) - 0.17);
             let b = seg(x, y, 0.54, 0.52, 0.38, 0.70).min(seg(x, y, 0.38, 0.70, 0.56, 0.70)).min(seg(x, y, 0.56, 0.70, 0.44, 0.88)) - 0.055;
             c.min(b)
         },

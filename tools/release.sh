@@ -393,7 +393,7 @@ make_release() { # ver
   git ls-remote --exit-code --tags origin "refs/tags/$pxt" >/dev/null 2>&1 && on_gh=1
   note_tag "$ROOT" "$pxt"
   # a clone without the tag GitHub has: take it from there
-  if ((on_gh)) && ! git rev-parse -q --verify "refs/tags/$pxt" >/dev/null; then git fetch -q origin "refs/tags/$pxt:refs/tags/$pxt"; fi
+  if ((on_gh)) && ! git rev-parse -q --verify "refs/tags/$pxt" >/dev/null; then git fetch -q --no-tags origin "refs/tags/$pxt:refs/tags/$pxt"; fi
   if git rev-parse -q --verify "refs/tags/$pxt" >/dev/null; then
     git diff --quiet "$pxt^{commit}" HEAD -- shell/px && changed=0
   fi

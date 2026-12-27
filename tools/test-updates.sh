@@ -159,17 +159,18 @@ world() {
 }
 # isolated CARGO_HOME sharing crates.io registry with host, pre-seeded with local px-v* git checkouts
 # so subsequent sandbox builds work strictly with CARGO_NET_OFFLINE=true even on a clean ~/.cargo/git
-seed_cargo_git() {
+seed_cargo_git() { # [module]: its Cargo.lock says which yami-px
+  local m=${1:-yami-greet}
   mkdir -p "$CARGO_DIR/git"
   [[ -e $CARGO_DIR/registry ]] || ln -s "$REAL_HOME/.cargo/registry" "$CARGO_DIR/registry"
   [[ -e $CARGO_DIR/bin || ! -d $REAL_HOME/.cargo/bin ]] || ln -s "$REAL_HOME/.cargo/bin" "$CARGO_DIR/bin"
-  [[ -f $SRC/yami-greet/Cargo.toml ]] || return 0
+  [[ -f $SRC/$m/Cargo.toml ]] || return 0
   env -i HOME="$REAL_HOME" PATH="$REAL_HOME/.cargo/bin:/usr/bin:/bin" \
     CARGO_HOME="$CARGO_DIR" RUSTUP_HOME="$REAL_HOME/.rustup" CARGO_NET_GIT_FETCH_WITH_CLI=true \
     GIT_CONFIG_COUNT=2 \
     GIT_CONFIG_KEY_0="url.file://$GH/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/Trendorin/" \
     GIT_CONFIG_KEY_1="protocol.https.allow" GIT_CONFIG_VALUE_1="never" \
-    cargo fetch --locked --manifest-path "$SRC/yami-greet/Cargo.toml" >/dev/null 2>&1 || true
+    cargo fetch --locked --manifest-path "$SRC/$m/Cargo.toml" >/dev/null 2>&1 || true
 }
 # yami-px comes through cargo from the shell's repository with its real history: the modules' Cargo.lock
 # names a commit of it (the tag px-vX.Y.Z), which the test history of the shell does not have
@@ -270,11 +271,16 @@ t_base() {
   check "niri accepts the config" niri_ok
   check "the source is remembered" contains "$(state source)" "/.local/share/yami/src"
   check "a rollback point is not made on a first install" missing "$(state snapshots)"
+  # the counter is off unless asked for: --count
+  [[ "$(count_hits)" == 0 ]] && ok "no counter request unasked" || no "no counter request unasked" "$(count_hits) requests"
+  check "asked for with --count" inst --yes --count
+  sleep 1 # the request goes in the background
   [[ "$(count_hits)" == 1 ]] && ok "the counter asked once" || no "the counter asked once" "$(count_hits) requests"
   check "the counter request names only the URL" grep -qxE "curl -fsSL --proto =https --proto-redir =https -A yami --connect-timeout 4 --max-time 8 -o /dev/null https://github.com/Trendorin/yami/releases/download/installs/yami-installs.txt" "$H/calls.log"
   check "no Python was started" sh -c "! grep -q python '$(log_for "$SCEN")'"
   # installing again: the same machine, repaired, nothing asked to count twice
-  check "running the installer again is a repair" inst --yes
+  check "running the installer again is a repair" inst --yes --count
+  sleep 1
   check "the repair keeps the first-run mark as it was" exists "$(state first-run)"
   [[ "$(count_hits)" == 1 ]] && ok "the counter stays at one" || no "the counter stays at one" "$(count_hits) requests"
 }
@@ -282,6 +288,9 @@ t_pieces() { # one module added at a time, one taken away
   machine
   first_install --yes
   : >"$(state first-run)"
+  # the portal files are the person's until this is on (settings → services)
+  nocheck "the portal files are not touched unasked" exists "$(cfg xdg-desktop-portal/niri-portals.conf)"
+  check "yami may write them" yami config set managePortals true
   check "files alone" apply "files"
   check "  yami-files is there" exists "$H/.local/bin/yami-files"
   check "  its .desktop" exists "$(data applications/yami-files.desktop)"
@@ -648,6 +657,9 @@ t_release() { # the owner's release: made here, taken back, made again, publishe
   g -C "$y" config user.signingkey "$WORK/key.pub"
   # the world is at 3.0.0: the changelog's newest section says so (written before 3.0.0 shipped, the
   # newest one was 2.7.0; since then 3.0.0 is there already, and a second one would repeat it)
+  # sections of what came out after 3.0.0 would be newer than VERSION: check-docs refuses that
+  perl -0pi -e 's/^## (?!3\.0\.0$)\d.*?(?=^## 3\.0\.0$)//ms' "$y/CHANGELOG.md" "$y/CHANGELOG.ru.md"
+  git -C "$y" diff --quiet || { g -C "$y" commit -q -am "changelog at 3.0.0" && push yami; }
   if ! grep -qx '## 3\.0\.0' "$y/CHANGELOG.md"; then
     sed -i 's/^## 2\.7\.0$/## 3.0.0/' "$y/CHANGELOG.md" "$y/CHANGELOG.ru.md"
     g -C "$y" commit -q -am "changelog at 3.0.0" && push yami
@@ -719,7 +731,9 @@ t_release() { # the owner's release: made here, taken back, made again, publishe
   check "  the release is public with its binaries" sh -c "test ! -e '$WORK/gh-releases/v3.1.0/.draft' && test -s '$WORK/gh-releases/v3.1.0/SHA256SUMS.sig' && test -s '$WORK/gh-releases/v3.1.0/yami-3.1.0-x86_64-linux.tar.gz'"
   check "  it was a draft until the tag was there" sh -c "grep -n 'release create v3.1.0 --draft' '$WORK/gh-releases.log' | grep -q ."
   nocheck "  --undo refuses a published release" rel --undo 3.1.0
-  # the published release, installed as any user gets it
+  # the published release, installed as any user gets it. A changed yami-px got a new tag in it, and the
+  # sandbox builds offline: cargo takes it from the fake GitHub now
+  seed_cargo_git yami-view
   check "the machine updates to it" update
   check "  the shell is 3.1.0" is_ver yami-shell 3.1.0
   check "  yami-view is 3.1.0" is_ver yami-view 3.1.0
@@ -798,6 +812,13 @@ t_migrate() { # the real previous release (2.7.0, one repository) updates to thi
   rm -rf "$GH/yami.git"; git init -q --bare -b main "$GH/yami.git"; git -C "$GH/yami.git" config uploadpack.allowFilter true
   git init -q -b main "$d"; git -C "$d" remote add origin "$GH/yami.git"
   px_tags
+  # the crates of the old release by its own Cargo.lock: the build below is offline, and a cleaned
+  # ~/.cargo no longer has them
+  local f
+  while IFS= read -r f; do
+    env -i HOME="$REAL_HOME" PATH="$REAL_HOME/.cargo/bin:/usr/bin:/bin" CARGO_HOME="$CARGO_DIR" RUSTUP_HOME="$REAL_HOME/.rustup" \
+      cargo fetch --locked --manifest-path "${f%.lock}.toml" >>"$(log_for "$SCEN")" 2>&1 || true
+  done < <(find "$d" -name Cargo.lock)
   commit_tag "$d" v2.7.0
   g -C "$d" push -q origin main --tags
   sandbox bash -c 'cat "$1" | bash -s -- "${@:2}"' _ "$d/install.sh" --lang en --yes --no-sudo --no-monocraft --no-fork --no-login >>"$(log_for "$SCEN")" 2>&1
@@ -823,7 +844,12 @@ t_migrate() { # the real previous release (2.7.0, one repository) updates to thi
   check "  and the services" is_ver yami-agents 3.1.0
   check "  settings and user.kdl kept" user_kept
   check "  niri accepts the config" niri_ok
-  check "  screen sharing moved to yami-agents" contains "$(cfg xdg-desktop-portal/niri-portals.conf)" "ScreenCast=yami-agents"
+  # 2.7.0 wrote the portal file unasked; since 4.0 it is opt-in: ours goes, niri's own setup serves the
+  # screen again, and turning it on names yami-agents
+  nocheck "  the old portal file of yami is gone" exists "$(cfg xdg-desktop-portal/niri-portals.conf)"
+  check "  yami may write it again" yami config set managePortals true
+  check "  it writes it" yami config portals
+  check "  screen sharing goes to yami-agents then" contains "$(cfg xdg-desktop-portal/niri-portals.conf)" "ScreenCast=yami-agents"
   nocheck "  the embedded theme script is gone" exists "$(state theme.py)"
   check "  a retired group is not recorded" sh -c "! grep -q 'drives' '$(state install.json)'"
   # it says what is missing in this bare sandbox (no session): exit 1 is a report, anything above a crash

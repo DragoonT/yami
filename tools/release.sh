@@ -192,7 +192,23 @@ github_release() { # ver [--draft]
   else
     gh release create "v$v" --verify-tag --title "yami $v" --notes "$(notes "$v")" --latest="$(latest_of "$v")" >/dev/null
   fi
-  gh release upload "v$v" --clobber "${up[@]}" >/dev/null
+  upload "$v" "${up[@]}"
+}
+# one file at a time, each tried again: gh sends five at once and a slow line times out on all of them.
+# What is there already with the same sum is not sent twice, so a broken --push goes on where it stopped
+upload() { # ver files…
+  local v=$1 f have n
+  shift
+  have="$(gh release view "v$v" --json assets --jq '.assets[] | .name + " " + (.digest // "")')"
+  for f in "$@"; do
+    grep -qxF "${f##*/} sha256:$(sha256sum "$f" | cut -d' ' -f1)" <<<"$have" && continue
+    say "${f##*/}"
+    for n in 1 2 3 4 5; do
+      gh release upload "v$v" --clobber "$f" >/dev/null && continue 2
+      sleep $((n * 3))
+    done
+    die "$(t "не загрузился ${f##*/}: повтори tools/release.sh --push $v" "${f##*/} did not upload: run tools/release.sh --push $v again")"
+  done
 }
 
 # ── publishing a release made here ──────────────────────────────────────────

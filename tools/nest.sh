@@ -64,6 +64,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# YAMI_GREET_LOOK: the real login screen keeps the look of the real shell
+export YAMI_GREET_LOOK="$NEST_DIR/greet-look"
 export HOME="$NEST_DIR/home" XDG_RUNTIME_DIR="$NEST_DIR/run" PATH="$NEST_DIR/bin:$PATH" LANG="${LANG:-C.UTF-8}"
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
 unset DISPLAY WAYLAND_DISPLAY NIRI_SOCKET SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE NIRI_CONFIG

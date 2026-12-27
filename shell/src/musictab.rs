@@ -114,7 +114,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
 
     // ── всплывашки
     y = title(ui, b.x, y, b.w, "всплывашка по наведению");
-    ui.toggle(R::new(b.x, y, half, 40), "выпрыгивает под курсором", "навёл в баре — плеер, щелчок — окно", m.hover, Act::SBool("mus_hover"));
+    ui.toggle(R::new(b.x, y, half, 40), "выпрыгивает под курсором", "навёл — плеер, щелчок — окно", m.hover, Act::SBool("mus_hover"));
     slider(ui, st, R::new(x2, y, half, 40), "задержка", "mus_hover_ms", &crate::tf!("{} мс", "{} ms", "{} ms", m.hover_ms));
     y += 46;
     opt_btn(ui, R::new(b.x, y, half, 26), "вид", name_of(music::HOVER, &m.hover_view), Act::SCycle("mus_hover_view"));

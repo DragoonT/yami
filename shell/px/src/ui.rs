@@ -470,17 +470,32 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         hov
     }
 
+    /// отступ подписи переключателя от его левого края: гладкий выключатель шире клетки
+    pub fn toggle_text(&self) -> i32 {
+        if self.cv.style.smooth {
+            40
+        } else {
+            26
+        }
+    }
+
     /// пиксельный флажок: квадрат с «лампочкой» внутри и подпись
     pub fn toggle(&mut self, r: R, text: &str, hint: &str, on: bool, act: A) {
         self.note(text, hint, r);
         let t = self.t;
         let hov = self.hover(r);
         if self.cv.style.smooth {
-            // гладкий вид — выключатель с круглой ручкой
-            let b = R::new(r.x, r.y + 6, 20, 12);
-            let track = if on { t.red } else { t.surface_hi };
-            self.cv.rounded(b, 6, if hov { track.lerp_rgb(t.text_hi, 0.18) } else { track });
-            self.cv.rounded(R::new(if on { b.right() - 10 } else { b.x + 2 }, b.y + 2, 8, 8), 4, if on { t.on_accent } else { t.text_dim });
+            // гладкий вид — выключатель с круглой ручкой; выключенный — контуром, чтобы читался и без цвета
+            let b = R::new(r.x, r.y + 3, 32, 18);
+            let k = R::new(if on { b.right() - 15 } else { b.x + 3 }, b.y + 3, 12, 12);
+            if on {
+                self.cv.rounded(b, 9, if hov { t.red.lerp_rgb(t.text_hi, 0.15) } else { t.red });
+                self.cv.rounded(k, 6, t.on_accent);
+            } else {
+                self.cv.rounded(b, 9, if hov { t.text_dim } else { t.border.lerp(t.text_dim, 0.35) });
+                self.cv.rounded(b.inset(1), 8, t.surface_hi);
+                self.cv.rounded(k, 6, if hov { t.text } else { t.text_dim });
+            }
         } else {
             let b = R::new(r.x, r.y + 4, 16, 16);
             self.cv.pxbox(b, &BoxStyle::new(t.code_bg, if hov { t.red } else { t.border }));
@@ -488,11 +503,12 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
                 self.cv.fill(R::new(b.x + 4, b.y + 4, 8, 8), t.ember);
             }
         }
+        let tx = self.toggle_text();
         if !text.is_empty() {
-            self.text_in(font::PX, R::new(r.x + 26, r.y + 2, r.w - 26, 20), text, if hov { t.text_hi } else { t.text });
+            self.text_in(font::PX, R::new(r.x + tx, r.y + 2, r.w - tx, 20), text, if hov { t.text_hi } else { t.text });
         }
         if !hint.is_empty() {
-            self.text_in(font::PX, R::new(r.x + 26, r.y + 22, r.w - 26, 16), hint, t.text_faint);
+            self.text_in(font::PX, R::new(r.x + tx, r.y + 22, r.w - tx, 16), hint, t.text_faint);
         }
         self.zone(r, act, Cur::Pointer);
     }

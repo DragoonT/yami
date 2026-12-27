@@ -370,7 +370,8 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         ui.cv.pxbox(r, &crate::gfx::BoxStyle::new(t.surface, if live { t.red } else { t.border }));
         ui.toggle(R::new(r.x + 8, r.y + 4, 24, 24), "", "", f.on, Act::Flow("on", i));
         let (w, d) = (row(WHEN, &f.when), row(DO, &f.act));
-        let x = r.x + 36;
+        // гладкий выключатель шире клетки: место под него
+        let x = r.x + if ui.cv.style.smooth { 48 } else { 36 };
         opt_btn(ui, R::new(x, r.y + 4, cw, 25), "", w.1, Act::Flow("when", i));
         let right = r.right() - 32;
         let ax = x + cw + 6;

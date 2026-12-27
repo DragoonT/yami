@@ -88,7 +88,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     opt_btn(ui, R::new(b.x + half + 20, y, half, 26), "бар у края", crate::widgets::name_of(crate::bar::EDGES, &s.bar_pos), Act::SCycle("bar_pos"));
     y += 36;
     ui.toggle(R::new(b.x, y, half, 40), "лёгкий режим", "без размытия и анимаций", s.lite, Act::SBool("lite"));
-    ui.toggle(R::new(b.x + half + 20, y, half, 40), "цвета из обоев", "акцент сам подстроится под картинку", s.wall_accent, Act::SWall("accent"));
+    ui.toggle(R::new(b.x + half + 20, y, half, 40), "цвета из обоев", "акцент подстроится под картинку", s.wall_accent, Act::SWall("accent"));
     y += 50;
 
     y = title(ui, b.x, y, b.w, "что настроить");

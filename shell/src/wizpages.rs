@@ -397,7 +397,8 @@ pub fn modules(ui: &mut Ui, st: &State, b: R) {
                 _ => ("", t.text_faint),
             };
             if !tag.is_empty() {
-                ui.text_in(PX, R::new(r.x + 26 + nw + 10, r.y + 2, r.w - 36 - nw, 20), tag, c);
+                let tx = ui.toggle_text() + nw + 10;
+                ui.text_in(PX, R::new(r.x + tx, r.y + 2, r.w - tx, 20), tag, c);
             }
         }
         if i % 2 == 1 {

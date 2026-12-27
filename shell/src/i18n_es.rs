@@ -2029,7 +2029,7 @@ const ES: &[(&str, &str)] = &[
     ("plain text", "solo texto"),
     ("properties", "propiedades"),
     ("ready looks: change everything at once except the icon size", "aspectos listos: cambian todo a la vez, salvo el tamaño de los iconos"),
-    ("sets them apart from open apps", "los separa de los que solo están abiertos"),
+    ("sets them apart from open apps", "los separa de los que están abiertos"),
     ("sides give a half, corners a quarter, the top the whole screen", "los lados dan la mitad, las esquinas un cuarto, arriba toda la pantalla"),
     ("smart", "inteligente"),
     ("squares", "cuadraditos"),

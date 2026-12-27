@@ -63,8 +63,8 @@ Everything it does and its flags: [Installation](#installation).
   Brightness of a laptop screen and of external monitors over DDC/CI (ddcutil): the `bright` bar module
   with a slider per screen, the wheel and the brightness keys.
   Notification cards and the volume OSD go to whichever corner you click on a screen map.
-- **Desktop widgets & depth-clock cutout.** Clock (six faces, alignment, and depth placement behind wallpaper subjects via the interactive `maskedit` lasso/brush cutout editor or optional ONNX cutout), calendar, weather, Bluetooth devices with their battery, the output of your own script, music card with an
-  audio-reactive equalizer, and graphs
+- **Desktop widgets & depth-clock cutout.** Clock (six faces, alignment, and depth placement behind wallpaper subjects via the interactive `maskedit` lasso/brush cutout editor or optional ONNX cutout), calendar, weather, Bluetooth devices with their battery, the output of your own script, music (a card, a poster, a strip, a scene with
+  a turntable or a night city, twelve visualizers), and graphs
   for CPU, RAM, temperature and rx/tx network traffic in five styles (bars, line, blocks, wave,
   dots) and four animations. Drag and resize them freely in edit mode (they stick to a grid, the screen centre and each other; Shift drags freely), style their plates/opacity or tweak them live from an RMB menu. Widgets
   without a frame follow the wallpaper under them: dark text on a light spot, light on a dark one.
@@ -377,9 +377,9 @@ These are the defaults: change any of them in settings → keys (`yami-shell bin
 current set).
 
 In the bar: right click on an empty spot opens the control panel; left click on a task focuses,
-minimizes and restores it, middle click closes, right click opens the window menu; scroll over workspaces to switch, over the volume or the brightness to change it. The
-track opens the player (drag its position bar to seek), right click pauses, middle click skips;
-the button in the player's header switches it between the cover with the equalizer, the cover
+minimizes and restores it, middle click closes, right click opens the window menu; scroll over workspaces to switch, over the volume or the brightness to change it. Hover
+over the track and a small player jumps out, a click opens the large one (drag its position bar to seek), right click pauses, middle click skips;
+the button in the player's header switches it between the cover with the visualizer, the cover
 with lyrics, lyrics alone (the sung line lit when the lyrics have timestamps) and a short view.
 
 ## The `yami` command

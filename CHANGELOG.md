@@ -11,6 +11,11 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### New
 
+- **Music, drawn anew** (settings → music): twelve visualizers instead of five — bars, blocks, wave, line, dots, scope, flame, waterfall, ring, stars, a night city and rain. They run at 60 frames, take the colours of the cover and flash on the beat. Colour, cell size, sensitivity, smoothness, peaks, reflection and sparks are yours to set.
+- **The player jumps out of the bar**: hover over the `media` module and a small player pops out and plays along. Three looks, an optional line of the song, a delay; a click opens the large window. The module itself got the cover, a running title or the lyric being sung, and a position thread.
+- **Sharp covers**: drawn in the pixels of the screen instead of a 32-cell mosaic, on any scale. Or as a spinning record, a disc or cubes. The player and the music widgets take their colours from it. A local track without a cover borrows the picture of its folder, a YouTube video its own.
+- **Music widgets**: a card, a poster and a strip, a widget with the visualizer alone, and a scene in four layouts — stage, turntable, karaoke and a night city whose windows light up to the music.
+- **Lyrics your way**: any font, three sizes, four ways to light the line up (karaoke, typing, on the beat, whole line), colour, alignment, a shift for lyrics that run early or late, and «other lyrics» when the wrong ones came.
 - **Theme corrosion** (settings → animations, `themeWave`, off by default): a new colour or wallpaper infects the old look pixel by pixel. It breaks out at the pointer, crawls along the bar, dock and panels, and eats the whole screen — wallpaper, bar, dock and windows together.
 - **Music scene** (settings → widgets): the cover builds itself out of cubes, the widget takes its colours, and the lyrics light up in time over the equalizer, right on the desktop.
 - **Timers**: type «10m tea» in the launcher or run `yami msg timer 10m tea`. The time left is in the clock popup, and a timer survives a restart and sleep.
@@ -18,7 +23,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - **Screenshot panel your way**: the ⚙ button (or settings → screenshots) picks what is on it. Eight quick colours, a palette of 72 more, and any colour straight from the screen; a chosen one stays on the panel (`hide`, `colors`).
 - **What eats the machine**: the system popup lists the five heaviest programs with their processor and memory, and can end one.
 - **What yami writes into other configs, in one list** (settings → updates → backups, `yami outside`): each file with what is in it. One button takes a backup and puts them back as they were.
-- **Settings rebuilt around what you want to do**: a home page with the everyday switches and big doors to the rest, fifteen pages instead of a wall of tabs, and a search that finds the row itself and lights it up. The terminal settings moved into colours → apps.
+- **Settings rebuilt around what you want to do**: a home page with the everyday switches and big doors to the rest, sixteen pages instead of a wall of tabs, and a search that finds the row itself and lights it up. The terminal settings moved into colours → apps.
 - **Pixel icons drawn anew**: the picture keeps its shape and shine on the grid, with a soft outline and shadow. Settings → style → icons colours them: own colours, theme tones, two tones, greys or any accent, with sliders for strength and vividness and a choice of outline and cell size (`iconTone`, `iconMix`, `iconVivid`, `iconEdge`, `iconShade`, `iconCell`).
 - **Any font anywhere** (settings → style → fonts): the shell, files, image viewer, apps, terminal, lock screen and every clock widget (`clockFont`, `fontLock`) pick from all installed fonts, with live samples, search, weights and a size for apps and the terminal (`fontMonoPt`). Pixel fonts are drawn in whole cells, digits keep one step.
 - **Your own font files**: «add a file…» takes a font or an archive of them, checks it and hands it to the shell and all apps; the ✕ sends it to the trash.
@@ -47,6 +52,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Changed
 
+- **Lyrics are found far more often**: the search reads titles the way players write them («Artist - Song (Official Video) [4K]», several artists, Cyrillic or Latin), compares by title, artist and length, waits for a slow service and asks again. `lyrMatch` sets how close a match must be.
 - **Unread badge on the dock redrawn in pixels**: its own digits on the icon's grid, cut corners and a clear gap around it, so it no longer smears over the icon.
 - **Bar modules are easy to arrange** (settings → bar and dock): clean chips with icons, neighbours step aside as you carry one, the small bar shows it in place at once, and a chip dropped on the list below leaves the bar.
 - Desktop icon labels stand right on the wallpaper with a pixel outline; the plate (settings → desktop) is now a rounded tag in the panel colour.

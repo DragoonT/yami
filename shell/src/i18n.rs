@@ -1856,4 +1856,9 @@ const PAIRS: &[(&str, &str)] = &[
     ("окно в фокусе", "focused window"),
     ("сама программа", "up to the program"),
     ("ширина нового окна", "new window width"),
+    ("круг", "circle"),
+    ("створки", "doors"),
+    ("ромбы", "diamonds"),
+    ("спираль", "spiral"),
+    ("их окна открываются и закрываются", "their windows opening and closing"),
 ];

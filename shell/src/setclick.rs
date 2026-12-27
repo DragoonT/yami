@@ -483,7 +483,7 @@ impl App {
                     self.settings_changed();
                 }
                 "reveal" => {
-                    s.reveal = cycle(&[("dither", ""), ("scan", ""), ("noise", ""), ("wipe", ""), ("blocks", ""), ("fade", ""), ("none", "")], &s.reveal).into();
+                    s.reveal = cycle(&crate::config::REVEALS.map(|r| (r, "")), &s.reveal).into();
                     self.settings_changed();
                 }
                 // стиль тянет за собой то, что без него выглядит чужим: проявление, значки, матовость

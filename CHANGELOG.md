@@ -15,6 +15,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - `yami report` carries that log too, so an issue comes with what led to it, earlier logins included.
 - `yami msg maximize` maximizes the focused window in desk mode, or puts it back.
 - **How windows look** (settings → windows) with a live picture of it: the border around every window, around the focused one only, or none; its colour from the palette or your own, a gradient, the colour of the other windows; a pixel or a soft shadow; how solid windows without the focus are, and the programs that stay solid always (#88) — video players and picture viewers are there from the start. For the niri strip: centring and the width of a new window. Works on niri and Hyprland; on sway gaps and borders, once you switch it on.
+- Five more pixel patterns for how panels appear and close: circle, doors, rain, diamonds and spiral. On niri the windows of programs can use any of the patterns too, with their own speed (settings → animations → apps).
 - `wallFxFps`: how many frames a second the wallpaper effect draws, 5 to 20.
 - `yami-shell shot --scale N` renders a panel as a screen with that scale shows it.
 

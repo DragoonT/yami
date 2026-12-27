@@ -1949,4 +1949,9 @@ const PT_BR: &[(&str, &str)] = &[
     ("focused window", "janela em foco"),
     ("up to the program", "o programa decide"),
     ("new window width", "largura de janela nova"),
+    ("circle", "círculo"),
+    ("doors", "portas"),
+    ("diamonds", "losangos"),
+    ("spiral", "espiral"),
+    ("their windows opening and closing", "as janelas deles abrindo e fechando"),
 ];

@@ -2326,4 +2326,9 @@ const UK: &[(&str, &str)] = &[
     ("focused window", "вікно у фокусі"),
     ("up to the program", "сама програма"),
     ("new window width", "ширина нового вікна"),
+    ("circle", "коло"),
+    ("doors", "стулки"),
+    ("diamonds", "ромби"),
+    ("spiral", "спіраль"),
+    ("their windows opening and closing", "їхні вікна відкриваються й закриваються"),
 ];

@@ -2326,4 +2326,9 @@ const PL: &[(&str, &str)] = &[
     ("focused window", "okno z fokusem"),
     ("up to the program", "decyduje program"),
     ("new window width", "szerokość nowego okna"),
+    ("circle", "koło"),
+    ("doors", "skrzydła"),
+    ("diamonds", "romby"),
+    ("spiral", "spirala"),
+    ("their windows opening and closing", "otwieranie i zamykanie ich okien"),
 ];

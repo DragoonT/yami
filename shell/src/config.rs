@@ -228,8 +228,9 @@ impl Default for Anim {
 }
 
 /// группы анимаций: id (ключ в `anims`), имя, что в неё входит, длительность открытия в мс при ×1
-pub const ANIM_GROUPS: [(&str, &str, &str, f32); 6] = [
+pub const ANIM_GROUPS: [(&str, &str, &str, f32); 7] = [
     ("windows", "окна", "запуск, настройки, питание, обои", 230.0),
+    ("apps", "программы", "их окна открываются и закрываются", 140.0),
     ("popups", "всплывашки бара", "звук, сеть, музыка, календарь", 190.0),
     ("menus", "меню", "трей, док, окна, виджеты", 140.0),
     ("notifs", "уведомления", "карточки и громкость (OSD)", 160.0),
@@ -237,7 +238,11 @@ pub const ANIM_GROUPS: [(&str, &str, &str, f32); 6] = [
     ("dock", "док", "появление и скрытие", 200.0),
 ];
 /// узоры проявления: id и имя ("" — как везде)
-pub const REVEALS: [&str; 7] = ["dither", "scan", "noise", "wipe", "blocks", "fade", "none"];
+pub const REVEALS: [&str; 12] = ["dither", "blocks", "scan", "noise", "wipe", "iris", "split", "rain", "diamond", "spiral", "fade", "none"];
+/// длительность открытия группы при ×1, мс
+pub fn anim_base(g: &str) -> f32 {
+    ANIM_GROUPS.iter().find(|x| x.0 == g).map_or(230.0, |x| x.3)
+}
 /// шаги длительности группы
 pub const ANIM_SPEEDS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -1633,8 +1638,7 @@ impl Settings {
 
     /// открытие группы в мс: общая скорость × своя
     pub fn anim_ms(&self, g: &str) -> f32 {
-        let base = ANIM_GROUPS.iter().find(|x| x.0 == g).map_or(230.0, |x| x.3);
-        base * self.anim_speed.max(0.1) * self.anims.get(g).map_or(1.0, |a| a.speed)
+        anim_base(g) * self.anim_speed.max(0.1) * self.anims.get(g).map_or(1.0, |a| a.speed)
     }
 
     /// разбор, прощающий ошибки: ключ с негодным значением берётся по умолчанию, а не весь
@@ -2055,6 +2059,7 @@ impl Settings {
         self.layout_kdl(&mut l);
         self.corners_kdl(&mut l);
         crate::winlook::niri_rules(self, &mut l);
+        crate::winanim::kdl(self, &mut l);
         if self.stacking {
             // окна едут той же пружиной, что и шапки шелла (titles.rs); пока окно в руке — без неё (App::hold_still)
             l.push("// desk mode: one spring for windows and their title bars; off while a window is dragged".into());

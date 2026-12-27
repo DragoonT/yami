@@ -161,6 +161,7 @@ mod weather;
 mod welcome;
 mod widgets;
 mod windrag;
+mod winanim;
 mod winlook;
 mod wizinst;
 mod wizpages;

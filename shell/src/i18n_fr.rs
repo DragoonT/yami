@@ -2326,4 +2326,9 @@ const FR: &[(&str, &str)] = &[
     ("focused window", "fenêtre active"),
     ("up to the program", "au choix du programme"),
     ("new window width", "largeur d’une nouvelle fenêtre"),
+    ("circle", "cercle"),
+    ("doors", "battants"),
+    ("diamonds", "losanges"),
+    ("spiral", "spirale"),
+    ("their windows opening and closing", "leurs fenêtres à l’ouverture et à la fermeture"),
 ];

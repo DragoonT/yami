@@ -139,7 +139,7 @@ file for one run. The files are reread when they change.
 | `corners` | `notch`, `round`, `square` | panel and button corners |
 | `radius` | pixels | panel corner radius with `round` |
 | `shadow` | `hard`, `soft`, `none` | shadow under panels |
-| `reveal` | `fade`, `none`, `dither`, `scan`, `noise`, `wipe`, `blocks` | how panels appear |
+| `reveal` | `fade`, `none`, `dither`, `scan`, `noise`, `wipe`, `blocks`, `iris`, `split`, `rain`, `diamond`, `spiral` | how panels appear |
 | `font` | a font family | empty: `sans` with `plain`, Tiny5 with `yami` |
 | `iconPixel`, `iconTheme` | `true`, `false`; a theme name | app icons |
 | `animations`, `animSpeed` | `true`, `false`; a number | on or off, speed |
@@ -169,11 +169,11 @@ file for one run. The files are reread when they change.
 | `lite` | `false` | lite mode for weak and virtual machines (old laptops, VMs, software rendering): no blur, no shell or niri animations, opaque inactive windows; the settings above stay as they are and come back when it is off. A fresh install turns it on by itself on a VM, without GPU acceleration, on pre-2011 Intel graphics or with ≤ 4 GB and ≤ 4 threads (`config lite-auto`); `yami doctor` says why |
 | `animSpeed` | `1.0` | duration multiplier: 0.5 faster, 2 slower |
 | `light` | `false` | light theme: paper instead of graphite, the accent deepened until it reads; `yami recolor` switches GTK (adw-gtk3, `prefer-light`), Qt, KDE, kitty, btop, the cursor and the light icon variant with it |
-| `reveal` | `"dither"` | how panels appear: `dither` (Bayer 4×4), `scan` (interlaced lines), `noise`, `wipe` (diagonal with a dithered edge), `blocks` (Bayer, double cells) |
+| `reveal` | `"dither"` | how panels appear: `dither` (Bayer 4×4), `scan` (interlaced lines), `noise`, `wipe` (diagonal with a dithered edge), `blocks` (Bayer, double cells), `iris` (a circle from the middle), `split` (doors from the middle), `rain` (columns from the top), `diamond` (growing diamonds), `spiral`, `fade` (no pixels), `none`. On niri the windows of programs open and close with it too |
 | `revealGrain` | `1` | cell size of the reveal, 1–4 |
 | `animClose` | `true` | panels close with the reveal backwards; off: they vanish at once |
 | `themeWave` | `false` | a new palette or wallpaper eats into the old look like corrosion: it breaks out at the pointer and in a few more places, crawls along the bar, the dock and the panels, and spreads pixel by pixel over the whole screen. Needs `grim`; never over a game or a locked screen |
-| `anims` | `{}` | each group of panels its own animation (settings → animations): keys `windows`, `popups`, `menus`, `notifs`, `widgets`, `dock`, each `{"open": "", "close": "", "speed": 1.0, "motion": true}`; `open`/`close` = a `reveal` pattern or `none`, empty = as everywhere |
+| `anims` | `{}` | each group of panels its own animation (settings → animations): keys `windows`, `apps` (windows of programs, niri), `popups`, `menus`, `notifs`, `widgets`, `dock`, each `{"open": "", "close": "", "speed": 1.0, "motion": true}`; `open`/`close` = a `reveal` pattern or `none`, empty = as everywhere |
 | `scanlines` | `false` | every second line of the shell's panels a little darker, like an old monitor |
 | `wallpaper` | `""` | path to your own image (PNG, JPEG, WebP); empty: the generated pixel wallpaper |
 | `wallDir` | `""` | the folder the wallpaper picker shows as a grid (settings → wallpaper → pick, `yami open walls`; set by settings → wallpaper → folder, by a folder typed into the path field or by the picker's «folder…» button); empty: `~/Pictures/Wallpapers` (or `wallpapers`), else the folder of the current wallpaper, else `~/Pictures`. Thumbnails share yami-files' cache `~/.cache/yami/thumbs` |

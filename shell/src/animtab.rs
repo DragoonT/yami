@@ -82,7 +82,7 @@ pub(crate) fn sample(ui: &mut Ui, st: &State, gi: usize, r: R) {
     }
     // движение: окна и всплывашки опускаются на место, карточки въезжают справа, док — снизу
     let off = ((1.0 - k) * 8.0).round() as i32;
-    let p = if !a.motion {
+    let p = if !a.motion || id == "apps" {
         p
     } else {
         match id {
@@ -151,6 +151,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let cx = b.x + sw + 14;
     let cw = (b.w - sw - 14 - 12) / 2;
     for (gi, (id, name, what, _)) in ANIM_GROUPS.iter().enumerate() {
+        // окна программ рисует композитор: узоры шейдером умеет только niri (winanim.rs)
+        if *id == "apps" && !crate::comp::niri() {
+            continue;
+        }
         let a = s.anim_of(id);
         sample(ui, st, gi, R::new(b.x, y, sw, 76));
         let nw = ui.text_in(PX, R::new(cx, y, cw, 18), name, t.text);
@@ -160,7 +164,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         opt_btn(ui, R::new(cx + cw + 12, y + 22, cw, 26), "закрытие", style_name(&a.close), Act::SAnim(g, CLOSE));
         let ms = s.anim_ms(id).round() as i32;
         opt_btn(ui, R::new(cx, y + 52, cw, 26), "длительность", &crate::tf!("{} мс", "{} ms", "{} ms", ms), Act::SAnim(g, SPEED));
-        ui.toggle(R::new(cx + cw + 12, y + 52, cw, 26), "движение", "", a.motion, Act::SAnim(g, MOTION));
+        // окно программы стоит на месте; «движение» — рост, и он есть только у плавного появления
+        if *id != "apps" || [false, true].iter().any(|c| s.reveal_for(id, *c) == "fade") {
+            ui.toggle(R::new(cx + cw + 12, y + 52, cw, 26), "движение", "", a.motion, Act::SAnim(g, MOTION));
+        }
         y += 92;
     }
 }

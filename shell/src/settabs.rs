@@ -372,6 +372,11 @@ pub(crate) fn reveal_name(id: &str) -> &'static str {
         "noise" => "шум",
         "wipe" => "диагональ",
         "blocks" => "блоки",
+        "iris" => "круг",
+        "split" => "створки",
+        "rain" => "дождь",
+        "diamond" => "ромбы",
+        "spiral" => "спираль",
         _ => "дизеринг",
     }
 }

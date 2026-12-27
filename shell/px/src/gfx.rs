@@ -253,6 +253,16 @@ pub enum Reveal {
     Wipe,
     /// Байер, но клетки вдвое крупнее
     Blocks,
+    /// круг из середины
+    Iris,
+    /// створки от середины
+    Split,
+    /// столбцы сверху, каждый в свой срок
+    Rain,
+    /// сетка растущих ромбов
+    Diamond,
+    /// квадратная спираль из середины
+    Spiral,
     /// плавно, по прозрачности (не пиксельные стили)
     Fade,
     /// сразу, без проявления
@@ -260,11 +270,25 @@ pub enum Reveal {
 }
 
 impl Reveal {
-    pub const ALL: [(&'static str, Reveal); 5] = [("dither", Reveal::Dither), ("scan", Reveal::Scan), ("noise", Reveal::Noise), ("wipe", Reveal::Wipe), ("blocks", Reveal::Blocks)];
+    pub const ALL: [(&'static str, Reveal); 10] = [
+        ("dither", Reveal::Dither),
+        ("scan", Reveal::Scan),
+        ("noise", Reveal::Noise),
+        ("wipe", Reveal::Wipe),
+        ("blocks", Reveal::Blocks),
+        ("iris", Reveal::Iris),
+        ("split", Reveal::Split),
+        ("rain", Reveal::Rain),
+        ("diamond", Reveal::Diamond),
+        ("spiral", Reveal::Spiral),
+    ];
     /// ALL — то, что предлагают настройки шелла; здесь ещё и то, что можно задать в style.json
-    const ANY: [(&'static str, Reveal); 7] = [("dither", Reveal::Dither), ("scan", Reveal::Scan), ("noise", Reveal::Noise), ("wipe", Reveal::Wipe), ("blocks", Reveal::Blocks), ("fade", Reveal::Fade), ("none", Reveal::Off)];
+    const REST: [(&'static str, Reveal); 2] = [("fade", Reveal::Fade), ("none", Reveal::Off)];
+    fn any() -> impl Iterator<Item = &'static (&'static str, Reveal)> {
+        Reveal::ALL.iter().chain(&Reveal::REST)
+    }
     pub fn from_id(s: &str) -> Reveal {
-        Reveal::ANY.iter().find(|(id, _)| *id == s).map(|x| x.1).unwrap_or(Reveal::Dither)
+        Reveal::any().find(|(id, _)| *id == s).map(|x| x.1).unwrap_or(Reveal::Dither)
     }
 }
 
@@ -273,14 +297,14 @@ static GRAIN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 
 /// узор и крупность клеток проявления для всего процесса; grain — множитель клетки (1–4)
 pub fn set_reveal(r: Reveal, grain: i32) {
-    let i = Reveal::ANY.iter().position(|x| x.1 == r).unwrap_or(0) as u8;
+    let i = Reveal::any().position(|x| x.1 == r).unwrap_or(0) as u8;
     REVEAL.store(i, std::sync::atomic::Ordering::Relaxed);
     GRAIN.store(grain.clamp(1, 4) as u8, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn reveal() -> (Reveal, i32) {
     let i = REVEAL.load(std::sync::atomic::Ordering::Relaxed) as usize;
-    let r = Reveal::ANY.get(i).map(|x| x.1).unwrap_or(Reveal::Dither);
+    let r = Reveal::any().nth(i).map(|x| x.1).unwrap_or(Reveal::Dither);
     (r, GRAIN.load(std::sync::atomic::Ordering::Relaxed) as i32)
 }
 
@@ -485,11 +509,28 @@ impl<'a> Canvas<'a> {
         }
         let (cols, rows) = ((r.w + cell - 1) / cell, (r.h + cell - 1) / cell);
         let span = (cols + rows).max(1);
+        // круг: дальний угол — последним
+        let reach = 220.0 / ((cols * cols + rows * rows) as f32).sqrt().max(1.0);
+        let bayer = |cx: i32, cy: i32| BAYER[(cy & 3) as usize][(cx & 3) as usize] as i32;
         let th = |cx: i32, cy: i32| match style {
             Reveal::Scan => SCAN[(cy & 15) as usize] as i32 * 16,
             Reveal::Noise => (hash(cx, cy) & 255) as i32,
+            Reveal::Iris => {
+                let (dx, dy) = ((2 * cx - cols) as f32, (2 * cy - rows) as f32);
+                ((dx * dx + dy * dy).sqrt() * reach) as i32 + bayer(cx, cy) * 2
+            }
+            Reveal::Split => (2 * cx - cols).abs() * 215 / cols.max(1) + bayer(cx, cy) * 2,
+            Reveal::Rain => (hash(cx / 2, 7) & 127) as i32 + cy * 127 / rows.max(1),
+            Reveal::Diamond => ((cx % 10 - 5).abs() + (cy % 10 - 5).abs()) * 17 + (cx + cy) * 80 / span,
+            Reveal::Spiral => {
+                // квадратные кольца по 4 клетки; внутри кольца — по часовой от левого верхнего угла
+                let (dx, dy) = (cx - cols / 2, cy - rows / 2);
+                let m = dx.abs().max(dy.abs());
+                let along = if dy == -m { dx + m } else if dx == m { dy + 3 * m } else if dy == m { 5 * m - dx } else { 7 * m - dy };
+                ((m / 4) * 255 + along * 255 / (8 * m).max(1)) / (cols.max(rows) / 8 + 1)
+            }
             // диагональ сверху-слева, край — ступенями Байера
-            _ => ((cx + cy) * 200 / span) + BAYER[(cy & 3) as usize][(cx & 3) as usize] as i32 * 3,
+            _ => ((cx + cy) * 200 / span) + bayer(cx, cy) * 3,
         };
         if style == Reveal::Noise {
             let mut keep = vec![0u32; r.w as usize];
@@ -2262,6 +2303,38 @@ pub fn overlay_up(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// каждый узор: в начале почти ничего, дальше только прибавляется, в конце — всё
+    #[test]
+    fn every_reveal_pattern_grows_from_nothing_to_everything() {
+        let _one = crate::style::test_lock();
+        for (w, h) in [(120, 64), (64, 200), (31, 9), (4, 4)] {
+            for (id, style) in Reveal::ALL {
+                let shown = |k: f32| {
+                    let mut buf = vec![0xffffffffu32; (w * h) as usize];
+                    Canvas::new(&mut buf, w, h).dissolve_rect_as(R::new(0, 0, w, h), k, 2, style, 1);
+                    buf.iter().map(|p| p >> 24 != 0).collect::<Vec<_>>()
+                };
+                let mut was = shown(0.0);
+                let share = |v: &[bool]| v.iter().filter(|x| **x).count() as f32 / v.len() as f32;
+                if w > 60 {
+                    assert!(share(&was) < 0.08, "{id} {w}x{h}: {}", share(&was));
+                    let half = share(&shown(0.5));
+                    assert!((0.1..0.9).contains(&half), "{id} {w}x{h}: {half} at half");
+                }
+                for i in 1..=20 {
+                    let now = shown(i as f32 / 20.0);
+                    assert!(was.iter().zip(&now).all(|(a, b)| !*a || *b), "{id} {w}x{h} step {i}");
+                    was = now;
+                }
+                assert!(was.iter().all(|x| *x), "{id}");
+                // последний кадр перед концом: недостающего — считаные клетки, без скачка
+                if w > 60 {
+                    assert!(share(&shown(0.99)) > 0.9, "{id} {w}x{h}: {}", share(&shown(0.99)));
+                }
+            }
+        }
+    }
 
     /// пиксельный вид на экране с масштабом — ровно тот же рисунок, увеличенный целыми клетками
     #[test]

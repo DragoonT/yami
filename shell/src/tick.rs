@@ -83,7 +83,7 @@ impl App {
                 self.dirty(&SKind::Modal);
                 self.dirty_where(|k| matches!(k, SKind::Widget(_) | SKind::Popup));
                 for l in self.lock_surfs.iter_mut() {
-                    if self.outputs.outputs().any(|o| o == l.wl) {
+                    if l.s.is_some() {
                         l.dirty = true;
                     }
                 }
@@ -126,7 +126,7 @@ impl App {
                 self.last_min = lt.min;
                 self.dirty_where(|k| matches!(k, SKind::Bar | SKind::Widget(_) | SKind::Popup));
                 for l in self.lock_surfs.iter_mut() {
-                    if self.outputs.outputs().any(|o| o == l.wl) {
+                    if l.s.is_some() {
                         l.dirty = true;
                     }
                 }

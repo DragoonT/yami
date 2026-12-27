@@ -785,10 +785,8 @@ impl App {
             }
             return;
         }
-        // стол живёт на одном мониторе и за фокусом не прыгает; монитор ушёл — на другой
-        if !self.output_names().contains(&self.st.desk.out) {
-            self.st.desk.out = self.focus_out();
-        }
+        // стол живёт на одном мониторе, том же, что и виджеты, и за фокусом не прыгает
+        self.st.desk.out = self.home_out();
         let out = self.st.desk.out.clone();
         if out.is_empty() {
             return;

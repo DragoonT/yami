@@ -23,6 +23,29 @@ fn files_on(s: &Settings) -> bool {
     s.manage_portals && s.portal_files && crate::proc::have("yami-files")
 }
 
+/// чей портал Secret стоит в системе: gnome-keyring, а нет его — KWallet, oo7 и любой другой (не навязывать
+/// связку GNOME тому, у кого своя)
+fn secret() -> String {
+    let mut dirs: Vec<PathBuf> = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into()).split(':').map(PathBuf::from).collect();
+    dirs.push("/run/current-system/sw/share".into());
+    let mut names = vec![];
+    for d in dirs {
+        for e in std::fs::read_dir(d.join("xdg-desktop-portal/portals")).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "portal") && std::fs::read_to_string(&p).is_ok_and(|t| t.contains("org.freedesktop.impl.portal.Secret")) {
+                names.extend(p.file_stem().map(|n| n.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    secret_of(names)
+}
+
+fn secret_of(mut names: Vec<String>) -> String {
+    names.retain(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
+    names.sort();
+    if names.is_empty() || names.iter().any(|n| n == "gnome-keyring") { "gnome-keyring".into() } else { names.swap_remove(0) }
+}
+
 /// содержимое файла для рабочего стола. У niri показ экрана — yami-agents или GNOME, остальное как в самом
 /// niri. У остальных экран и снимки — их собственный портал `own` (xdg-desktop-portal-hyprland, -wlr).
 /// Глобальные клавиши приложений (рация Discord) под niri и Hyprland — yami-agents
@@ -32,15 +55,16 @@ fn conf(s: &Settings, own: Option<&str>) -> String {
     let fc = if files_on(s) { "yami;gtk;" } else { "gtk;" };
     let keys = ag.shortcuts && agents;
     let p = "org.freedesktop.impl.portal";
+    let secret = secret();
     match own {
         None => {
             let sc = if ag.screencast && agents { "yami-agents;gnome;" } else { "gnome;" };
             let gs = if keys { format!("{p}.GlobalShortcuts=yami-agents;\n") } else { String::new() };
-            format!("{HEAD}\n# file dialogs come from yami-files, the screen-share picker from yami-agents;\n# the rest as niri ships it\n[preferred]\ndefault=gnome;gtk;\n{p}.Access=gtk;\n{p}.Notification=gtk;\n{p}.Secret=gnome-keyring;\n{p}.FileChooser={fc}\n{p}.ScreenCast={sc}\n{gs}")
+            format!("{HEAD}\n# file dialogs come from yami-files, the screen-share picker from yami-agents;\n# the rest as niri ships it\n[preferred]\ndefault=gnome;gtk;\n{p}.Access=gtk;\n{p}.Notification=gtk;\n{p}.Secret={secret};\n{p}.FileChooser={fc}\n{p}.ScreenCast={sc}\n{gs}")
         }
         Some(own) => {
             let gs = if own == "hyprland" && keys { format!("{p}.GlobalShortcuts=yami-agents;{own};\n") } else { String::new() };
-            format!("{HEAD}\n# file dialogs come from yami-files; screen sharing and the rest as {own} ships it\n[preferred]\ndefault={own};gtk;\n{p}.Secret=gnome-keyring;\n{p}.FileChooser={fc}\n{gs}")
+            format!("{HEAD}\n# file dialogs come from yami-files; screen sharing and the rest as {own} ships it\n[preferred]\ndefault={own};gtk;\n{p}.Secret={secret};\n{p}.FileChooser={fc}\n{gs}")
         }
     }
 }
@@ -283,6 +307,14 @@ pub fn is_ours() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_portal_is_the_one_there_is() {
+        let v = |x: &[&str]| secret_of(x.iter().map(|s| s.to_string()).collect());
+        assert_eq!(v(&[]), "gnome-keyring");
+        assert_eq!(v(&["kwallet", "gnome-keyring"]), "gnome-keyring");
+        assert_eq!(v(&["oo7-portal", "bad;name"]), "oo7-portal");
+    }
 
     #[test]
     fn the_switch_decides_who_opens_file_dialogs() {

@@ -169,6 +169,15 @@ elif [[ ${WM:-niri} == sway && ${#P_niri[@]} -gt 0 ]]; then
   P_nirisrc=()
 fi
 }
+# a password store (org.freedesktop.secrets) is already here: KWallet, KeePassXC, oo7, pass... GNOME's is
+# only for a system without any. YAMI_DBUS_DIRS: for the tests
+secrets_ok() {
+  local d
+  for d in ${YAMI_DBUS_DIRS:-/usr/share/dbus-1/services /usr/local/share/dbus-1/services "$HOME/.local/share/dbus-1/services"}; do
+    grep -rqsx 'Name=org.freedesktop.secrets' "$d" && return 0
+  done
+  command -v keepassxc >/dev/null 2>&1
+}
 # name: packages, one list per line: tools/ci-distro.sh checks that each exists in the repositories
 print_packages() {
   local a
@@ -182,7 +191,12 @@ print_packages() {
 # ── the packages of the chosen components, one step, one transaction (root: it comes first) ───
 wanted_packages() {
   local p
-  if ((!APPLY)) && on core; then printf '%s\n' "${P_niri[@]}" "${P_base[@]}" "${P_apps[@]}"; fi
+  if ((!APPLY)) && on core; then
+    for p in "${P_niri[@]}" "${P_base[@]}" "${P_apps[@]}"; do
+      [[ $p == *gnome-keyring ]] && secrets_ok && continue
+      printf '%s\n' "$p"
+    done
+  fi
   # a working toolchain (rustup included) is kept: only the libraries and pkg-config are added.
   # Ready binaries: nothing is compiled, no compiler needed
   if needs_compiler; then
@@ -322,6 +336,7 @@ do_need_pkgs() {
   [[ -n $PM && $PM != nix && $PM != emerge ]] || { rm -f "$f"; return 99; }
   for p in "${want[@]}"; do
     pkg_has "$p" && continue
+    [[ $p == *gnome-keyring ]] && secrets_ok && continue
     grep -qx -- "$p" "$MISSING_F" 2>/dev/null && continue
     pkg_avail "$p" && need+=("$p")
   done

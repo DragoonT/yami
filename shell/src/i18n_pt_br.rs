@@ -528,7 +528,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("folder…", "pasta…"),
     ("font", "fonte"),
     ("fonts", "fontes"),
-    ("fractional scale blurs the pixel font", "a escala fracionária desfoca a fonte em pixel"),
+    ("a fractional scale makes the squares of the pixel font uneven", "escala fracionária: os quadrados da fonte pixel ficam desiguais"),
     ("frame", "moldura"),
     ("from", "das"),
     ("from sunset to sunrise", "do pôr ao nascer do sol"),
@@ -1975,4 +1975,5 @@ const PT_BR: &[(&str, &str)] = &[
     ("{} times since {}", "{} vezes desde {}"),
     ("new lines: {}", "linhas novas: {}"),
     ("pause", "pausar"),
+    ("sway did not answer (SWAYSOCK?)", "o sway não respondeu (SWAYSOCK?)"),
 ];

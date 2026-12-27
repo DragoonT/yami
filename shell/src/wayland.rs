@@ -64,6 +64,7 @@ impl OutputHandler for App {
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         self.log_outputs();
+        crate::displays::sway_sync(false);
         self.ensure_output_surfaces();
         self.wlr_sync();
     }
@@ -73,8 +74,11 @@ impl OutputHandler for App {
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         log_info!("output gone: {}", self.outputs.info(&o).and_then(|i| i.name).unwrap_or_default());
+        self.leaving = Some(o);
         self.ensure_output_surfaces();
         self.wlr_sync();
+        self.leaving = None;
+        crate::displays::sway_sync(false);
     }
 }
 
@@ -147,7 +151,7 @@ impl SessionLockHandler for App {
         }
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: SessionLockSurface, c: SessionLockSurfaceConfigure, _: u32) {
-        if let Some(l) = self.lock_surfs.iter_mut().find(|l| l.s.wl_surface() == surface.wl_surface()) {
+        if let Some(l) = self.lock_surfs.iter_mut().find(|l| l.surface() == Some(surface.wl_surface())) {
             l.w = c.new_size.0 as i32;
             l.h = c.new_size.1 as i32;
             l.dirty = true;

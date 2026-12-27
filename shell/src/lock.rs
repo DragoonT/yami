@@ -238,20 +238,36 @@ impl App {
     }
 
     /// экран блокировки на каждом мониторе, и на подключённом уже под блокировкой. Номера
-    /// поверхностей — индексы в lock_surfs, поэтому ушедшие мониторы не вынимаются до разблокировки
+    /// поверхностей — индексы в lock_surfs, поэтому место ушедшего монитора не вынимается, а ждёт следующего
     pub(crate) fn sync_lock_surfs(&mut self) {
         let Some(l) = self.lock.as_ref() else { return };
-        for o in self.outputs.outputs().collect::<Vec<_>>() {
-            if self.lock_surfs.iter().any(|ls| ls.wl == o) || self.lock_surfs.len() >= 64 {
+        let live: Vec<_> = self.live_outputs().collect();
+        // ушёл монитор — ушла и его поверхность: протокол просит об этом, а sway при возвращении
+        // монитора счёл бы новую второй на том же экране и порвал связь, оставив сеанс запертым без поля пароля
+        for (i, ls) in self.lock_surfs.iter_mut().enumerate() {
+            if ls.s.is_some() && !live.contains(&ls.wl) {
+                ls.end();
+                if self.ptr.is_some_and(|p| p.0 == LOCK_BASE + i as u32) {
+                    self.ptr = None;
+                }
+            }
+        }
+        for o in live {
+            if self.lock_surfs.iter().any(|ls| ls.s.is_some() && ls.wl == o) {
                 continue;
             }
+            let at = self.lock_surfs.iter().position(|ls| ls.s.is_none()).unwrap_or(self.lock_surfs.len());
             let name = self.outputs.info(&o).and_then(|i| i.name.clone()).unwrap_or_default();
             let surface = self.compositor.create_surface(&self.qh);
-            let sid = LOCK_BASE + self.lock_surfs.len() as u32;
+            let sid = LOCK_BASE + at as u32;
             let frac = self.frac_mgr.as_ref().map(|m| m.get_fractional_scale(&surface, &self.qh, sid));
             let vp = self.viewporter.as_ref().map(|v| v.get_viewport(&surface, &self.qh, ()));
             let ls = l.create_lock_surface(surface, &o, &self.qh);
-            self.lock_surfs.push(LockSurf { s: ls, wl: o, output: name, w: 0, h: 0, pool: None, zones: vec![], dirty: false, scale: 1.0, frac, vp });
+            let ls = LockSurf { s: Some(ls), wl: o, output: name, w: 0, h: 0, pool: None, zones: vec![], dirty: false, scale: 1.0, frac, vp };
+            match self.lock_surfs.get_mut(at) {
+                Some(free) => *free = ls,
+                None => self.lock_surfs.push(ls),
+            }
         }
     }
     pub fn unlock(&mut self) {
@@ -277,25 +293,20 @@ impl App {
 
     /// поверхности блокировки — со своими масштабом и viewport
     pub(crate) fn drop_lock_surfs(&mut self) {
-        for l in self.lock_surfs.drain(..) {
-            if let Some(f) = l.frac {
-                f.destroy();
-            }
-            if let Some(v) = l.vp {
-                v.destroy();
-            }
+        for mut l in self.lock_surfs.drain(..) {
+            l.end();
         }
     }
 
     pub(crate) fn draw_lock(&mut self, i: usize) {
         let focus = self.focus_out();
-        let has_focus = self.lock_surfs.iter().any(|l| l.output == focus && self.outputs.outputs().any(|o| o == l.wl));
-        let first_live = self.lock_surfs.iter().position(|l| self.outputs.outputs().any(|o| o == l.wl)).unwrap_or(0);
-        let main = self.lock_surfs.len() == 1 || (has_focus && self.lock_surfs[i].output == focus) || (!has_focus && i == first_live);
+        let has_focus = self.lock_surfs.iter().any(|l| l.s.is_some() && l.output == focus);
+        let first_live = self.lock_surfs.iter().position(|l| l.s.is_some()).unwrap_or(0);
+        let main = (has_focus && self.lock_surfs[i].output == focus) || (!has_focus && i == first_live);
         let ls = &mut self.lock_surfs[i];
         ls.dirty = false;
         let (w, h) = (ls.w, ls.h);
-        if w <= 0 || h <= 0 {
+        if w <= 0 || h <= 0 || ls.s.is_none() {
             return;
         }
         let (pw, ph) = if ls.vp.is_none() || ls.scale == 1.0 { (w, h) } else { crate::gfx::phys(w, h, ls.scale) };
@@ -333,7 +344,7 @@ impl App {
         let anim = ui.anim;
         ls.zones = std::mem::take(&mut ui.zones);
         drop(ui);
-        let surf = ls.s.wl_surface().clone();
+        let Some(surf) = ls.surface().cloned() else { return };
         if let Some(vp) = &ls.vp {
             vp.set_destination(w, h);
         }

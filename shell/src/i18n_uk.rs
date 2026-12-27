@@ -550,7 +550,7 @@ const UK: &[(&str, &str)] = &[
     ("font", "шрифт"),
     ("fonts", "шрифти"),
     ("for apps yami does not know: a copy goes to your templates, and the app needs the one line on the right", "для програм, яких yami не знає: копія йде до твоїх шаблонів, а програмі потрібен один рядок праворуч"),
-    ("fractional scale blurs the pixel font", "дробовий масштаб розмиває піксельний шрифт"),
+    ("a fractional scale makes the squares of the pixel font uneven", "дробовий масштаб: квадратики піксельного шрифту нерівні"),
     ("frame", "рамка"),
     ("freed {}; the next update rebuilds (the installed yami-niri is untouched)", "звільнено {}; наступне оновлення збере заново (встановлений yami-niri не чіпається)"),
     ("from", "з"),
@@ -2356,4 +2356,5 @@ const UK: &[(&str, &str)] = &[
     ("the same in a window: settings → updates → log", "те саме у вікні: налаштування → оновлення → журнал"),
     ("lines copied: {}", "скопійовано рядків: {}"),
     ("pause", "на паузу"),
+    ("sway did not answer (SWAYSOCK?)", "sway не відповів (SWAYSOCK?)"),
 ];

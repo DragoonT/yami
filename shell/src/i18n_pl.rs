@@ -549,7 +549,7 @@ const PL: &[(&str, &str)] = &[
     ("font", "czcionka"),
     ("fonts", "czcionki"),
     ("for apps yami does not know: a copy goes to your templates, and the app needs the one line on the right", "dla aplikacji, których yami nie zna: kopia trafia do twoich szablonów, a aplikacja potrzebuje jednej linii z prawej"),
-    ("fractional scale blurs the pixel font", "skala ułamkowa rozmywa pikselową czcionkę"),
+    ("a fractional scale makes the squares of the pixel font uneven", "skala ułamkowa: kwadraty czcionki pikselowej są nierówne"),
     ("frame", "ramka"),
     ("freed {}; the next update rebuilds (the installed yami-niri is untouched)", "zwolniono {}; następna aktualizacja zbuduje od nowa (zainstalowany yami-niri bez zmian)"),
     ("from", "od"),
@@ -2356,4 +2356,5 @@ const PL: &[(&str, &str)] = &[
     ("the same in a window: settings → updates → log", "to samo w oknie: ustawienia → aktualizacje → dziennik"),
     ("lines copied: {}", "skopiowano wierszy: {}"),
     ("pause", "wstrzymaj"),
+    ("sway did not answer (SWAYSOCK?)", "sway nie odpowiedział (SWAYSOCK?)"),
 ];

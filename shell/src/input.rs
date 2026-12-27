@@ -61,7 +61,7 @@ impl App {
         if let Some((i, _)) = self.surfs.iter().find(|(_, x)| x.layer.wl_surface() == s) {
             return Some(*i);
         }
-        self.lock_surfs.iter().position(|l| l.s.wl_surface() == s).map(|i| LOCK_BASE + i as u32)
+        self.lock_surfs.iter().position(|l| l.surface() == Some(s)).map(|i| LOCK_BASE + i as u32)
     }
 
     pub(crate) fn mark(&mut self, sid: u32) {
@@ -315,7 +315,7 @@ impl App {
         let pos = self.ptr.filter(|p| p.0 == sid).map(|p| (p.1, p.2)).unwrap_or((0.0, 0.0));
         if !scrolled {
             if let Some(surface) = self.surfs.get(&sid).map(|s| s.layer.wl_surface().clone()).or_else(|| {
-                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).map(|l| l.s.wl_surface().clone())).flatten()
+                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).and_then(|l| l.surface().cloned())).flatten()
             }) {
                 let rel = PointerEvent { surface: surface.clone(), position: pos, kind: PointerEventKind::Release { time: 0, button: 0x110, serial: 0 } };
                 self.on_pointer(&rel);
@@ -325,7 +325,7 @@ impl App {
         } else {
             self.press = None;
             if let Some(surface) = self.surfs.get(&sid).map(|s| s.layer.wl_surface().clone()).or_else(|| {
-                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).map(|l| l.s.wl_surface().clone())).flatten()
+                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).and_then(|l| l.surface().cloned())).flatten()
             }) {
                 let leave = PointerEvent { surface, position: pos, kind: PointerEventKind::Leave { serial: 0 } };
                 self.on_pointer(&leave);
@@ -341,7 +341,7 @@ impl App {
         if let Some((_, sid, _, _, _, _)) = self.touch_pt.take() {
             self.press = None;
             if let Some(surface) = self.surfs.get(&sid).map(|s| s.layer.wl_surface().clone()).or_else(|| {
-                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).map(|l| l.s.wl_surface().clone())).flatten()
+                (sid >= LOCK_BASE).then(|| self.lock_surfs.get((sid - LOCK_BASE) as usize).and_then(|l| l.surface().cloned())).flatten()
             }) {
                 let leave = PointerEvent { surface, position: (0.0, 0.0), kind: PointerEventKind::Leave { serial: 0 } };
                 self.on_pointer(&leave);

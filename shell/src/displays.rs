@@ -2,7 +2,8 @@
 // Состояние берём у niri (IPC Outputs), применяем записью ~/.config/yami/niri/outputs.kdl —
 // niri перечитывает конфиг сам. Под Hyprland — его мониторы (j/monitors all) и часть
 // ~/.config/yami/hypr/monitors.lua (.conf у старого), после записи — reload. После применения 15 с
-// на «оставить», иначе откат.
+// на «оставить», иначе откат. Под sway — его же команды output по IPC, а запомненное лежит в
+// ~/.config/yami/sway/outputs.conf: шелл посылает его при входе, после reload и при смене мониторов.
 
 use crate::app::{App, SKind, State};
 use crate::font::PX;
@@ -69,6 +70,8 @@ pub struct Disp {
     /// прежние файлы экранов (на Hyprland — и monitors.lua, и monitors.conf) и когда откатить
     pub revert: Option<RevertSnap>,
     pub reload_at: Option<Instant>,
+    /// sway: как экраны стояли до «применить», командами — файла прежде могло и не быть
+    sway_was: String,
     /// масштаб схемы и её начало (замирают, пока тащим)
     view: Cell<(f64, f64, f64)>,
 }
@@ -77,8 +80,14 @@ fn hypr() -> bool {
     crate::comp::hyprland()
 }
 
+fn sway() -> bool {
+    crate::comp::running() == crate::comp::Comp::Sway
+}
+
 fn path() -> std::path::PathBuf {
-    if hypr() {
+    if sway() {
+        crate::config::config_dir().join("yami/sway/outputs.conf")
+    } else if hypr() {
         crate::hyprcfg::monitors_path()
     } else {
         crate::dirs::niri_dir().join("outputs.kdl")
@@ -158,9 +167,137 @@ fn load_hypr() -> Vec<Out> {
     outs
 }
 
+/// ответ sway на get_outputs. Экраны без списка режимов (вложенный sway, headless) — с одним текущим
+fn parse_sway(v: &Value) -> Vec<Out> {
+    let mode = |m: &Value| Mode { w: m["width"].as_i64().unwrap_or(0) as i32, h: m["height"].as_i64().unwrap_or(0) as i32, mhz: m["refresh"].as_i64().unwrap_or(0) as i32, pref: false };
+    let mut outs: Vec<Out> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        // запасной экран sway без мониторов
+        .filter(|o| o["name"].as_str().is_some_and(plain_name) && !o["non_desktop"].as_bool().unwrap_or(false))
+        .map(|o| {
+            let s = |k: &str| o[k].as_str().filter(|v| *v != "Unknown").unwrap_or("");
+            let mut modes: Vec<Mode> = vec![];
+            for m in o["modes"].as_array().into_iter().flatten().map(mode) {
+                if !modes.contains(&m) {
+                    modes.push(m);
+                }
+            }
+            if let Some(m) = modes.first_mut() {
+                m.pref = true;
+            }
+            let cur = mode(&o["current_mode"]);
+            let at = modes.iter().position(|m| m.w == cur.w && m.h == cur.h && m.mhz == cur.mhz);
+            let mode = at.unwrap_or_else(|| {
+                if cur.w > 0 {
+                    modes.push(cur);
+                }
+                if o["current_mode"].is_object() { modes.len().saturating_sub(1) } else { 0 }
+            });
+            let on = o["active"].as_bool().unwrap_or(false);
+            Out {
+                name: s("name").to_string(),
+                desc: format!("{} {}", s("make"), s("model")).trim().to_string(),
+                mm: (0, 0),
+                modes,
+                mode,
+                on,
+                live: on,
+                x: o["rect"]["x"].as_i64().unwrap_or(0) as i32,
+                y: o["rect"]["y"].as_i64().unwrap_or(0) as i32,
+                scale: o["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0),
+                transform: o["transform"].as_str().unwrap_or("normal").to_string(),
+                // до sway 1.10 о поддержке не говорят
+                vrr_ok: o["features"]["adaptive_sync"].as_bool().unwrap_or(true),
+                vrr: (o["adaptive_sync_status"].as_str() == Some("enabled")) as u8,
+            }
+        })
+        .collect();
+    outs.sort_by(|a, b| (a.x, a.y, &a.name).cmp(&(b.x, b.y, &b.name)));
+    outs
+}
+
+/// имя разъёма, которое можно вставить в команду как есть
+fn plain_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 64 && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// строки output для sway: по одной на экран
+fn sway_conf(outs: &[Out]) -> String {
+    let on = || outs.iter().filter(|o| o.on);
+    let (mx, my) = (on().map(|o| o.x).min().unwrap_or(0), on().map(|o| o.y).min().unwrap_or(0));
+    let mut s = String::new();
+    for o in outs.iter().filter(|o| plain_name(&o.name)) {
+        if !o.on {
+            s += &format!("output {} disable\n", o.name);
+            continue;
+        }
+        s += &format!("output {} enable", o.name);
+        let m = o.cur();
+        // единственный режим не выбирают, а headless своего «настоящим» и не признаёт
+        if o.modes.len() > 1 && m.w > 0 && m.h > 0 {
+            s += &format!(" mode {}x{}@{:.3}Hz", m.w, m.h, m.mhz as f64 / 1000.0);
+        }
+        s += &format!(" scale {} transform {} position {} {}", o.scale, o.transform, o.x - mx, o.y - my);
+        if o.vrr_ok {
+            s += if o.vrr > 0 { " adaptive_sync on" } else { " adaptive_sync off" };
+        }
+        s += "\n";
+    }
+    s
+}
+
+/// команда из строк файла для подключённых сейчас экранов. Если ни одного включённого из файла нет
+/// (ноутбук сняли с монитора), выключенные включаем: иначе остались бы без изображения вовсе
+fn sway_run_of(conf: &str, here: &[String]) -> String {
+    let ours: Vec<(&str, &str, &str)> = conf
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            let (name, rest) = l.strip_prefix("output ")?.split_once(' ')?;
+            Some((name, rest, l))
+        })
+        .filter(|(n, _, _)| plain_name(n))
+        .collect();
+    let off = |r: &str| r.trim() == "disable";
+    // экран, о котором в файле ни слова, тоже светит
+    let lit = here.iter().any(|h| ours.iter().find(|(n, _, _)| n == h).is_none_or(|(_, r, _)| !off(r)));
+    ours.iter().map(|(n, r, l)| if off(r) && !lit { format!("output {n} enable") } else { l.to_string() }).collect::<Vec<_>>().join("; ")
+}
+
+/// последнее посланное sway: свои же события о мониторах не должны слать то же по кругу
+static SWAY_SENT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// запомненные экраны — в sway: при входе, после его reload (again) и когда мониторов стало больше или меньше
+pub fn sway_sync(again: bool) {
+    if !sway() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("sway-outputs".into()).spawn(move || {
+        // один за другим: пара событий подряд не должна обогнать друг друга
+        let mut sent = SWAY_SENT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(conf) = std::fs::read_to_string(path()) else { return };
+        let Some(v) = crate::sway::request(3, "") else { return };
+        let here: Vec<String> = parse_sway(&v).into_iter().map(|o| o.name).collect();
+        if here.is_empty() {
+            return;
+        }
+        let cmd = sway_run_of(&conf, &here);
+        if cmd.is_empty() || (cmd == *sent && !again) {
+            return;
+        }
+        crate::sway::run(&cmd);
+        *sent = cmd;
+    });
+}
+
 pub fn load() -> Vec<Out> {
     if hypr() {
         return load_hypr();
+    }
+    if sway() {
+        return crate::sway::request(3, "").map(|v| parse_sway(&v)).unwrap_or_default();
     }
     if !crate::comp::niri() {
         return vec![];
@@ -276,6 +413,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         let none = match crate::comp::running() {
             crate::comp::Comp::Niri => "niri не ответил (NIRI_SOCKET?)",
             crate::comp::Comp::Hyprland => "Hyprland не ответил",
+            crate::comp::Comp::Sway => "sway не ответил (SWAYSOCK?)",
             _ => "экраны этого композитора настраиваются в его конфиге",
         };
         ui.text_in(PX, R::new(b.x, y, b.w, 20), none, t.text_faint);
@@ -344,7 +482,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         ui.text_in(PX, R::new(b.x, y, b.w, 20), "похоже, это тот же монитор на втором кабеле — выключи один", t.ember);
         y += 22;
     }
-    ui.text_in(PX, R::new(b.x, y, b.w, 20), if crisp { "масштаб целый — пиксели чёткие" } else { "дробный масштаб размывает пиксельный шрифт" }, if crisp { t.text_faint } else { t.ember });
+    ui.text_in(PX, R::new(b.x, y, b.w, 20), if crisp { "масштаб целый — пиксели чёткие" } else { "дробный масштаб: квадратики пиксельного шрифта выходят неровными" }, if crisp { t.text_faint } else { t.ember });
     y += 26;
     if st.gyro_ok || st.mods_here.hw.gyro || st.set.auto_rotate || st.set.show_all_tabs {
         let ghint = if st.gyro_ok { "по датчику iio-sensor-proxy" } else { "нужен iio-sensor-proxy и акселерометр" };
@@ -446,7 +584,7 @@ impl App {
                             let j = TRANSFORMS.iter().position(|s| *s == o.transform).map(|j| (j + 1) % TRANSFORMS.len()).unwrap_or(0);
                             o.transform = TRANSFORMS[j].into();
                         }
-                        "vrr" if o.vrr_ok => o.vrr = (o.vrr + 1) % 3,
+                        "vrr" if o.vrr_ok => o.vrr = (o.vrr + 1) % if sway() { 2 } else { 3 },
                         // последний экран не выключаем
                         "on" if !o.on || n_on > 1 => o.on = !o.on,
                         _ => {}
@@ -576,6 +714,14 @@ impl App {
         }).collect();
         let ok = if hypr() {
             crate::hyprcfg::write_monitors(&self.st.disp.outs)
+        } else if sway() {
+            self.st.disp.sway_was = sway_conf(&load());
+            let t = format!("# yami: written by the shell (settings → screens) and sent to sway by it, no include needed\n{}", sway_conf(&self.st.disp.outs));
+            let ok = path().parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && crate::config::write_atomic(&path(), &t).is_ok();
+            if ok {
+                sway_sync(true);
+            }
+            ok
         } else {
             crate::config::write_atomic(&path(), &kdl(&self.st.disp.outs)).is_ok()
         };
@@ -604,6 +750,14 @@ impl App {
             // обновить yami.lua/yami.conf, чтобы не оставался битый source на удалённый monitors.conf
             crate::hyprcfg::write(&self.st.set, self.st.curtain.is_some());
             crate::hyprcfg::reload_now();
+        }
+        if sway() {
+            // файл уже прежний, а экраны вернёт снимок: прежнего файла могло и не быть
+            let was = std::mem::take(&mut self.st.disp.sway_was).trim().replace('\n', "; ");
+            if !was.is_empty() {
+                crate::sway::run(&was);
+                *SWAY_SENT.lock().unwrap_or_else(|e| e.into_inner()) = was;
+            }
         }
         crate::login::publish(&self.st.set);
         self.st.disp.reload_at = Some(Instant::now() + Duration::from_millis(800));
@@ -636,7 +790,35 @@ pub fn mock() -> Vec<Out> {
 
 #[cfg(test)]
 mod tests {
-    use super::bar_toggle;
+    use super::*;
+
+    #[test]
+    fn sway_screens() {
+        let v = serde_json::json!([
+            {"name": "HDMI-A-1", "make": "Dell", "model": "P2419H", "active": true, "scale": 1.5, "transform": "90", "rect": {"x": 1920, "y": 0, "width": 720, "height": 1280},
+             "modes": [{"width": 1920, "height": 1080, "refresh": 60000}, {"width": 1920, "height": 1080, "refresh": 60000}, {"width": 1280, "height": 720, "refresh": 59940}],
+             "current_mode": {"width": 1280, "height": 720, "refresh": 59940}, "adaptive_sync_status": "disabled", "features": {"adaptive_sync": false}},
+            {"name": "eDP-1", "make": "Unknown", "model": "Unknown", "active": true, "scale": 1.0, "transform": "normal", "rect": {"x": 0, "y": 0}, "modes": [], "current_mode": {"width": 1920, "height": 1080, "refresh": 144000}, "adaptive_sync_status": "enabled"},
+            {"name": "bad; exec x", "active": true}
+        ]);
+        let mut o = parse_sway(&v);
+        assert_eq!(o.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["eDP-1", "HDMI-A-1"]);
+        assert_eq!((o[1].modes.len(), o[1].mode, o[1].size()), (2, 1, (480, 853)));
+        assert!(o[0].desc.is_empty() && o[0].cur().mhz == 144000);
+        assert_eq!(
+            sway_conf(&o),
+            "output eDP-1 enable scale 1 transform normal position 0 0 adaptive_sync on\noutput HDMI-A-1 enable mode 1280x720@59.940Hz scale 1.5 transform 90 position 1920 0\n"
+        );
+        // экран ноутбука выключен: с монитором — выключен, без монитора — светит
+        o[0].on = false;
+        let c = sway_conf(&o);
+        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(sway_run_of(&c, &v(&["eDP-1", "HDMI-A-1"])).starts_with("output eDP-1 disable; output HDMI-A-1 enable"));
+        assert!(sway_run_of(&c, &v(&["eDP-1"])).starts_with("output eDP-1 enable"));
+        assert!(sway_run_of(&c, &v(&["eDP-1", "DP-9"])).starts_with("output eDP-1 disable"));
+        // чужая строка в файле командой не станет
+        assert_eq!(sway_run_of("exec rm\n# x\noutput a;b disable", &v(&["eDP-1"])), "");
+    }
 
     #[test]
     fn bar_screens() {

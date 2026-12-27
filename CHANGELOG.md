@@ -21,6 +21,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - **The settings window has the size you want**: drag its edge or corner, it remembers. Scroll bars can be dragged, in settings, the list of tabs and the keys. The width and rows of the programs window and the wallpaper picker are yours too (settings → style), and none of them is larger than a small screen.
 - `wallFxFps`: how many frames a second the wallpaper effect draws, 5 to 20.
 - `yami-shell shot --scale N` renders a panel as a screen with that scale shows it.
+- sway: settings → screens works there too: resolution, refresh rate, scale, rotation, position and VRR, with the same 15 seconds to change your mind. Your own sway config is not touched.
 
 ### Fixed
 
@@ -29,6 +30,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - Desk mode: with two maximized windows on one workspace Alt+Tab went to the other window but left the first one on the screen. The window you go to is now always the one on top, also when a program maximized itself.
 - yami-niri did not build where libdisplay-info is already 0.4 (Arch, CachyOS and others, #89). It builds there now, and says before the long build when a system library does not fit.
 - An update no longer spends twenty minutes on a yami-niri that has already failed to build here: it is tried again when the fork or the system library changes. The packaged niri works meanwhile.
+- Several screens: unplugging a monitor and plugging it back on a locked screen no longer ends the shell. Desktop widgets and icons keep to the leftmost screen instead of moving to a random one.
+- GNOME Keyring is installed only when the system has no password store yet: KWallet, KeePassXC, oo7 and others are left as they are, and the portal settings name the store that is there. On NixOS `services.gnome.gnome-keyring.enable = false` is enough to go without it.
 
 ## 4.0.0
 

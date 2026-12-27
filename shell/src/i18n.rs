@@ -312,7 +312,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("в играх", "in games"),
     ("похоже, это тот же монитор на втором кабеле — выключи один", "looks like the same monitor on a second cable: turn one off"),
     ("масштаб целый — пиксели чёткие", "integer scale — crisp pixels"),
-    ("дробный масштаб размывает пиксельный шрифт", "fractional scale blurs the pixel font"),
+    ("дробный масштаб: квадратики пиксельного шрифта выходят неровными", "a fractional scale makes the squares of the pixel font uneven"),
     ("сбросить", "reset"),
     ("оставить", "keep"),
     ("niri не ответил (NIRI_SOCKET?)", "niri did not answer (NIRI_SOCKET?)"),
@@ -1886,4 +1886,5 @@ const PAIRS: &[(&str, &str)] = &[
     ("{} раз с {}", "{} times since {}"),
     ("новых строк: {}", "new lines: {}"),
     ("на паузу", "pause"),
+    ("sway не ответил (SWAYSOCK?)", "sway did not answer (SWAYSOCK?)"),
 ];

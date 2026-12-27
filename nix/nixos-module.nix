@@ -125,7 +125,10 @@ in
             ];
             "org.freedesktop.impl.portal.Access" = lib.mkDefault [ "gtk" ];
             "org.freedesktop.impl.portal.Notification" = lib.mkDefault [ "gtk" ];
-            "org.freedesktop.impl.portal.Secret" = lib.mkDefault [ "gnome-keyring" ];
+            # services.gnome.gnome-keyring.enable = false leaves the choice of a password store to you
+            "org.freedesktop.impl.portal.Secret" = lib.mkIf config.services.gnome.gnome-keyring.enable (
+              lib.mkDefault [ "gnome-keyring" ]
+            );
             "org.freedesktop.impl.portal.FileChooser" = lib.mkDefault [
               "yami"
               "gtk"

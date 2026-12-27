@@ -236,6 +236,9 @@ impl App {
             return;
         }
         let again = crate::sway::reloaded();
+        if again {
+            crate::displays::sway_sync(true);
+        }
         let cmd = if self.st.set.sway_look { sway_cmd(&self.st.set, &self.st.t, !(self.st.niri.stacking && self.st.set.titlebars)) } else { String::new() };
         if cmd == self.sway_look && !again {
             return;

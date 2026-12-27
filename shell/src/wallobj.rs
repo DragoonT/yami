@@ -161,7 +161,7 @@ impl App {
     /// пересобрать слой объекта из готовой маски cutout.rs и синхронизировать SKind::WallObj
     pub fn sync_wall_obj(&mut self) {
         // у монитора своя картинка: вырезка сделана по общим обоям и на ней ни к чему
-        if !on(&self.st) || self.st.set.wall_outputs.contains_key(&self.focus_out()) {
+        if !on(&self.st) || self.st.set.wall_outputs.contains_key(&self.home_out()) {
             for sid in self.find(&SKind::WallObj) {
                 self.destroy(sid);
             }
@@ -176,7 +176,7 @@ impl App {
             self.wall_need();
             return;
         }
-        let out = self.focus_out();
+        let out = self.home_out();
         if out.is_empty() {
             return;
         }
@@ -209,7 +209,7 @@ impl App {
         if !on(&self.st) || self.st.wall_obj.is_none() {
             return;
         }
-        let out = self.focus_out();
+        let out = self.home_out();
         if out.is_empty() {
             return;
         }
@@ -227,7 +227,7 @@ impl App {
 
     /// поставить часы за объектом в лучшее место по маске
     pub fn place_depth_clock(&mut self) {
-        let out = self.focus_out();
+        let out = self.home_out();
         if out.is_empty() {
             return;
         }

@@ -1202,7 +1202,7 @@ impl App {
     /// каждым (после новых обоев, перестановки, смены настроек). Порог с запасом в обе стороны,
     /// чтобы виджет на границе не мигал темой при каждом пересчёте
     pub fn widget_contrast(&mut self) {
-        let out = self.focus_out();
+        let out = self.home_out();
         let (ow, oh) = self.output_size(&out);
         let mut res = std::collections::HashMap::new();
         for s in self.surfs.values() {
@@ -1229,7 +1229,7 @@ impl App {
 
     /// поверхности виджетов — по списку из настроек
     pub fn sync_widgets(&mut self) {
-        let out = self.focus_out();
+        let out = self.home_out();
         if out.is_empty() {
             return;
         }
@@ -1241,6 +1241,11 @@ impl App {
             if !want.iter().any(|w| w.id == *id) {
                 self.close(*sid);
             }
+        }
+        // экраны переставили или левый вернулся: виджеты — на него
+        let (have, away): (Vec<_>, Vec<_>) = have.into_iter().partition(|(sid, _)| self.surfs.get(sid).is_some_and(|s| s.output == out));
+        for (sid, _) in away {
+            self.destroy(sid);
         }
         let (top, _, _, left) = self.bar_reserve(&out);
         let mut auto_y = top + 40;
@@ -1318,7 +1323,7 @@ impl App {
     pub fn set_editing(&mut self, on: bool) {
         self.st.editing = on;
         if on {
-            let out = self.focus_out();
+            let out = self.home_out();
             if self.find(&SKind::EditGrid).is_empty() {
                 // над обоями, под окнами и под поднятыми виджетами; мышь проходит насквозь
                 let id = self.mk(SKind::EditGrid, &out, Layer::Bottom, "yami-grid", Anchor::all(), (0, 0), (0, 0, 0, 0), -1, KeyboardInteractivity::None);
@@ -1343,7 +1348,7 @@ impl App {
         let Some(w) = self.st.set.widgets.iter().find(|w| w.id == id).cloned() else { return };
         let (x, y) = self.surfs.values().find(|s| s.kind == SKind::Widget(id)).map(|s| s.margin).unwrap_or((100, 100));
         let (ww, _) = size_of(&w);
-        let out = self.focus_out();
+        let out = self.home_out();
         let title = crate::tf!("виджет: {}", "widget: {}", "widget: {}", crate::i18n::tr(name_of(KINDS, &w.kind)));
         let mut m = MenuState::new(&out, x + ww - 30, y + 30, &title, widget_menu(&w));
         m.widget = Some(id);

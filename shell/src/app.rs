@@ -149,7 +149,8 @@ pub struct Surf {
 }
 
 pub struct LockSurf {
-    pub s: SessionLockSurface,
+    /// None — монитор ушёл: место в списке остаётся (номера поверхностей — индексы) и достанется следующему
+    pub s: Option<SessionLockSurface>,
     /// монитор: по нему видно, у какого вывода экрана блокировки ещё нет
     pub wl: wl_output::WlOutput,
     pub output: String,
@@ -161,6 +162,26 @@ pub struct LockSurf {
     pub scale: f64,
     pub frac: Option<frac::WpFractionalScaleV1>,
     pub vp: Option<wp_viewport::WpViewport>,
+}
+
+impl LockSurf {
+    pub fn surface(&self) -> Option<&smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface> {
+        self.s.as_ref().map(|s| s.wl_surface())
+    }
+    /// убрать с экрана: сначала то, что висит на поверхности, потом её саму
+    pub fn end(&mut self) {
+        if let Some(f) = self.frac.take() {
+            f.destroy();
+        }
+        if let Some(v) = self.vp.take() {
+            v.destroy();
+        }
+        self.s = None;
+        self.pool = None;
+        self.zones.clear();
+        self.dirty = false;
+        (self.w, self.h) = (0, 0);
+    }
 }
 
 pub enum Msg {
@@ -565,6 +586,8 @@ pub struct App {
     pub(crate) registry: RegistryState,
     pub(crate) seat: SeatState,
     pub outputs: OutputState,
+    /// монитор, который уходит прямо сейчас: библиотека убирает его из списка только после нас
+    pub leaving: Option<wl_output::WlOutput>,
     pub(crate) compositor: CompositorState,
     pub(crate) layer_shell: LayerShell,
     pub(crate) shm: Shm,
@@ -957,6 +980,7 @@ pub fn run() {
         registry: RegistryState::new(&globals),
         seat: SeatState::new(&globals, &qh),
         outputs: OutputState::new(&globals, &qh),
+        leaving: None,
         compositor,
         layer_shell,
         shm,
@@ -1137,6 +1161,7 @@ pub fn run() {
     app.flush();
     log_info!("start: yami-shell {}, {}, ready in {} ms", env!("CARGO_PKG_VERSION"), crate::comp::name(app.st.niri.comp), app.st.started.elapsed().as_millis());
     app.log_outputs();
+    crate::displays::sway_sync(false);
     loop {
         if let Err(e) = ev.dispatch(Some(Duration::from_secs(1)), &mut app) {
             // композитор ушёл или отверг запрос: без этой строки шелл просто исчезал
@@ -1170,6 +1195,10 @@ pub fn run() {
 }
 
 impl App {
+    /// мониторы без уходящего: на него ничего ставить уже нельзя
+    pub(crate) fn live_outputs(&self) -> impl Iterator<Item = wl_output::WlOutput> + '_ {
+        self.outputs.outputs().filter(|o| self.leaving.as_ref() != Some(o))
+    }
     /// мониторы — в журнал: половина странностей начинается с их набора и масштаба
     pub(crate) fn log_outputs(&self) {
         let l: Vec<String> = self
@@ -1187,10 +1216,10 @@ impl App {
 
     // ── поверхности ─────────────────────────────────────────────────────────
     pub fn output_obj(&self, name: &str) -> Option<wl_output::WlOutput> {
-        self.outputs.outputs().find(|o| self.outputs.info(o).and_then(|i| i.name.clone()).as_deref() == Some(name))
+        self.live_outputs().find(|o| self.outputs.info(o).and_then(|i| i.name.clone()).as_deref() == Some(name))
     }
     pub fn output_names(&self) -> Vec<String> {
-        self.outputs.outputs().filter_map(|o| self.outputs.info(&o).and_then(|i| i.name.clone())).collect()
+        self.live_outputs().filter_map(|o| self.outputs.info(&o).and_then(|i| i.name.clone())).collect()
     }
     pub fn output_size(&self, name: &str) -> (i32, i32) {
         self.outputs
@@ -1211,6 +1240,13 @@ impl App {
             return f;
         }
         self.output_names().into_iter().next().unwrap_or_default()
+    }
+
+    /// монитор рабочего стола: самый левый (верхний). Виджеты и значки за фокусом не ходят, а порядок
+    /// в списке композитора меняется после каждого отключения
+    pub fn home_out(&self) -> String {
+        let all = self.live_outputs().filter_map(|o| self.outputs.info(&o));
+        all.filter_map(|i| Some((i.logical_position.unwrap_or((0, 0)), i.name?))).min().map(|(_, n)| n).unwrap_or_default()
     }
 
     #[allow(clippy::too_many_arguments)]

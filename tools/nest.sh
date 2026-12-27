@@ -2,8 +2,10 @@
 # Run the shell in a real compositor nobody sees: a headless sway, with niri nested inside it when asked,
 # a throwaway HOME, runtime dir and D-Bus. The live session is never touched, so it is safe at any time.
 # Usage:
-#   tools/nest.sh [--sway] [--gpu] [--size WxH] [--scale N] [--set JSON] [--bin PATH] [--keep DIR] [--prep FILE] SCRIPT
+#   tools/nest.sh [--sway] [--gpu] [--size WxH] [--scale N] [--outputs LIST] [--set JSON] [--bin PATH] [--keep DIR] [--prep FILE] SCRIPT
 # --prep: a bash file sourced before the compositor and the shell start (stand-ins in $NEST_DIR/bin, the environment).
+# --outputs 3840x2160@2,1920x1080@1: several screens side by side with their scales (sway only: a nested niri
+# has one). Coordinates of the mouse and of shot are those of the whole layout, in logical pixels.
 # --gpu draws on the graphics card instead of the processor: for smooth video, not for checks.
 # SCRIPT is a bash file sourced once the shell answers; its «# set: {…}» line is the default for --set. Helpers:
 #   shot NAME            screenshot of the whole output → $OUT/NAME.png
@@ -16,18 +18,19 @@
 #   check NAME CMD…      print ✓ or ✗ and remember the failure for the exit code
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMP=niri SIZE=1280x720 SCALE=1 GPU=0 SET='' BIN="" KEEP="" PREP=""
+COMP=niri SIZE=1280x720 SCALE=1 GPU=0 SET='' BIN="" KEEP="" PREP="" OUTS=""
 while (($#)); do
   case $1 in
     --sway) COMP=sway ;;
     --gpu) GPU=1 ;;
     --size) SIZE=$2; shift ;;
     --scale) SCALE=$2; shift ;;
+    --outputs) OUTS=$2 COMP=sway; shift ;;
     --set) SET=$2; shift ;;
     --bin) BIN=$(realpath "$2"); shift ;;
     --keep) KEEP=$2; shift ;;
     --prep) PREP=$(realpath "$2"); shift ;;
-    -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "nest: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -91,9 +94,25 @@ pids+=("$BUS_PID")
 read -r DBUS_SESSION_BUS_ADDRESS <&"${BUS[0]}"
 export DBUS_SESSION_BUS_ADDRESS
 
+# several screens: from left to right; SIZE becomes the size of the whole layout
+[[ -n $OUTS ]] || OUTS="$SIZE@$([[ $COMP == sway ]] && echo "$SCALE" || echo 1)"
+IFS=, read -ra SCREENS <<<"$OUTS"
+export WLR_HEADLESS_OUTPUTS=${#SCREENS[@]}
+OUT_LINES="$(python3 - "${SCREENS[@]}" <<'P'
+import sys
+x = h = 0
+for i, s in enumerate(sys.argv[1:], 1):
+    size, _, scale = s.partition("@")
+    w, y = map(int, size.split("x"))
+    k = float(scale or 1)
+    print(f"output HEADLESS-{i} resolution {size} position {x} 0 scale {k:g}")
+    x += round(w / k); h = max(h, round(y / k))
+print(f"{x}x{h}")
+P
+)" || { echo "nest: bad --outputs $OUTS" >&2; exit 2; }
+((${#SCREENS[@]} > 1)) && SIZE="$(tail -1 <<<"$OUT_LINES")"
 {
-  echo "output HEADLESS-1 resolution $SIZE position 0 0"
-  [[ $COMP == sway ]] && echo "output HEADLESS-1 scale $SCALE"
+  sed '$d' <<<"$OUT_LINES"
   echo "default_border none"
   echo "seat seat0 fallback true"
   echo "seat seat0 hide_cursor 0"

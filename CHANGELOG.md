@@ -9,6 +9,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ## Unreleased
 
+## 4.0.0
+
 ### New
 
 - **Music, drawn anew** (settings → music): twelve visualizers instead of five — bars, blocks, wave, line, dots, scope, flame, waterfall, ring, stars, a night city and rain. They run at 60 frames, take the colours of the cover and flash on the beat. Colour, cell size, sensitivity, smoothness, peaks, reflection and sparks are yours to set.

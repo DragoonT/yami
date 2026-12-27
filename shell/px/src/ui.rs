@@ -479,23 +479,46 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
         }
     }
 
+    /// верх и низ строчных букв (без хвостов) в строке `r`: ровнять по буквам, а не по высоте строки
+    fn letters(&mut self, face: Face, r: R) -> (i32, i32) {
+        let base = r.y + (r.h - self.f.line(face)) / 2 + self.f.ascent(face);
+        // top — от базовой линии, вверх со знаком минус
+        self.f.glyph(face, 'x').map_or((base - face.px as i32 / 2, base), |g| (base + g.top, base + g.top + g.h))
+    }
+
+    /// выключатель гладкого вида. Середина — точно на середине букв подписи, а с пояснением — обеих
+    /// строк сразу; высота той же чётности, что и текст, чтобы не съезжать на полпикселя
+    fn switch(&mut self, r: R, two: bool, on: bool, hov: bool) {
+        let t = self.t;
+        let (top, mut low) = self.letters(font::PX, R::new(r.x, r.y + 2, r.w, 20));
+        if two {
+            low = self.letters(font::PX, R::new(r.x, r.y + 22, r.w, 16)).1;
+        }
+        let h = 18 + (top + low).rem_euclid(2);
+        let b = R::new(r.x, (top + low - h) / 2, 32, h);
+        let knob = |d: i32| R::new(if on { b.right() - d - (h - d) / 2 } else { b.x + (h - d) / 2 }, b.y + (h - d) / 2, d, d);
+        if on {
+            let track = if hov { t.red.lerp_rgb(t.text_hi, 0.12) } else { t.red };
+            // ручка светлая и в тёмной теме, и в светлой; на светлом акценте — контрастная
+            let lum = crate::theme::luminance;
+            let light = if lum(t.text_hi) > lum(t.bg) { t.text_hi } else { t.bg };
+            let k = if (lum(light) + 0.05) / (lum(track) + 0.05) < 1.6 { t.on_accent } else { light };
+            self.cv.rounded(b, h / 2, track);
+            self.cv.rounded(knob(h - 4), (h - 4) / 2, k);
+        } else {
+            self.cv.rounded(b, h / 2, if hov { t.text_dim } else { t.border.lerp(t.text_dim, 0.45) });
+            self.cv.rounded(b.inset(1), h / 2 - 1, t.surface);
+            self.cv.rounded(knob(h - 8), (h - 8) / 2, if hov { t.text } else { t.text_dim });
+        }
+    }
+
     /// пиксельный флажок: квадрат с «лампочкой» внутри и подпись
     pub fn toggle(&mut self, r: R, text: &str, hint: &str, on: bool, act: A) {
         self.note(text, hint, r);
         let t = self.t;
         let hov = self.hover(r);
         if self.cv.style.smooth {
-            // гладкий вид — выключатель с круглой ручкой; выключенный — контуром, чтобы читался и без цвета
-            let b = R::new(r.x, r.y + 3, 32, 18);
-            let k = R::new(if on { b.right() - 15 } else { b.x + 3 }, b.y + 3, 12, 12);
-            if on {
-                self.cv.rounded(b, 9, if hov { t.red.lerp_rgb(t.text_hi, 0.15) } else { t.red });
-                self.cv.rounded(k, 6, t.on_accent);
-            } else {
-                self.cv.rounded(b, 9, if hov { t.text_dim } else { t.border.lerp(t.text_dim, 0.35) });
-                self.cv.rounded(b.inset(1), 8, t.surface_hi);
-                self.cv.rounded(k, 6, if hov { t.text } else { t.text_dim });
-            }
+            self.switch(r, !hint.is_empty(), on, hov);
         } else {
             let b = R::new(r.x, r.y + 4, 16, 16);
             self.cv.pxbox(b, &BoxStyle::new(t.code_bg, if hov { t.red } else { t.border }));
@@ -704,7 +727,15 @@ pub fn paste() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Field;
+    use super::{Canvas, Field, Fonts, Icons, R, font};
+
+    #[derive(Clone)]
+    struct Nothing;
+    impl super::Action for Nothing {
+        fn block() -> Self {
+            Nothing
+        }
+    }
 
     fn f(s: &str) -> Field {
         let mut f = Field::default();
@@ -747,6 +778,36 @@ mod tests {
         assert_eq!(b.text, "");
         b.select_all();
         assert_eq!(b.sel(), None);
+    }
+
+    /// выключатель гладкого вида стоит ровно по буквам: по одной строке и по двум, при любом кегле
+    #[test]
+    fn the_switch_is_level_with_its_letters() {
+        let _one = crate::style::test_lock();
+        crate::style::set(crate::style::Style::PLAIN);
+        let t = crate::theme::Theme::new(0xa8687f, 0.0, 0.8, 0.0, 0.5, false);
+        let (mut f, mut ic) = (Fonts::new(), Icons::new("hicolor"));
+        for two in [false, true] {
+            for on in [false, true] {
+                let (w, h) = (60, 44);
+                let mut px = vec![0u32; (w * h) as usize];
+                let r = R::new(2, 2, 50, 40);
+                let (top, mut low);
+                {
+                    let mut ui: super::Ui<Nothing> = super::Ui { cv: Canvas::new(&mut px, w, h), f: &mut f, ic: &mut ic, t, zones: vec![], ptr: None, down: false, anim: false, blink: false, tr: |s| s };
+                    (top, low) = ui.letters(font::PX, R::new(r.x, r.y + 2, r.w, 20));
+                    if two {
+                        low = ui.letters(font::PX, R::new(r.x, r.y + 22, r.w, 16)).1;
+                    }
+                    ui.switch(r, two, on, false);
+                }
+                let rows: Vec<i32> = (0..h).filter(|y| px[(y * w + 18) as usize] != 0).collect();
+                let (a, b) = (rows[0], rows[rows.len() - 1] + 1);
+                assert_eq!(a + b, top + low, "two {two} on {on}: switch {a}..{b}, letters {top}..{low}");
+                assert!(a >= r.y && b <= r.bottom());
+            }
+        }
+        crate::style::set(crate::style::Style::PIXEL);
     }
 
     #[test]

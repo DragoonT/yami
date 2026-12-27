@@ -50,6 +50,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Trendorin/yami/main/install.
 
 Самое большое обновление за всё время. Целиком оно в [списке изменений](CHANGELOG.ru.md), а самое яркое — вживую:
 
+https://github.com/user-attachments/assets/e7c01a41-5232-4f42-9911-38327eb6297a
+
 **Коррозия темы** · новый цвет или обои разъедают старые пиксель за пикселем, от мышки до последнего угла экрана
 
 <img src=".github/assets/clip-wave.webp" width="100%" alt="Коррозия темы: новый цвет или обои разъедают старые пиксель за пикселем, от мышки до последнего угла экрана">

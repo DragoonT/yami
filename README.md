@@ -50,6 +50,8 @@ Everything it does and its flags: [Installation](#installation).
 
 The biggest update so far. Every line of it is in the [changelog](CHANGELOG.md); the loudest parts, live:
 
+https://github.com/user-attachments/assets/e7c01a41-5232-4f42-9911-38327eb6297a
+
 **Theme corrosion** · a new colour or wallpaper eats the old one pixel by pixel, from the pointer to the last corner of the screen
 
 <img src=".github/assets/clip-wave.webp" width="100%" alt="Theme corrosion: a new colour or wallpaper eats the old one pixel by pixel, from the pointer to the last corner of the screen">

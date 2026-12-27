@@ -71,6 +71,8 @@ pub enum Act {
     SHit(&'static str, i32),
     /// настройки → что нового (newstab.rs)
     News(crate::newstab::NewsAct),
+    /// настройки → журнал (logtab.rs)
+    Logs(crate::logtab::LogAct),
     /// колесо над содержимым вкладки и над списком вкладок
     SScroll,
     SSideScroll,

@@ -8,6 +8,14 @@
 pub use yami_px::time as clock;
 pub use yami_px::{font, gfx, icons, theme};
 
+// eprintln! здесь — свой: команда в терминале пишет как обычно, а шелл в фоне — в общий журнал
+// (yami_px::log). Точнее — log_error! log_warn! log_info! log_debug!
+macro_rules! eprintln {
+    ($($a:tt)*) => { yami_px::log_eprintln!($($a)*) };
+}
+#[macro_use(log_debug, log_error, log_info, log_warn)]
+extern crate yami_px;
+
 mod agents;
 mod animtab;
 mod app;
@@ -73,6 +81,8 @@ mod cutout;
 mod ipc;
 mod keys;
 mod launcher;
+mod logs;
+mod logtab;
 mod lite;
 mod lyrfind;
 mod lyrics;

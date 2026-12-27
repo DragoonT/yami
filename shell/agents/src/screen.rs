@@ -141,6 +141,7 @@ pub fn draw(ui: &mut Ui, p: &Pick, w: i32, h: i32) {
 impl App {
     /// запрос от портала: собрать мониторы и окна, показать окно выбора
     pub fn screen_ask(&mut self, id: u64, types: u32, reply: async_channel::Sender<Option<String>>) {
+        log_info!("screen sharing asked");
         if let Some(old) = self.pick.take() {
             let _ = old.reply.try_send(None);
         }

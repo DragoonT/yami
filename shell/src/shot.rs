@@ -41,6 +41,7 @@ const TARGETS: &[&str] = &[
     "settings:home",
     "settings:search",
     "settings:news",
+    "settings:logs",
     "settings:icons",
     "settings:desk",
     "settings:color",
@@ -586,6 +587,11 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 // наборы значков и курсоров этой машины (как их соберёт нить), на образце — с прокруткой к ним
                 st.sets = Some(crate::iconsets::build(st.set.pix(&st.t), st.set.icon_pixel));
                 st.sets_note = crate::tf!("поставлено: {}", "installed: {}", "instalado: {}", "Bibata-Modern-Ice");
+            }
+            if st.stab == "logs" {
+                st.logs.set(crate::logtab::mock());
+                let open = crate::logtab::id(&st.logs.rows[7]);
+                st.logs.open.insert(open);
             }
             // поиск по строкам: что находится по одному слову
             if arg != "search" {

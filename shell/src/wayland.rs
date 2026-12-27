@@ -63,6 +63,7 @@ impl OutputHandler for App {
         &mut self.outputs
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        self.log_outputs();
         self.ensure_output_surfaces();
         self.wlr_sync();
     }
@@ -70,7 +71,8 @@ impl OutputHandler for App {
         self.ensure_output_surfaces();
         self.wlr_sync();
     }
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
+        log_info!("output gone: {}", self.outputs.info(&o).and_then(|i| i.name).unwrap_or_default());
         self.ensure_output_surfaces();
         self.wlr_sync();
     }

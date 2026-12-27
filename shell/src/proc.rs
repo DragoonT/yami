@@ -164,13 +164,22 @@ impl App {
         if argv.is_empty() {
             return;
         }
+        // в журнал — только имя программы, без аргументов (там пути и адреса)
+        let prog = argv[0].rsplit('/').next().unwrap_or(&argv[0]);
+        if !have(&argv[0]) {
+            log_warn!("cannot start {prog}: not installed");
+        } else {
+            log_debug!("start: {prog}");
+        }
+        // что модуль напишет в stderr — в его журнал; чужие программы болтливы, им туда незачем
+        let err = prog.strip_prefix("yami-").filter(|_| yami_px::log::on()).and_then(yami_px::log::open).map_or_else(std::process::Stdio::null, Into::into);
         // setsid -f --: процесс отвязывается от шелла и не становится зомби
         let _ = std::process::Command::new("setsid")
             .args(["-f", "--"])
             .args(argv)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(err)
             .status();
     }
     pub fn sh(cmd: &str) {

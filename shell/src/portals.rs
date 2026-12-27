@@ -194,7 +194,10 @@ impl App {
         let _ = std::thread::Builder::new().name("portal-test".into()).spawn(move || {
             let r = match ask() {
                 Ok(()) => Test::Fine,
-                Err(e) => Test::Failed(e.to_string()),
+                Err(e) => {
+                    log_warn!("screen sharing test: {e}");
+                    Test::Failed(e.to_string())
+                }
             };
             let _ = tx.send(Msg::PortalTest(r));
         });

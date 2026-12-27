@@ -131,6 +131,8 @@ pub fn run(y: &Sty, args: &[&str]) -> i32 {
     put("update.txt", &out(&me, &["update", "status"]));
     // только эта загрузка: шелл — по имени процесса, niri — по юниту
     put("journal-shell.txt", &out("journalctl", &["--user", "-b", "--no-pager", "-o", "short-iso", "-n", "3000", "_COMM=yami-shell"]));
+    // свои журналы шелла, служб и модулей: и за прошлые входы тоже
+    put("journal-yami.txt", &crate::logs::read(false).iter().map(|r| r.line() + "\n").collect::<String>());
     put("journal-niri.txt", &out("journalctl", &["--user", "-b", "--no-pager", "-o", "short-iso", "-n", "3000", "-u", "niri"]));
     let cfg = crate::config::config_dir();
     // свои настройки yami (белый список, без connect.json с устройствами), конфиг niri и часть yami в нём

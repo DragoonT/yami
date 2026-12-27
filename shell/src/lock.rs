@@ -224,11 +224,13 @@ impl App {
         self.st.lock_status.clear();
         match self.lock_state.lock(&self.qh) {
             Ok(l) => {
+                log_info!("locked");
                 self.lock = Some(l);
                 self.sync_lock_surfs();
                 self.finger_lock_start();
             }
-            Err(_) => {
+            Err(e) => {
+                log_error!("the screen was not locked: {e}");
                 self.st.locked = false;
                 flag(false);
             }
@@ -258,6 +260,7 @@ impl App {
         self.finger_lock_stop();
         if let Some(l) = self.lock.take() {
             l.unlock();
+            log_info!("unlocked");
         }
         self.drop_lock_surfs();
         self.st.locked = false;

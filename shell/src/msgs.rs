@@ -98,6 +98,7 @@ impl App {
             Msg::Media(m) => self.media_got(m),
             Msg::Players(l) => self.media_players(l),
             Msg::Themes(l, note, applied) => self.themes_listed(l, note, applied),
+            Msg::Logs(rows) => self.logs_got(rows),
             Msg::Weather(gen, w) => self.weather_got(gen, w),
             Msg::WeatherHits(gen, r) => self.weather_hits_got(gen, r),
             Msg::WeatherGeo(r) => self.weather_geo_got(r),

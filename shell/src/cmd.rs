@@ -110,6 +110,7 @@ fn help(y: &Sty, me: &str) {
     y.row("doctor", &crate::tf!("проверить зависимости и службы, сказать, чего нет", "check dependencies and services, say what is missing", "verificar dependências e serviços e informar o que falta"));
     y.row("doctor games", &crate::tf!("ntsync, gamemode, MangoHud: что есть и как добавить", "ntsync, gamemode, MangoHud: what is there, how to add it", "ntsync, gamemode e MangoHud: o que há e como adicionar"));
     y.row("ocr FILE", &crate::tf!("текст с картинки (как «текст» на скриншоте)", "text from an image (like «text» in screenshots)", "texto de uma imagem (como «texto» nas capturas de tela)"));
+    y.row("log [-f] [--source X] [--level L]", &crate::tf!("общий журнал: шелл, службы, модули, композитор (debug on — подробно)", "the common log: shell, services, modules, compositor (debug on for details)", "o registro comum: shell, serviços, módulos, compositor (debug on para detalhes)"));
     y.row("report [-o FILE]", &crate::tf!("архив для issue: версии, doctor, журнал, конфиги без секретов", "an archive for an issue: versions, doctor, journal, configs without secrets", "um arquivo para relatar problemas: versões, diagnóstico, registros e configurações sem segredos"));
     y.row("login sync", &crate::tf!("отдать экрану входа вид шелла сейчас (шелл делает это сам)", "give the login screen the shell's look now (the shell does it by itself)", "dar agora à tela de login a aparência do shell (o shell faz isso sozinho)"));
     y.row("login status | log", &crate::tf!("экран входа: стоит ли, как прошёл последний запуск, его журнал", "the login screen: installed or not, how its last start went, its log", "a tela de login: instalada ou não, como foi a última inicialização, o log"));
@@ -901,6 +902,7 @@ pub fn run(args: &[String], me: &str) -> i32 {
         Some("doctor") if a.get(1) == Some(&"games") => crate::gameboost::doctor(&y),
         Some("doctor") => crate::doctor::run(&y),
         Some("report") => crate::report::run(&y, &a[1..]),
+        Some("log" | "logs") => crate::logs::run(&y, &a[1..]),
         // первая настройка — окно самого шелла: язык, вид, бар, клавиши, niri, модули
         Some("setup") => match a.get(1) {
             None => send(&y, "welcome"),

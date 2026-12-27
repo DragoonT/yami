@@ -38,6 +38,7 @@ impl App {
                 crate::setsearch::go(&mut self.st, tab, *y);
             }
             Act::News(a) => self.news_click(*a),
+            Act::Logs(a) => self.logs_click(*a),
             Act::FPick(id) => self.dial_pick(*id),
             Act::FSet(n) => self.dial_set(n.clone()),
             Act::FStyle(d) => self.dial_style(*d),

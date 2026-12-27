@@ -163,6 +163,7 @@ impl App {
             self.flow_commit();
             self.sets_free();
             self.st.news.free();
+            self.st.logs.free();
             self.dial_close();
             self.search_close();
             self.welcome_park();

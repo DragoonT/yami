@@ -165,6 +165,8 @@ pub struct LockSurf {
 
 pub enum Msg {
     Niri(serde_json::Value),
+    /// журналы прочитаны (logtab.rs)
+    Logs(Vec<crate::logs::Row>),
     /// logind: система засыпает (sleep.rs)
     PrepareSleep,
     Ipc(String),
@@ -395,6 +397,8 @@ pub struct State {
     pub sglow: Option<(&'static str, i32, Instant)>,
     /// вкладка «что нового» (newstab.rs)
     pub news: crate::newstab::News,
+    /// вкладка «журнал» (logtab.rs)
+    pub logs: crate::logtab::Logs,
     /// итог перекраски программ и своих шаблонов (restyle.rs) и слепок папки шаблонов
     pub restyle: crate::restyle::Status,
     pub tpl_stamp: Option<u64>,
@@ -769,6 +773,7 @@ impl State {
             dials: Default::default(),
             still: false,
             news: Default::default(),
+            logs: Default::default(),
             themes: vec![],
             theme_note: String::new(),
             viz: Default::default(),
@@ -864,6 +869,8 @@ pub fn icon_set(theme: &str) -> String {
 
 pub fn run() {
     crate::proc::note_inherited();
+    // второй шелл сейчас выйдет сам (ipc::serve) — в журнале от него останется одна строка
+    yami_px::log::init("shell");
     // файлы старых версий — в ~/.config/yami (dirs.rs) до проверки first-run, чтобы обновившиеся с 2.x не получили мастер
     crate::dirs::migrate();
     // настроек ещё нет совсем (шелл поставлен пакетом, установщик не запускался): первый вход —
@@ -1113,8 +1120,12 @@ pub fn run() {
         libc::signal(libc::SIGINT, on_stop as *const () as libc::sighandler_t);
     }
     app.flush();
+    log_info!("start: yami-shell {}, {}, ready in {} ms", env!("CARGO_PKG_VERSION"), crate::comp::name(app.st.niri.comp), app.st.started.elapsed().as_millis());
+    app.log_outputs();
     loop {
-        if ev.dispatch(Some(Duration::from_secs(1)), &mut app).is_err() {
+        if let Err(e) = ev.dispatch(Some(Duration::from_secs(1)), &mut app) {
+            // композитор ушёл или отверг запрос: без этой строки шелл просто исчезал
+            log_error!("event loop: {e}{}", conn.protocol_error().map(|p| format!("; protocol error {} on {}: {}", p.code, p.object_interface, p.message)).unwrap_or_default());
             break;
         }
         if STOP_SIG.load(std::sync::atomic::Ordering::Relaxed) && !app.st.locked {
@@ -1130,6 +1141,7 @@ pub fn run() {
         app.save_now();
     }
     crate::hypr_borders::reset_borders();
+    log_info!("{}", if app.restart { "restart" } else { "exit" });
     if app.restart {
         app.save_now();
         // exec вместо выхода: петля автозапуска niri после чистого выхода не перезапускает
@@ -1143,6 +1155,21 @@ pub fn run() {
 }
 
 impl App {
+    /// мониторы — в журнал: половина странностей начинается с их набора и масштаба
+    pub(crate) fn log_outputs(&self) {
+        let l: Vec<String> = self
+            .outputs
+            .outputs()
+            .filter_map(|o| self.outputs.info(&o))
+            .map(|i| {
+                let (w, h) = i.logical_size.unwrap_or_default();
+                let hz = i.modes.iter().find(|m| m.current).map_or(0, |m| m.refresh_rate / 1000);
+                format!("{} {w}x{h} scale {} {hz} Hz", i.name.as_deref().unwrap_or("?"), i.scale_factor)
+            })
+            .collect();
+        log_info!("outputs: {}", if l.is_empty() { "none".into() } else { l.join(", ") });
+    }
+
     // ── поверхности ─────────────────────────────────────────────────────────
     pub fn output_obj(&self, name: &str) -> Option<wl_output::WlOutput> {
         self.outputs.outputs().find(|o| self.outputs.info(o).and_then(|i| i.name.clone()).as_deref() == Some(name))

@@ -217,6 +217,7 @@ pub const GROUPS: &[(&str, &[Page])] = &[
                     tab("updates", "версия", "down", "обновления версия откат updates version rollback atualizações atualizar versão reverter", crate::update::tab), // i18n-ok
                     tab("news", "что нового", "text", "что нового изменения список выпуск версия история changelog news release changes history novidades mudanças versão histórico", crate::newstab::tab), // i18n-ok
                     tab("backups", "копии", "save", "копии резервные бэкап сохранить вернуть восстановить экспорт импорт файл настройки backups backup save restore export import file settings cópias backup salvar restaurar exportar importar arquivo configurações", crate::backups::tab), // i18n-ok
+                    tab("logs", "журнал", "menu", "журнал лог логи ошибки отладка падение диагностика log logs errors debug crash diagnostics journal registro registros erros depuração falha diagnóstico", crate::logtab::tab), // i18n-ok
                     tab("about", "о шелле", "about", "о шелле версия память about version memory sobre versão memória", tab_about), // i18n-ok
                 ],
             },
@@ -525,6 +526,9 @@ impl App {
         }
         let at = (scroll_of(&self.st) + d * WHEEL).clamp(0, max);
         self.st.sscroll = (at, self.st.stab);
+        if at == 0 {
+            self.logs_top();
+        }
         self.dirty(&SKind::Modal);
         true
     }
@@ -608,6 +612,9 @@ impl App {
     /// что есть в системе для открытой вкладки: игры (gamemode, ntsync…), skwd-wall для обоев.
     /// При открытии вкладки и настроек — не в каждом кадре
     pub fn tab_probe(&mut self) {
+        if self.st.stab != "logs" {
+            self.st.logs.free();
+        }
         match self.st.stab {
             "games" => self.st.game_probe = crate::gameboost::probe(),
             "system" => self.st.niri_link = crate::compcfg::status(),
@@ -617,6 +624,7 @@ impl App {
             }
             "login" => self.st.login_probe = crate::login::probe(),
             "finger" => self.finger_probe(),
+            "logs" => self.logs_open(),
             "icons" if self.st.sets.is_none() => self.sets_load(),
             "color-themes" => self.theme_do("list", 0),
             "color-apps" => self.st.restyle = crate::restyle::load(),
@@ -697,6 +705,8 @@ impl App {
                         self.settings_click(&Act::WInstall);
                     } else if f.starts_with("ph_") {
                         self.phone_field_apply(f);
+                    } else if f == "log_q" {
+                        self.st.field_focus = None;
                     } else if f == "bak_label" {
                         self.bak_click(Act::BakSave);
                     } else if f == "ws_labels" {
@@ -725,6 +735,10 @@ impl App {
                                 Some(p) => &mut p.q,
                                 None => return,
                             }
+                        }
+                        "log_q" => {
+                            self.st.sscroll = (0, self.st.stab);
+                            &mut self.st.logs.q
                         }
                         "flow" => &mut self.st.flow_field,
                         "hex" => &mut self.st.hex,

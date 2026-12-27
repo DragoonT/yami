@@ -446,6 +446,7 @@ impl App {
     pub fn on_auth(&mut self, e: Ev) {
         match e {
             Ev::Begin { cookie, message, action, user } => {
+                log_info!("password asked: {action}");
                 self.auth.push(Req { cookie, message, action, user, prompt: String::new(), echo: false, info: String::new(), fails: 0, busy: true, field: Field::default(), shake: None, unlock: None, _guard: crate::reload::Busy::take() });
             }
             Ev::Prompt { cookie, prompt, echo } => {
@@ -461,6 +462,7 @@ impl App {
             Ev::Fail { cookie } => {
                 if let Some(r) = self.auth.iter_mut().find(|r| r.cookie == cookie) {
                     r.fails += 1;
+                    log_info!("wrong password ({}): {}", r.fails, r.action);
                     r.field.wipe();
                     r.info.clear();
                     r.shake = Some(Instant::now());

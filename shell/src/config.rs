@@ -1333,6 +1333,8 @@ impl Settings {
                 for (k, v) in obj {
                     base.insert(k, v);
                 }
+            } else {
+                log_warn!("{} is not valid JSON, skipped", f.display());
             }
         }
         let merged = serde_json::to_string(&serde_json::Value::Object(base)).unwrap_or_else(|_| "{}".into());

@@ -174,6 +174,7 @@ pub fn spawn_stream(send: impl Fn(Value) + Send + 'static) {
                 if let Ok(mut s) = UnixStream::connect(path) {
                     let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(2)));
                     if s.write_all(b"\"EventStream\"\n").is_ok() {
+                        log_debug!("connected to niri");
                         let _ = s.set_write_timeout(None);
                         let mut r = BufReader::new(s);
                         let mut raw = Vec::new();
@@ -190,6 +191,7 @@ pub fn spawn_stream(send: impl Fn(Value) + Send + 'static) {
                                 }
                             }
                         }
+                        log_warn!("niri closed the event stream, connecting again");
                     }
                 }
             }

@@ -44,7 +44,7 @@ fn build(ui: &mut Ui, st: &State, w: i32) -> Vec<Hit> {
     let (zones, ptr, anim, reach) = (ui.zones.len(), ui.ptr.take(), ui.anim, ui.cv.reach);
     ui.cv.push_clip(R::new(0, 0, 0, 0));
     let mut out: Vec<Hit> = vec![];
-    for tab in tabs().filter(|t| !t.own_scroll && !matches!(t.id, "home" | "news" | "about") && show_tab(st, t.id, true)) {
+    for tab in tabs().filter(|t| !t.own_scroll && !matches!(t.id, "home" | "news" | "logs" | "about") && show_tab(st, t.id, true)) {
         let Some(page) = page_of(tab.id) else { continue };
         ui.cv.labels = Some(vec![]);
         (tab.draw)(ui, st, R::new(0, 0, w, 520));

@@ -606,6 +606,7 @@ impl App {
                 self.note(summary, body, icon, path);
             }
             Err(e) => {
+                log_warn!("not mounted ({icon}): {e}");
                 // телефон или камера заблокированы: том забываем, следующий взгляд попробует снова;
                 // карточка — только когда попытки кончились
                 let am = &mut self.am;

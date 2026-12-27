@@ -9,6 +9,14 @@
 //   yami-agents --reload                перечитать настройки и перейти на новый бинарь
 //   yami-agents shot [-o ПАПКА]         окна в PNG без Wayland
 
+// eprintln! здесь — свой: команда в терминале пишет как обычно, а служба в фоне — в общий журнал
+// (yami_px::log). Точнее — log_error! log_warn! log_info! log_debug!
+macro_rules! eprintln {
+    ($($a:tt)*) => { yami_px::log_eprintln!($($a)*) };
+}
+#[macro_use(log_info, log_warn)]
+extern crate yami_px;
+
 mod setup;
 mod app;
 mod automount;
@@ -55,6 +63,8 @@ fn main() {
     let Some(lock) = reload::single_instance() else { return };
     // SIGHUP блокируется до первой нити: иначе его получит кто попало
     reload::block_hangup();
+    yami_px::log::init("agents");
+    log_info!("start: yami-agents {}", env!("CARGO_PKG_VERSION"));
     let look = look::Look::load("agents");
     i18n::set(&look.lang);
     std::process::exit(app::run(look, cfg::Cfg::load(), lock));

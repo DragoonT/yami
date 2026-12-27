@@ -52,6 +52,15 @@ pub fn write_style(s: &Settings) {
     let _ = config::write_atomic(&config::config_dir().join("yami/style.json"), &t);
 }
 
+/// какие настройки изменились — в журнал: только имена, значения бывают личными (город, команды)
+fn changed_keys(old: &str, new: &str) -> String {
+    let parse = |s: &str| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&config::strip_jsonc(s)).unwrap_or_default();
+    let (a, b) = (parse(old), parse(new));
+    let changed = b.iter().filter(|(k, v)| a.get(*k) != Some(v)).map(|(k, _)| k.as_str());
+    let gone = a.keys().filter(|k| !b.contains_key(*k)).map(String::as_str);
+    changed.chain(gone).collect::<Vec<_>>().join(", ")
+}
+
 impl App {
     // ── настройки ───────────────────────────────────────────────────────────
     pub fn settings_changed(&mut self) {
@@ -108,9 +117,14 @@ impl App {
     fn write_settings_file(&mut self) -> bool {
         let j = self.st.set.to_json();
         if j != self.set_saved {
-            let Ok(saved) = config::save_preserving_unknown(&self.st.set) else {
-                return false;
+            let saved = match config::save_preserving_unknown(&self.st.set) {
+                Ok(s) => s,
+                Err(e) => {
+                    log_error!("settings not saved: {e}");
+                    return false;
+                }
             };
+            log_info!("settings: {}", changed_keys(&self.set_saved, &saved));
             self.set_saved = saved;
             self.set_mtime = config::conf_stamp();
         }

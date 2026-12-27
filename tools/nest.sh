@@ -24,7 +24,7 @@ while (($#)); do
     --size) SIZE=$2; shift ;;
     --scale) SCALE=$2; shift ;;
     --set) SET=$2; shift ;;
-    --bin) BIN=$2; shift ;;
+    --bin) BIN=$(realpath "$2"); shift ;;
     --keep) KEEP=$2; shift ;;
     --prep) PREP=$(realpath "$2"); shift ;;
     -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;

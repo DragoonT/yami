@@ -122,8 +122,14 @@ impl crate::app::App {
         let cmd = cmd.trim();
         // под замком принимаем только ping и lock: остальные команды не должны открывать панели,
         // менять настройки, обои, яркость или вызывать reload до разблокировки
+        // в журнал — только имя команды: дальше может быть набранный текст или путь
+        let head = cmd.split_whitespace().next().unwrap_or("");
         if self.st.locked && !matches!(cmd, "ping" | "lock") {
+            log_info!("ignored while locked: {head}");
             return;
+        }
+        if head != "ping" {
+            log_debug!("command: {head}");
         }
         match cmd {
             "launcher" => self.toggle_modal(Modal::Launcher, false),

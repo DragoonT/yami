@@ -11,6 +11,7 @@ pub mod gfx;
 pub mod i18n;
 pub mod icons;
 pub mod install;
+pub mod log;
 pub mod look;
 pub mod paths;
 pub mod photo;

@@ -89,6 +89,7 @@ pub fn spawn(tx: Sender<Msg>) -> mpsc::Sender<()> {
 impl App {
     /// система засыпает: запереть экран (если так настроено); уже заперт — сразу отпустить сон
     pub fn prepare_sleep(&mut self) {
+        log_info!("going to sleep");
         if !self.st.set.lock_sleep || self.st.locked {
             self.sleep_locked();
             return;

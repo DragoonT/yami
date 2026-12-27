@@ -481,6 +481,8 @@ impl App {
 
     /// своя карточка в обход D-Bus: короткое сообщение от самого шелла
     pub fn toast_note(&mut self, summary: &str, body: &str) {
+        // своё сообщение человеку: чаще всего — о том, что не вышло. Подробности бывают личными
+        log_info!("told the user: {summary}");
         // свои номера по кругу 9 500 000…9 999 999: не совпадают друг с другом и с карточкой обновления (update.rs NOTE_ID)
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let id = 9_500_000 + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 500_000;

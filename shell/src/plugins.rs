@@ -145,6 +145,7 @@ fn spawn(id: String, stop: Arc<AtomicBool>, pid: Arc<AtomicU32>, tx: Sender<Msg>
             crate::proc::owned(&mut cmd);
             let child = if runnable { cmd.spawn().ok() } else { None };
             let Some(mut child) = child else {
+                log_warn!("bar script does not start: {id}");
                 let _ = tx.send(Msg::Plugin(id.clone(), Plug { text: "?".into(), icon: "close".into(), color: "warn".into(), click: String::new() }));
                 return;
             };

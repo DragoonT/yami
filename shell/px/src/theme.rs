@@ -53,7 +53,8 @@ pub struct Theme {
 pub const WHITE: C = C(0xffffffff);
 pub const CLEAR: C = C(0);
 
-fn hsv(c: C) -> (f32, f32, f32) {
+/// оттенок, насыщенность, яркость: всё 0..1
+pub fn hsv(c: C) -> (f32, f32, f32) {
     let (r, g, b) = c.rgbf();
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -71,7 +72,7 @@ fn hsv(c: C) -> (f32, f32, f32) {
     (h, s, max)
 }
 
-fn from_hsv(h: f32, s: f32, v: f32) -> C {
+pub fn from_hsv(h: f32, s: f32, v: f32) -> C {
     let i = (h * 6.0).floor();
     let f = h * 6.0 - i;
     let p = v * (1.0 - s);

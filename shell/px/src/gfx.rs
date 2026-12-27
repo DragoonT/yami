@@ -142,6 +142,8 @@ pub struct Canvas<'a> {
     pub text_shade: Option<C>,
     /// углы, тени, значки (style.rs)
     pub style: Style,
+    /// снимки на холсте: при масштабе экрана их кладут ещё раз в полном разрешении (photo.rs)
+    pub photos: Vec<crate::photo::Placed>,
 }
 
 /// проверка вёрстки для `shot --fit`: где лёг каждый текст (координаты буфера), под какой
@@ -292,7 +294,7 @@ fn hash(x: i32, y: i32) -> u32 {
 impl<'a> Canvas<'a> {
     pub fn new(buf: &'a mut [u32], w: i32, h: i32) -> Canvas<'a> {
         let (w, h) = if w > 0 && h > 0 && (w as usize).checked_mul(h as usize).is_some_and(|n| n <= buf.len()) { (w, h) } else { (0, 0) };
-        Canvas { buf, w, h, ox: 0, oy: 0, clip: R::new(0, 0, w, h), clips: vec![], opacity: 1.0, blur: vec![], reach: 0, labels: None, shade: C(SHADE.load(std::sync::atomic::Ordering::Relaxed)), text_shade: None, style: crate::style::current() }
+        Canvas { buf, w, h, ox: 0, oy: 0, clip: R::new(0, 0, w, h), clips: vec![], opacity: 1.0, blur: vec![], reach: 0, labels: None, shade: C(SHADE.load(std::sync::atomic::Ordering::Relaxed)), text_shade: None, style: crate::style::current(), photos: vec![] }
     }
 
     /// проявление панели: при k клетка видна, если её порог ниже k. Узор — из настроек
@@ -879,6 +881,29 @@ impl<'a> Canvas<'a> {
                 self.put(x + i, y + j, p);
             }
         }
+    }
+
+    /// снимок в прямоугольник r — без клеток, при любом масштабе экрана
+    pub fn photo(&mut self, p: &std::rc::Rc<crate::photo::Photo>, r: R) {
+        self.photo_if(p, r, |_, _| true);
+    }
+
+    /// то же, но только точки, для которых keep(x, y) от угла снимка: круг, срезанные углы, проявление клетками
+    pub fn photo_if(&mut self, p: &std::rc::Rc<crate::photo::Photo>, r: R, keep: impl Fn(i32, i32) -> bool) {
+        if r.empty() {
+            return;
+        }
+        let low = p.at(r.w, r.h);
+        let k = self.opacity;
+        for y in 0..r.h {
+            for x in 0..r.w {
+                if keep(x, y) {
+                    let c = low.px[(y * r.w + x) as usize];
+                    self.put(r.x + x, r.y + y, if k >= 1.0 { c } else { scale_premul(c, k) });
+                }
+            }
+        }
+        self.photos.push(crate::photo::Placed::new(p.clone(), low, R::new(r.x + self.ox, r.y + self.oy, r.w, r.h)));
     }
 
     /// непрозрачная картинка 1:1 — построчным копированием (замороженный экран)

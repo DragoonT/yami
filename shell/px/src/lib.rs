@@ -13,6 +13,7 @@ pub mod icons;
 pub mod install;
 pub mod look;
 pub mod paths;
+pub mod photo;
 pub mod pixel;
 pub mod style;
 pub mod theme;

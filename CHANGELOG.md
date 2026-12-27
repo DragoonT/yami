@@ -11,10 +11,11 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### New
 
-- **Theme wave** (settings → animations, `themeWave`, off by default): a new colour or wallpaper spreads from the pointer over the whole screen in pixel cells — wallpaper, bar, dock and windows together.
+- **Theme corrosion** (settings → animations, `themeWave`, off by default): a new colour or wallpaper infects the old look pixel by pixel. It breaks out at the pointer, crawls along the bar, dock and panels, and eats the whole screen — wallpaper, bar, dock and windows together.
 - **Music scene** (settings → widgets): the cover builds itself out of cubes, the widget takes its colours, and the lyrics light up in time over the equalizer, right on the desktop.
 - **Timers**: type «10m tea» in the launcher or run `yami msg timer 10m tea`. The time left is in the clock popup, and a timer survives a restart and sleep.
 - **Colour picker** (`yami msg pick-color`, «colour picker» in the launcher): click a point on the screen, its hex is in the clipboard.
+- **Screenshot panel your way**: the ⚙ button (or settings → screenshots) picks what is on it. Eight quick colours, a palette of 72 more, and any colour straight from the screen; a chosen one stays on the panel (`hide`, `colors`).
 - **What eats the machine**: the system popup lists the five heaviest programs with their processor and memory, and can end one.
 - **What yami writes into other configs, in one list** (settings → updates → backups, `yami outside`): each file with what is in it. One button takes a backup and puts them back as they were.
 - **Settings rebuilt around what you want to do**: a home page with the everyday switches and big doors to the rest, fifteen pages instead of a wall of tabs, and a search that finds the row itself and lights it up. The terminal settings moved into colours → apps.
@@ -63,6 +64,9 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### Fixed
 
+- **Login screen**: moving the mouse no longer redraws the whole screen each time, a fingerprint has time to answer, «going to sleep…» goes away after waking, and the power buttons keep clear of a long session name.
+- **The mouse costs less everywhere**: panels, files, the image viewer, the player and the screenshot overlay draw once per monitor frame, not once per mouse event. The crawling selection border redraws 14 times a second instead of every frame, and the magnifier no longer covers the screenshot panel.
+- **Spanish, German, French, Ukrainian and Polish**: release dates and city search are in your language, not in Russian, and the pressure in the weather popup is really in hPa.
 - **Desk mode: maximize (`Mod+F`, a double click on the title) jumped instead of gliding.** Windows move and grow on a spring now, however fast you press, and the title bar rides along. Dragging still follows the pointer at once.
 - `yami-shell recolor` with an unknown option (even `--help`) repainted every app in the stock red. It changes nothing now.
 - **Settings tabs under the pointer** stay where they are and only get lighter.

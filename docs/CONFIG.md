@@ -170,7 +170,7 @@ file for one run. The files are reread when they change.
 | `reveal` | `"dither"` | how panels appear: `dither` (Bayer 4×4), `scan` (interlaced lines), `noise`, `wipe` (diagonal with a dithered edge), `blocks` (Bayer, double cells) |
 | `revealGrain` | `1` | cell size of the reveal, 1–4 |
 | `animClose` | `true` | panels close with the reveal backwards; off: they vanish at once |
-| `themeWave` | `false` | a new palette or wallpaper spreads from the pointer over the whole screen in pixel cells: wallpaper, bar, dock and windows. Needs `grim`; never over a game or a locked screen |
+| `themeWave` | `false` | a new palette or wallpaper eats into the old look like corrosion: it breaks out at the pointer and in a few more places, crawls along the bar, the dock and the panels, and spreads pixel by pixel over the whole screen. Needs `grim`; never over a game or a locked screen |
 | `anims` | `{}` | each group of panels its own animation (settings → animations): keys `windows`, `popups`, `menus`, `notifs`, `widgets`, `dock`, each `{"open": "", "close": "", "speed": 1.0, "motion": true}`; `open`/`close` = a `reveal` pattern or `none`, empty = as everywhere |
 | `scanlines` | `false` | every second line of the shell's panels a little darker, like an old monitor |
 | `wallpaper` | `""` | path to your own image (PNG, JPEG, WebP); empty: the generated pixel wallpaper |
@@ -552,6 +552,8 @@ passes extra mpv options. The look (palette, language, font) is the viewer's (`f
 | `delay` | `3` | timer, seconds |
 | `confirm` | `space` | `space`: select, then Space or Enter takes the shot; `instant`: the shot is taken as soon as the mouse is released (area, window), and a full-screen shot at once, without the overlay |
 | `prefix` | `yami` | the start of the file name |
+| `hide` | `[]` | items off the panel under the selection: `pen`, `rect`, `arrow`, `marker`, `mosaic`, `count`, `pick`, `colors`, `sizes`, `undo`, `ocr`, `qr`, `copy`, `save`, `saveas`, `close` |
+| `colors` | `[]` | your quick colours by place, `#rrggbb`; an empty string keeps the usual one |
 
 ## yami-agents
 

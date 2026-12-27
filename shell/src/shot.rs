@@ -995,7 +995,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             "fx" => {
                 crate::wall::draw(&mut ui, st, "", w, h, 1.0);
                 if arg == "wave" {
-                    crate::wave::sample(ui.cv.buf, w, h, [st.t.red, st.t.ember]);
+                    crate::wave::sample(ui.cv.buf, w, h, &[R::new(0, 0, w, 32), R::new(w / 2 - 240, h - 64, 480, 64)], [st.t.red, st.t.ember, st.t.blood]);
                 } else if arg == "fireworks" {
                     let mut s = crate::festive::Show::new(w, h);
                     (0..90).for_each(|_| s.step());

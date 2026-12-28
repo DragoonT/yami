@@ -90,7 +90,8 @@ fi
 # 4. Visual QA pack (--visual [DIR]): render key panels across compositors and looks + verify PNG headers
 if ((VISUAL)); then
   step "visual QA pack"
-  if ((DEV)) && [[ -x "$ROOT/shell/target/debug/yami-shell" && -x "$ROOT/shell/target/debug/yami-agents" ]]; then
+  # only --full builds release: the other modes check the debug build, and a release one may be old
+  if ((!FULL)) && [[ -x "$ROOT/shell/target/debug/yami-shell" && -x "$ROOT/shell/target/debug/yami-agents" ]]; then
     BIN="$ROOT/shell/target/debug/yami-shell"
     AG="$ROOT/shell/target/debug/yami-agents"
   else

@@ -36,6 +36,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - fastfetch: the logo is no taller than the text next to it, so the prompt no longer lands on the picture (#92).
 - The smooth style is smooth everywhere: the phone, the vinyl player, the wallpaper picker, the battery and system graphs, the start page, the screen map and the dock had pixel steps and square corners left in them. Icons of programs in lists are in colour instead of pale outlines that a light theme hid, and arrows no longer come from a pixel font.
 - A config with nothing but `"preset": "plain"` (written by hand or by Nix) is smooth as a whole: the icons of programs, the way panels appear and their opacity no longer stay those of the pixel style. A key you set yourself still wins.
+- Smooth style with a wide font of the system (DejaVu Sans, the default on many distributions): labels no longer lose their last letters in English, Spanish, French, German and other languages; the font is narrowed a little to the width the panels are drawn for.
 - Text on screens with a scale (125 %, 150 %): letters and spaces stand evenly, words no longer run together.
 - Settings → bar: in the small picture of a crowded bar the middle modules no longer cover the right ones.
 - The shell starts about twice as fast: it looks its fonts up all at once instead of one by one.

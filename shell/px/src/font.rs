@@ -159,6 +159,15 @@ fn mean(font: &FontRef<'static>) -> Option<f32> {
 /// во сколько раз свой шрифт может быть шире Tiny5: запас на столько в вёрстке есть
 const WIDE: f32 = 1.12;
 
+/// Ужатие своего шрифта по ширине: ratio — во сколько раз он шире Tiny5, ordinary — обычный, не пиксельный.
+/// Подписи проверены на ширине Noto Sans (0.98 от Tiny5): шрифт чуть шире (DejaVu, Verdana) ужимается до неё,
+/// иначе на разных языках срезался десяток строк; но мягко, не больше чем на десятую. Совсем широкий
+/// (моноширинные, #85) — ещё и до WIDE
+fn squeeze(ratio: f32, ordinary: bool) -> f32 {
+    let soft = if ordinary { (0.98 / ratio).clamp(0.9, 1.0) } else { 1.0 };
+    (WIDE / ratio).min(soft).clamp(0.72, 1.0)
+}
+
 /// высота прописной H в долях кегля
 fn cap(font: &FontRef<'static>) -> Option<f32> {
     let o = font.outline(font.glyph_id('H'))?;
@@ -423,6 +432,7 @@ impl Fonts {
             if let Some((b, bw)) = srcs[c].outline().and_then(|f| Some((cap(f)?, mean(f)?))) {
                 // пиксельный с пропорциями Tiny5 (Silkscreen) остаётся на своей сетке; крупнее или шире
                 // в вёрстку не влез бы: он становится обычным шрифтом с подгонкой
+                let ordinary = !srcs[c].pixel;
                 if srcs[c].pixel && (b > a * 1.12 || bw > aw * WIDE) {
                     srcs[c].pixel = false;
                     if let Some((f, i)) = fc_find(family, (!generic).then_some(family)) {
@@ -431,7 +441,7 @@ impl Fonts {
                 }
                 if !srcs[c].pixel {
                     let k = (a / b).clamp(0.5, 1.5);
-                    let kx = (aw * WIDE / (bw * k)).clamp(0.72, 1.0);
+                    let kx = squeeze(bw * k / aw, ordinary);
                     (srcs[c].k, srcs[c].kx) = (k, kx);
                     if let Some(f) = &srcs[c].ft {
                         f.squeeze(kx);
@@ -888,6 +898,16 @@ impl Fonts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_font_is_squeezed_to_the_checked_width() {
+        assert_eq!(squeeze(0.975, true), 1.0);
+        assert!((squeeze(1.021, true) * 1.021 - 0.98).abs() < 0.001);
+        assert_eq!(squeeze(1.15, true), 0.9);
+        assert!((squeeze(1.4, true) - 0.8).abs() < 0.001);
+        // пиксельный с чужими пропорциями — как раньше
+        assert_eq!((squeeze(1.1, false), squeeze(2.0, false)), (1.0, 0.72));
+    }
 
     #[test]
     fn a_missing_family_is_reported_once() {

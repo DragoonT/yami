@@ -170,8 +170,8 @@ if [[ -x $BIN ]]; then
     pids+=("$!")
     tags+=("$lang")
   done
-  # the smooth style has fonts and boxes of its own: the longest languages are enough
-  for lang in ru de; do
+  # the smooth style has fonts and boxes of its own
+  for lang in "${langs[@]}"; do
     "$BIN" shot --defaults --smooth --fit --dry --lang "$lang" >"$TMP/fit-smooth-$lang.log" 2>&1 &
     pids+=("$!")
     tags+=("smooth-$lang")

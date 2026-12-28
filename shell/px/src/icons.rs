@@ -229,6 +229,11 @@ impl Icons {
         }
     }
 
+    /// пиксельные ли значки программ
+    pub fn pixel(&self) -> bool {
+        self.pixel
+    }
+
     /// готовая картинка (значок трея) пиксельной, как значки программ; копии помнятся по
     /// отпечатку пикселей и вида, чтобы бар не пересчитывал их каждую секунду
     pub fn pixeled(&mut self, img: &Img, size: i32) -> std::rc::Rc<Img> {
@@ -297,7 +302,9 @@ impl Icons {
         if let Some(i) = self.imgs.get(&key) {
             return i.clone();
         }
-        let img = self.app_path(name, size).and_then(|p| load_file(&p, size)).map(std::rc::Rc::new);
+        // у многих тем мелкий рисунок (16–24) — одноцветный силуэт для панелей, и на светлой теме его
+        // не видно: значок программы берётся из цветных и уменьшается
+        let img = self.app_path(name, size.max(32)).and_then(|p| load_file(&p, size)).map(std::rc::Rc::new);
         self.cache_img(key, img.clone());
         img
     }

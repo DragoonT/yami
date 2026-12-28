@@ -194,6 +194,7 @@ pub struct Fonts {
     color_emoji_ft: Option<Option<Shared>>,
     cache: HashMap<(Face, char), Option<Glyph>>,
     adv_cache: HashMap<(Face, char), i32>,
+    paces: HashMap<(Face, char), f32>,
     /// знаки для экранов с масштабом: ключ ещё и по масштабу (в 1/120); None — шрифт пиксельный
     big: HashMap<(Face, char, u16), Option<Glyph>>,
     pub ellipsis: &'static str,
@@ -215,6 +216,30 @@ pub(crate) fn fc_find(pattern: &str, want: Option<&str>) -> Option<(String, u32)
         f.push((pattern.to_string(), want.map(str::to_string), r.clone()));
     }
     Some(r)
+}
+
+/// найти шрифты разом: каждый fc-match — отдельный процесс на 10–15 мс, и дюжина подряд была почти всем
+/// временем старта. Внутри группы — запасные друг друга, они ищутся по очереди до первого найденного.
+/// Возвращает промахи, чтобы вызвавший не искал их снова
+fn fc_warm(groups: &[&[(&str, Option<&str>)]]) -> Vec<String> {
+    std::thread::scope(|sc| {
+        let hands: Vec<_> = groups
+            .iter()
+            .map(|g| {
+                sc.spawn(move || {
+                    let mut missed = vec![];
+                    for (pat, want) in *g {
+                        if fc_find(pat, *want).is_some() {
+                            break;
+                        }
+                        missed.push(pat.to_string());
+                    }
+                    missed
+                })
+            })
+            .collect();
+        hands.into_iter().filter_map(|h| h.join().ok()).flatten().collect()
+    })
 }
 
 fn fc_match(pattern: &str, want: Option<&str>) -> Option<(String, u32)> {
@@ -331,6 +356,18 @@ impl Default for Fonts {
     }
 }
 
+const SANS: &str = "sans-serif:lang=ru";
+const ARROWS: &str = "sans-serif:charset=2193";
+/// запасные друг друга: берётся первый, который стоит в системе
+const CJK_PX: [(&str, Option<&str>); 5] = [
+    ("Fusion Pixel 12px Proportional zh_hans", Some("fusion pixel")),
+    ("Fusion Pixel 12px Monospaced zh_hans", Some("fusion pixel")),
+    ("Zpix", Some("zpix")),
+    ("WenQuanYi Bitmap Song", Some("wenquanyi")),
+    ("Unifont", Some("unifont")),
+];
+const MONO: [(&str, Option<&str>); 2] = [("Monocraft", Some("monocraft")), ("Terminess Nerd Font Mono", Some("terminess"))];
+
 impl Fonts {
     /// Tiny5 и запасные
     pub fn new() -> Fonts {
@@ -341,20 +378,34 @@ impl Fonts {
     pub fn with(family: &str) -> Fonts {
         let family = family.trim();
         let mut srcs: Vec<Src> = vec![];
+        // общее семейство (sans, serif) — что fontconfig даст; имя найденного может быть любым
+        let generic = matches!(family.to_lowercase().as_str(), "sans" | "sans-serif" | "serif" | "monospace");
+        let own = !family.is_empty() && !family.eq_ignore_ascii_case("tiny5");
+        let mine = [(family, (!generic).then_some(family))];
+        let missed = fc_warm(&[
+            if own { &mine } else { &[] },
+            &[("Tiny5", Some("tiny5"))],
+            &[("DotGothic16", Some("dotgothic"))],
+            &CJK_PX,
+            &MONO,
+            &[(SANS, None)],
+            if own { &[(ARROWS, None)] } else { &[] },
+            &[("sans-serif:lang=ja", None)],
+            &[("emoji", None)],
+        ]);
+        let find = |pat: &str, want: Option<&str>| if missed.iter().any(|m| m == pat) { None } else { fc_find(pat, want) };
         let add = |pat: &str, want: Option<&str>, pixel: bool, srcs: &mut Vec<Src>| -> Option<usize> {
-            let (f, i) = fc_find(pat, want)?;
+            let (f, i) = find(pat, want)?;
             let font = load(&f, i)?;
             srcs.push(Src { font: Some(font), lazy: None, cjk_only: false, ft: None, pixel, k: 1.0, kx: 1.0 });
             Some(srcs.len() - 1)
         };
         let add_lazy = |pat: &str, want: Option<&str>, pixel: bool, cjk_only: bool, srcs: &mut Vec<Src>| -> Option<usize> {
-            let (f, i) = fc_find(pat, want)?;
+            let (f, i) = find(pat, want)?;
             srcs.push(Src { font: None, lazy: Some((f, i)), cjk_only, ft: None, pixel, k: 1.0, kx: 1.0 });
             Some(srcs.len() - 1)
         };
-        // общее семейство (sans, serif) — что fontconfig даст; имя найденного может быть любым
-        let generic = matches!(family.to_lowercase().as_str(), "sans" | "sans-serif" | "serif" | "monospace");
-        let custom = if family.is_empty() || family.eq_ignore_ascii_case("tiny5") {
+        let custom = if !own {
             None
         } else {
             let (want, pixel) = ((!generic).then_some(family), !generic && is_pixel_family(family));
@@ -390,14 +441,11 @@ impl Fonts {
         }
         let dot = add_lazy("DotGothic16", Some("dotgothic"), true, true, &mut srcs);
         // пиксельные CJK-шрифты для упрощённого китайского (DotGothic16 японский и не покрывает ~250 частых zh-глифов, #56)
-        let cjk_px = add_lazy("Fusion Pixel 12px Proportional zh_hans", Some("fusion pixel"), true, true, &mut srcs)
-            .or_else(|| add_lazy("Fusion Pixel 12px Monospaced zh_hans", Some("fusion pixel"), true, true, &mut srcs))
-            .or_else(|| add_lazy("Zpix", Some("zpix"), true, true, &mut srcs))
-            .or_else(|| add_lazy("WenQuanYi Bitmap Song", Some("wenquanyi"), true, true, &mut srcs))
-            .or_else(|| add_lazy("Unifont", Some("unifont"), true, true, &mut srcs));
-        let mono = add_lazy("Monocraft", Some("monocraft"), true, false, &mut srcs)
-            .or_else(|| add_lazy("Terminess Nerd Font Mono", Some("terminess"), true, false, &mut srcs));
-        let sans = add_lazy("sans-serif:lang=ru", None, false, false, &mut srcs);
+        let cjk_px = CJK_PX.iter().find_map(|(pat, want)| add_lazy(pat, *want, true, true, &mut srcs));
+        let mono = MONO.iter().find_map(|(pat, want)| add_lazy(pat, *want, true, false, &mut srcs));
+        let sans = add_lazy(SANS, None, false, false, &mut srcs);
+        // стрелки «↓↑→»: в обычных шрифтах их часто нет, а пиксельные из Monocraft чужие посреди гладкой строки
+        let arrows = custom.filter(|&c| !srcs[c].pixel).and_then(|_| add_lazy(ARROWS, None, false, false, &mut srcs));
         // крупные системные CJK/emoji-коллекции (десятки МБ) грузим лениво: CJK — только для CJK-знаков
         let cjk = add_lazy("sans-serif:lang=ja", None, false, true, &mut srcs);
         let emoji = add_lazy("emoji", None, false, false, &mut srcs);
@@ -419,7 +467,7 @@ impl Fonts {
                 srcs[s].k = (a / b).clamp(0.5, 1.5);
             }
             if srcs[s].ft.is_none() {
-                if let Some((f, i)) = fc_find("sans-serif:lang=ru", None) {
+                if let Some((f, i)) = fc_find(SANS, None) {
                     srcs[s].ft = open_ft(&f, i);
                 }
             }
@@ -430,7 +478,7 @@ impl Fonts {
                 srcs[i].font = None;
             }
         }
-        let chain_px = if smooth.is_some() { chain(&[custom, sans, tiny, mono, dot, cjk, emoji]) } else { chain(&[custom, tiny, mono, dot, cjk_px, sans, cjk, emoji]) };
+        let chain_px = if smooth.is_some() { chain(&[custom, sans, arrows, tiny, mono, dot, cjk, emoji]) } else { chain(&[custom, tiny, mono, dot, cjk_px, sans, cjk, emoji]) };
         let chain_jp = chain(&[dot, cjk_px, tiny, cjk, sans]);
         let mut f = Fonts {
             srcs,
@@ -439,7 +487,7 @@ impl Fonts {
             color_emoji: fc_find("emoji", None),
             color_emoji_ft: None,
             cache: HashMap::new(),
-            adv_cache: HashMap::new(),
+            adv_cache: HashMap::new(), paces: HashMap::new(),
             big: HashMap::new(),
             ellipsis: "…",
         };
@@ -469,7 +517,7 @@ impl Fonts {
         }
         let chain_px: Vec<usize> = (0..srcs.len()).collect();
         let chain_jp: Vec<usize> = chain_px.iter().rev().copied().collect();
-        Fonts { srcs, chain_px, chain_jp, color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), big: HashMap::new(), ellipsis }
+        Fonts { srcs, chain_px, chain_jp, color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), paces: HashMap::new(), big: HashMap::new(), ellipsis }
     }
 
     fn chain(&self, k: Kind) -> &[usize] {
@@ -562,6 +610,27 @@ impl Fonts {
         a
     }
 
+    /// шаг знака без округления до пикселя (в логических пикселях): снят с крупного кегля
+    pub fn pace(&mut self, face: Face, ch: char) -> f32 {
+        const BIG: f32 = 16.0;
+        if let Some(a) = self.paces.get(&(face, ch)) {
+            return *a;
+        }
+        let own = self.advance(face, ch);
+        let a = if own == 0 || self.color_ft_has(ch) {
+            own as f32
+        } else if ch.is_ascii_digit() {
+            ('0'..='9').map(|d| self.own_advance(face, d, BIG)).max().unwrap_or(0) as f32 / BIG
+        } else {
+            self.own_advance(face, ch, BIG) as f32 / BIG
+        };
+        if self.paces.len() >= 2048 {
+            self.paces.clear();
+        }
+        self.paces.insert((face, ch), a);
+        a
+    }
+
     fn smooth(&mut self, face: Face, ch: char) -> bool {
         self.pick(face, ch).is_some_and(|(i, _)| !self.srcs[i].pixel)
     }
@@ -617,7 +686,8 @@ impl Fonts {
             let g = if pixel {
                 None
             } else {
-                let adv = self.own_advance(face, ch, k);
+                // шаг цифр общий и здесь, как у вёрстки
+                let adv = if ch.is_ascii_digit() { ('0'..='9').map(|d| self.own_advance(face, d, k)).max().unwrap_or(0) } else { self.own_advance(face, ch, k) };
                 self.raster(face, ch, k, adv)
             };
             if self.big.len() >= 1024 {
@@ -820,6 +890,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_missing_family_is_reported_once() {
+        // вторая группа пуста: такие бывают, когда своего шрифта нет
+        let missed = fc_warm(&[&[("yami no such font", Some("yami no such font"))], &[]]);
+        assert_eq!(missed, ["yami no such font"]);
+    }
+
+    #[test]
     fn digits_share_one_width() {
         for family in ["", "sans-serif", "serif"] {
             let mut f = Fonts::with(family);
@@ -862,7 +939,7 @@ mod tests {
 
     #[test]
     fn glyph_cache_keeps_fresh_high_codepoint_on_prune() {
-        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), big: HashMap::new(), ellipsis: ".." };
+        let mut f = Fonts { srcs: vec![], chain_px: vec![], chain_jp: vec![], color_emoji: None, color_emoji_ft: Some(None), cache: HashMap::new(), adv_cache: HashMap::new(), paces: HashMap::new(), big: HashMap::new(), ellipsis: ".." };
         // забиваем кеш 6005 записями < 0x500 в разных кеглях, чтобы простой retain не опустил длину ниже 6000
         for sz in 10..20u16 {
             for cp in 0x20..0x280u32 {

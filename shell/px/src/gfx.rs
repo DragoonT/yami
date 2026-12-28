@@ -5,6 +5,7 @@
 use crate::font::{Fonts, Face};
 use crate::style::{Corners, Shadow, Style};
 use crate::theme::Theme;
+use crate::Dist;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct C(pub u32);
@@ -352,7 +353,7 @@ impl<'a> Canvas<'a> {
     }
 
     #[inline]
-    fn hi(&self) -> bool {
+    pub(crate) fn hi(&self) -> bool {
         self.pw != self.w || self.ph != self.h
     }
 
@@ -594,6 +595,10 @@ impl<'a> Canvas<'a> {
 
     /// пунктир по контуру («бегущие муравьи»): phase сдвигает штрихи
     pub fn ants(&mut self, r: R, c: C, dash: i32, phase: i32) {
+        if self.style.smooth && self.style.corners == Corners::Round {
+            // гладкий вид: ровная рамка по круглым углам вместо клеток
+            return self.outline(r, c, 1);
+        }
         let d = dash.max(1);
         let on = |i: i32| ((i + phase).rem_euclid(2 * d)) < d;
         for i in 0..r.w {
@@ -690,6 +695,12 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn outline(&mut self, r: R, c: C, s: i32) {
+        if self.style.smooth && self.style.corners == Corners::Round {
+            // гладкий вид: рамка идёт по тем же круглым углам, что и плашка под ней
+            let mut st = BoxStyle::new(C(0), c);
+            st.stroke = s;
+            return self.pxbox(r, &st);
+        }
         self.fill(R::new(r.x, r.y, r.w, s), c);
         self.fill(R::new(r.x, r.bottom() - s, r.w, s), c);
         self.fill(R::new(r.x, r.y + s, s, r.h - 2 * s), c);
@@ -955,6 +966,111 @@ impl<'a> Canvas<'a> {
         if self.style.smooth { self.rounded(r, r.w.min(r.h) / 2, c) } else { self.fill(r, c) }
     }
 
+    /// радиус, с которым текущий стиль скругляет плашку r со срезом n (0 — углы не круглые)
+    pub fn corner(&self, r: R, n: i32) -> i32 {
+        self.rad(r, n)
+    }
+
+    /// часть плашки r (срез n), отступив `inset` от края: заливка шкалы, полоса у кромки. У круглых углов
+    /// часть повторяет их форму, у остальных это обычный прямоугольник
+    pub fn part(&mut self, r: R, n: i32, inset: i32, part: R, c: C) {
+        let rad = self.rad(r, n) - inset;
+        if rad <= 0 {
+            return self.fill(part, c);
+        }
+        self.push_clip(part);
+        self.rounded(r.inset(inset), rad, c);
+        self.pop_clip();
+    }
+
+    /// закрасить уголки r снаружи скругления: картинка в круглой рамке перестаёт торчать углами
+    pub fn trim_corners(&mut self, r: R, rad: i32, c: C) {
+        let p = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
+        let (rad, src, cl) = (self.ml(rad).min(p.w / 2).min(p.h / 2), self.eff(c), self.mr(self.clip));
+        for j in 0..rad {
+            for i in 0..rad {
+                let d = (rad as f32 - i as f32 - 0.5).dist(rad as f32 - j as f32 - 0.5);
+                let cov = (d - rad as f32 + 0.5).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let q = scale_premul(src, cov);
+                    for (x, y) in [(p.x + i, p.y + j), (p.right() - 1 - i, p.y + j), (p.x + i, p.bottom() - 1 - j), (p.right() - 1 - i, p.bottom() - 1 - j)] {
+                        self.dot(&cl, x, y, q);
+                    }
+                }
+            }
+        }
+    }
+
+    /// точка холста (дробная) → физическая, середина пикселя — на .5
+    fn phys(&self, p: (f32, f32)) -> (f32, f32) {
+        ((p.0 + self.ox as f32) * self.k, (p.1 + self.oy as f32) * self.k)
+    }
+
+    /// ломаная толщиной w: дробные координаты, круглые концы и стыки, сглаженный край. Прозрачный цвет
+    /// на стыках не темнеет: сначала расстояние до всей ломаной, потом краска
+    pub fn stroke(&mut self, pts: &[(f32, f32)], w: f32, c: C) {
+        let cl = self.mr(self.clip);
+        let half = (w * self.k / 2.0).max(0.5);
+        let q: Vec<(f32, f32)> = pts.iter().map(|&p| self.phys(p)).collect();
+        // рамка куска ломаной вместе с толщиной, обрезанная холстом
+        let frame = |v: &[(f32, f32)]| {
+            let span = |f: fn(&(f32, f32)) -> f32| v.iter().map(f).fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+            let ((x0, x1), (y0, y1)) = (span(|p| p.0), span(|p| p.1));
+            let (x, y) = ((x0 - half - 1.0).floor() as i32, (y0 - half - 1.0).floor() as i32);
+            R::new(x, y, (x1 + half + 1.0).ceil() as i32 - x, (y1 + half + 1.0).ceil() as i32 - y).inter(&cl)
+        };
+        let src = self.eff(c);
+        if q.is_empty() || src >> 24 == 0 || q.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+            return;
+        }
+        let all = frame(&q);
+        if all.empty() {
+            return;
+        }
+        let mut near = vec![f32::MAX; all.w as usize * all.h as usize];
+        // одна точка — кружок
+        let dot = [q[0], q[0]];
+        for s in if q.len() == 1 { dot.windows(2) } else { q.windows(2) } {
+            let b = frame(s);
+            for y in b.y..b.bottom() {
+                for x in b.x..b.right() {
+                    let i = (y - all.y) as usize * all.w as usize + (x - all.x) as usize;
+                    near[i] = near[i].min(crate::vicons::segment((x as f32 + 0.5, y as f32 + 0.5), s[0], s[1]));
+                }
+            }
+        }
+        for (i, d) in near.into_iter().enumerate() {
+            let cov = (half - d + 0.5).clamp(0.0, 1.0);
+            if cov > 0.0 {
+                self.dot(&cl, all.x + (i % all.w as usize) as i32, all.y + (i / all.w as usize) as i32, scale_premul(src, cov));
+            }
+        }
+    }
+
+    /// заливка под ломаной (точки слева направо) до линии base: у самой линии — c, книзу тает
+    pub fn area(&mut self, pts: &[(f32, f32)], base: f32, c: C) {
+        let cl = self.mr(self.clip);
+        let q: Vec<(f32, f32)> = pts.iter().map(|&p| self.phys(p)).collect();
+        let end = self.phys((0.0, base)).1;
+        let src = self.eff(c);
+        let top = q.iter().map(|p| p.1).fold(end, f32::min);
+        if src >> 24 == 0 || end - top < 1.0 {
+            return;
+        }
+        for s in q.windows(2) {
+            let ((x0, y0), (x1, y1)) = (s[0], s[1]);
+            // столбец принадлежит тому отрезку, в который попала его середина
+            for x in ((x0 - 0.5).ceil() as i32).max(cl.x)..((x1 - 0.5).ceil() as i32).min(cl.right()) {
+                let y = y0 + (y1 - y0) * (x as f32 + 0.5 - x0) / (x1 - x0);
+                for py in (y.floor() as i32).max(cl.y)..(end.round() as i32).min(cl.bottom()) {
+                    let cov = (py as f32 + 1.0 - y).clamp(0.0, 1.0);
+                    let k = (end - py as f32) / (end - top);
+                    self.dot(&cl, x, py, scale_premul(src, cov * k.clamp(0.0, 1.0)));
+                }
+            }
+        }
+    }
+
     /// подложка строки списка: в гладком виде скруглена, как кнопка над ней
     pub fn plate(&mut self, r: R, c: C) {
         if self.style.smooth && self.style.corners == Corners::Round {
@@ -1087,7 +1203,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// картинка в r с плавным переходом между точками: гладкие стили на экране с масштабом
-    fn image_linear(&mut self, img: &Img, r: R, k: f32) {
+    pub(crate) fn image_linear(&mut self, img: &Img, r: R, k: f32) {
         let to = self.mr(R::new(r.x + self.ox, r.y + self.oy, r.w, r.h));
         let d = to.inter(&self.mr(self.clip));
         let k = k * self.opacity;
@@ -1346,6 +1462,11 @@ impl<'a> Canvas<'a> {
         let mut pen = x;
         let base = y + fonts.ascent(face);
         let hi = self.hi();
+        if hi {
+            if let Some(w) = self.run_at(fonts, face, x, base, s, col) {
+                return w;
+            }
+        }
         for ch in s.chars() {
             if ch == '\n' {
                 continue;
@@ -1392,6 +1513,30 @@ impl<'a> Canvas<'a> {
             }
         }
         pen - x
+    }
+
+    /// строка сглаженного шрифта на экране с масштабом: буквы идут настоящим, дробным шагом, а разница
+    /// с шириной из вёрстки (там шаги округлены до логических пикселей) делится на все поровну — иначе
+    /// промежутки выходят рваными. None — в строке есть пиксельные знаки
+    fn run_at(&mut self, fonts: &mut Fonts, face: Face, x: i32, base: i32, s: &str, col: u32) -> Option<i32> {
+        let (mut laid, mut own, mut n) = (0, 0.0f32, 0);
+        for ch in s.chars().filter(|c| *c != '\n') {
+            fonts.glyph_at(face, ch, self.k)?;
+            let w = fonts.advance(face, ch);
+            laid += w;
+            own += fonts.pace(face, ch);
+            n += (w > 0) as i32;
+        }
+        let spread = (laid as f32 - own) * self.k / n.max(1) as f32;
+        let (x0, y0) = (self.mx(x + self.ox), self.my(base + self.oy));
+        let mut pen = spread / 2.0;
+        for ch in s.chars().filter(|c| *c != '\n') {
+            let step = if fonts.advance(face, ch) > 0 { fonts.pace(face, ch) * self.k + spread } else { 0.0 };
+            let g = fonts.glyph_at(face, ch, self.k)?;
+            self.stamp(g, x0 + pen.round() as i32, y0, col);
+            pen += step;
+        }
+        Some(laid)
     }
 
     /// готовый знак в физических пикселях: x — перо, base — базовая линия
@@ -1522,7 +1667,10 @@ impl<'a> Canvas<'a> {
         if !self.style.cells {
             self.notched(r, 2, empty);
             let fw = (r.w as f32 * v).round() as i32;
-            if fw > 0 {
+            if self.style.smooth && fw >= r.h {
+                // конец заливки скруглён так же, как сама шкала
+                self.notched(R::new(r.x, r.y, fw, r.h), 2, c);
+            } else if fw > 0 {
                 // обрезаем по fw полную форму, чтобы при малых значениях заливка не вылезала за углы пустой шкалы
                 self.push_clip(R::new(r.x, r.y, fw, r.h));
                 self.notched(r, 2, c);
@@ -1942,6 +2090,42 @@ pub fn overlay_up(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// сглаженная ломаная: сплошная посередине, не темнее на стыке, не выходит за обрезку, масштаб учитывает
+    #[test]
+    fn stroke_is_even_and_clipped() {
+        let mut buf = vec![0u32; 40 * 40];
+        let mut cv = Canvas::new(&mut buf, 40, 40);
+        cv.push_clip(R::new(0, 0, 30, 40));
+        cv.stroke(&[(5.0, 20.0), (20.0, 20.0), (38.0, 20.0)], 4.0, C(0x80ff_ffff));
+        let at = |b: &[u32], x: usize, y: usize| b[y * 40 + x] >> 24;
+        assert_eq!(at(&buf, 12, 20), 0x80);
+        assert_eq!(at(&buf, 20, 20), 0x80, "стык темнее линии");
+        assert_eq!((at(&buf, 12, 25), at(&buf, 31, 20)), (0, 0));
+        // вдвое крупнее: та же линия вдвое толще
+        let mut big = vec![0u32; 80 * 80];
+        Canvas::scaled(&mut big, (40, 40), (80, 80)).stroke(&[(5.0, 20.0), (35.0, 20.0)], 4.0, C(0xffff_ffff));
+        assert_eq!((36..44).filter(|y| big[y * 80 + 40] >> 24 == 255).count(), 8);
+        // пустая, из одной точки и с мусором в координатах — без паники
+        let mut cv = Canvas::new(&mut buf, 40, 40);
+        cv.stroke(&[], 2.0, C(0xffff_ffff));
+        cv.stroke(&[(3.0, 3.0)], 2.0, C(0xffff_ffff));
+        cv.stroke(&[(f32::NAN, 3.0), (5.0, 5.0)], 2.0, C(0xffff_ffff));
+        cv.area(&[(3.0, 3.0)], 10.0, C(0xffff_ffff));
+        assert!(buf[2 * 40 + 2] >> 24 > 0);
+    }
+
+    /// часть круглой плашки не вылезает за её углы, у пиксельной — прежний прямоугольник
+    #[test]
+    fn part_keeps_the_corners() {
+        for (style, corner) in [(Style::PLAIN, 0), (Style::PIXEL, 255)] {
+            let mut buf = vec![0u32; 40 * 40];
+            let mut cv = Canvas::new(&mut buf, 40, 40);
+            cv.style = style;
+            cv.part(R::new(0, 0, 40, 40), 2, 0, R::new(0, 0, 3, 40), C(0xffff_ffff));
+            assert_eq!((buf[0] >> 24, buf[20 * 40] >> 24, buf[20 * 40 + 4] >> 24), (corner, 255, 0));
+        }
+    }
 
     /// каждый узор: в начале почти ничего, дальше только прибавляется, в конце — всё
     #[test]

@@ -359,8 +359,16 @@ impl<'a, 'b, A: Action> Ui<'a, 'b, A> {
     }
 
     pub fn app_icon(&mut self, name: &str, x: i32, y: i32, size: i32, k: f32) {
-        if let Some(img) = self.ic.app(name, size) {
-            self.cv.image(&img, x, y, k);
+        let r = R::new(x, y, size, size);
+        // гладкий значок на экране с масштабом готовится сразу в его пикселях, а не растягивается
+        let sharp = self.cv.hi() && self.cv.style.smooth && !self.ic.pixel();
+        let n = if sharp { let p = self.cv.mr(r); p.w.max(p.h) } else { size };
+        if let Some(img) = self.ic.app(name, n) {
+            if sharp {
+                self.cv.image_linear(&img, r, k);
+            } else {
+                self.cv.image(&img, x, y, k);
+            }
         }
     }
 

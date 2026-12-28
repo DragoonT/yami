@@ -194,7 +194,8 @@ enum Shape {
     Crescent([f32; 6], f32),
 }
 
-fn segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+/// расстояние от точки до отрезка
+pub(crate) fn segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (px, py, bx, by) = (p.0 - a.0, p.1 - a.1, b.0 - a.0, b.1 - a.1);
     let h = ((px * bx + py * by) / (bx * bx + by * by).max(1e-6)).clamp(0.0, 1.0);
     (px - bx * h).dist(py - by * h)

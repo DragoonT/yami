@@ -319,6 +319,8 @@ pub enum Msg {
     ShelfFiles(Vec<std::path::PathBuf>),
     ShelfWeighed(u64, Vec<(std::path::PathBuf, u64)>),
     ShelfThumb(u64, std::path::PathBuf, crate::gfx::Img),
+    /// что файл расскажет о хозяине (scour.rs)
+    ShelfTells(u64, std::path::PathBuf, u8),
     ShelfDone(u64, Box<crate::squeeze::Done>, Duration),
     /// история батареи загружена в фоне (bathist.rs)
     BatHist(Vec<crate::bathist::BatSample>),

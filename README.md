@@ -106,6 +106,7 @@ https://github.com/user-attachments/assets/e7c01a41-5232-4f42-9911-38327eb6297a
   The graphics card compresses when it can, and a still screen costs nothing.
 - **A shelf for files.** Drag a file onto the bar: the bar flows down to it, holds it and offers formats as drops.
   Pick one and it is done: pictures, video, sound, archives, to a size you set, without the place and the camera inside.
+  It also cleans a file of everything that tells about you, unpacks archives, makes a pdf of pictures and joins videos.
   Take the result right off the shelf, or let it wait in the bar. The idea comes from [Hikari](https://github.com/wioletowa/Hikari).
 - **yami-files.** A file manager in the same pixels: tabs, split view, icons and details, places
   in your order (drag, hide, fold), devices that mount by themselves when plugged in (drives and

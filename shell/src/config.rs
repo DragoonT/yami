@@ -566,6 +566,8 @@ pub struct Settings {
     /// выбросить место, камеру и автора
     pub shelf_strip: bool,
     pub shelf_mute: bool,
+    /// очищенному файлу — имя без даты и номера
+    pub shelf_anon: bool,
     /// папка для готового; пусто — рядом с исходным
     pub shelf_dir: String,
     /// исходное — в корзину, когда новое готово
@@ -1188,6 +1190,7 @@ impl Default for Settings {
             shelf_fit: 0,
             shelf_strip: true,
             shelf_mute: false,
+            shelf_anon: false,
             shelf_dir: String::new(),
             shelf_trash: false,
             shelf_copy: false,

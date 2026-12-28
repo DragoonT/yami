@@ -105,6 +105,8 @@ pub struct Want {
     pub icon: &'static str,
     pub hot: bool,
     pub w: i32,
+    /// набухла под курсором: на раскладку по рядам не влияет
+    pub fat: i32,
 }
 
 pub struct Liquid {
@@ -324,15 +326,31 @@ impl Liquid {
         }
     }
 
-    /// ряды капель: длина и сколько в ряду
+    /// ряды капель: длина и сколько в ряду. Рядов — сколько надо, а длиной они почти равны
     fn lay(&self, list: &[Want]) -> Vec<(f32, usize)> {
-        let room = (self.size.0 - 16) as f32;
-        let mut rows: Vec<(f32, usize)> = vec![];
-        for q in list {
-            match rows.last_mut() {
-                Some((l, n)) if *l + GAP + q.w as f32 <= room => (*l, *n) = (*l + GAP + q.w as f32, *n + 1),
-                _ => rows.push((q.w as f32, 1)),
+        let fill = |room: f32| {
+            let mut rows: Vec<(f32, usize)> = vec![];
+            for q in list {
+                match rows.last_mut() {
+                    Some((l, n)) if *l + GAP + q.w as f32 <= room => (*l, *n) = (*l + GAP + q.w as f32, *n + 1),
+                    _ => rows.push((q.w as f32, 1)),
+                }
             }
+            rows
+        };
+        let mut room = (self.size.0 - 16 - list.iter().map(|q| q.fat).max().unwrap_or(0).max(6)) as f32;
+        let mut rows = fill(room);
+        while rows.len() > 1 {
+            room -= 6.0;
+            let tight = fill(room);
+            if tight.len() > rows.len() || tight.iter().any(|r| r.0 > room) {
+                break;
+            }
+            rows = tight;
+        }
+        let mut it = list.iter();
+        for (l, n) in &mut rows {
+            *l += it.by_ref().take(*n).map(|q| q.fat).sum::<i32>() as f32;
         }
         rows
     }
@@ -365,7 +383,8 @@ impl Liquid {
             let y = if up { foot - y } else { foot + y };
             let mut x = (cx - l / 2.0).clamp(8.0, (room + 8.0 - l).max(8.0));
             for (i, q) in list.by_ref().take(n).enumerate() {
-                let half = q.w as f32 / 2.0;
+                let w = (q.w + q.fat) as f32;
+                let half = w / 2.0;
                 let b = match self.beads.iter().position(|b| b.act == q.act && !b.gone) {
                     Some(k) => self.beads.swap_remove(k),
                     None => {
@@ -376,7 +395,7 @@ impl Liquid {
                     }
                 };
                 kept.push(Bead { text: q.text, icon: q.icon, hot: q.hot, x: Spring { to: x + half, ..b.x }, y: Spring { to: y, ..b.y }, w: Spring { to: half, ..b.w }, ..b });
-                x += q.w as f32 + GAP;
+                x += w + GAP;
             }
         }
         // выбранная летит в самую середину плашки, остальные — в ближний край
@@ -573,7 +592,7 @@ mod tests {
     }
 
     fn beads() -> Vec<Want> {
-        ["a", "b", "c"].iter().map(|t| Want { act: Act::Shelf(t), text: t.to_string(), icon: "", hot: *t == "b", w: 60 }).collect()
+        ["a", "b", "c"].iter().map(|t| Want { act: Act::Shelf(t), text: t.to_string(), icon: "", hot: *t == "b", w: 60, fat: 0 }).collect()
     }
 
     /// без часов: шаги подаются руками
@@ -621,6 +640,15 @@ mod tests {
                 assert!(r.x >= 0 && r.right() <= 620 && r.y >= 0 && r.bottom() <= 460, "{edge:?} {r:?}");
             }
         }
+    }
+
+    #[test]
+    fn rows_are_even_and_calm() {
+        let l = Liquid::new("x", Edge::Top, true, (300, 460), (400, 32), (0, 1920), 700);
+        let list = |fat: usize| (0..7).map(|i| Want { act: Act::Shelf("a"), text: String::new(), icon: "", hot: false, w: 60, fat: if i == fat { 6 } else { 0 } }).collect::<Vec<_>>();
+        let n = |fat| l.lay(&list(fat)).iter().map(|r| r.1).collect::<Vec<_>>();
+        assert_eq!(n(9), [4, 3]);
+        assert!((0..7).all(|i| n(i) == [4, 3]), "под курсором ряды те же"); // i18n-ok
     }
 
     #[test]

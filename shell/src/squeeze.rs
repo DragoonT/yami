@@ -1,8 +1,10 @@
 // Полка для файлов, работа: чем стал файл (картинка, видео, звук, прочее), команды ffmpeg и bsdtar под выбранный
 // формат и сжатие, очередь, ход дела, отмена. Каждая программа — в клетке (jail.rs), пишет в свою скрытую папку
-// рядом с итогом, готовое переименовывается без затирания чужого. Окно и бар — в shelf.rs.
+// рядом с итогом, готовое переименовывается без затирания чужого. Приёмы (очистить, распаковать, pdf, склеить) —
+// в craft.rs, окно и бар — в shelf.rs.
 
 use crate::jail;
+use crate::scour::{self, Found};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -34,7 +36,7 @@ const SND: &[&str] = &["mp3", "opus", "ogg", "oga", "m4a", "aac", "flac", "wav",
 /// уже сжатое: второй раз не ужмётся, только время уйдёт
 const DENSE: &[&str] = &["zip", "7z", "rar", "gz", "xz", "zst", "bz2", "lz4", "apk", "jar", "deb", "rpm", "docx", "xlsx", "pptx", "odt", "epub", "pdf"];
 
-fn ext(p: &Path) -> String {
+pub fn ext(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
@@ -79,6 +81,8 @@ pub struct Opts {
     pub mute: bool,
     /// убрать сведения: место съёмки, камеру, автора
     pub strip: bool,
+    /// чистому файлу — имя без даты и номера кадра
+    pub anon: bool,
     /// ширина и частота гифки
     pub gif_w: i32,
     pub gif_fps: i32,
@@ -97,6 +101,8 @@ pub struct Done {
     pub after: u64,
     /// меньше не стало — оставлен исходный
     pub kept: usize,
+    /// что убрано при чистке
+    pub found: Found,
     /// имя и причина
     pub failed: Vec<(String, String)>,
     pub cancelled: bool,
@@ -112,20 +118,22 @@ pub struct Meter {
 }
 
 impl Meter {
-    fn stopped(&self) -> bool {
+    pub fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
 }
 
 /// что ffprobe сказал о файле
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Probe {
-    w: i32,
-    h: i32,
-    fps: f64,
-    secs: f64,
-    audio: bool,
-    alpha: bool,
+pub struct Probe {
+    pub w: i32,
+    pub h: i32,
+    pub fps: f64,
+    pub secs: f64,
+    pub audio: bool,
+    pub alpha: bool,
+    /// лежит на боку: ширина и высота на экране поменяются местами
+    pub turned: bool,
 }
 
 fn parse_probe(b: &[u8]) -> Option<Probe> {
@@ -143,6 +151,7 @@ fn parse_probe(b: &[u8]) -> Option<Probe> {
                 let (a, b) = s["avg_frame_rate"].as_str().and_then(|r| r.split_once('/')).unwrap_or(("0", "1"));
                 let (a, b): (f64, f64) = (a.parse().unwrap_or(0.0), b.parse().unwrap_or(1.0));
                 p.fps = if a > 0.0 && b > 0.0 { a / b } else { 0.0 };
+                p.turned = s["side_data_list"].as_array().into_iter().flatten().any(|d| d["rotation"].as_f64().is_some_and(|r| r.abs() % 180.0 > 45.0));
             }
             _ => {}
         }
@@ -150,19 +159,19 @@ fn parse_probe(b: &[u8]) -> Option<Probe> {
     Some(p)
 }
 
-fn v(a: &[&str]) -> Vec<String> {
+pub fn v(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
 /// путь для ffmpeg: «file:» — чтобы имя с «-» в начале или «http:» осталось именем файла
-fn url(p: &Path) -> std::ffi::OsString {
+pub fn url(p: &Path) -> std::ffi::OsString {
     let mut s = std::ffi::OsString::from("file:");
     s.push(p);
     s
 }
 
 /// ключи чтения: только файл, только известные форматы; у картинки «%» в имени — не шаблон
-fn input(k: Kind, p: &Path) -> Vec<String> {
+pub fn input(k: Kind, p: &Path) -> Vec<String> {
     let mut a = v(&["-protocol_whitelist", "file,pipe"]);
     match k {
         Kind::Image if !matches!(ext(p).as_str(), "avif" | "heic" | "heif") => a.extend(v(&["-f", "image2", "-pattern_type", "none"])),
@@ -171,7 +180,7 @@ fn input(k: Kind, p: &Path) -> Vec<String> {
     a
 }
 
-fn pick<'a>(q: &str, small: &'a str, normal: &'a str, high: &'a str) -> &'a str {
+pub fn pick<'a>(q: &str, small: &'a str, normal: &'a str, high: &'a str) -> &'a str {
     match q {
         "small" => small,
         "high" => high,
@@ -275,7 +284,7 @@ fn video_args(p: &Probe, o: &Opts, kbit: Option<f64>) -> Vec<String> {
 }
 
 /// ключи звука (и звуковой дорожки видео)
-fn audio_args(o: &Opts) -> Vec<String> {
+pub fn audio_args(o: &Opts) -> Vec<String> {
     let q = o.quality.as_str();
     let mut a = v(&["-map", "0:a:0", "-vn"]);
     a.extend(match o.fmt.as_str() {
@@ -302,50 +311,7 @@ fn fit_kbit(mb: i32, secs: f64, audio: bool) -> Option<f64> {
     (k >= 60.0).then_some(k.min(40_000.0))
 }
 
-/// убрать сведения, которые ffmpeg переносит в картинку мимо -map_metadata: у png — куски eXIf и текст,
-/// у jxl — коробки Exif и xml
-fn scrub(b: &[u8], fmt: &str) -> Option<Vec<u8>> {
-    let be = |i: usize| b.get(i..i + 4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize);
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    match fmt {
-        "png" if b.starts_with(b"\x89PNG\r\n\x1a\n") => {
-            out.extend_from_slice(&b[..8]);
-            i = 8;
-            while i < b.len() {
-                let end = i.checked_add(be(i)?)?.checked_add(12)?;
-                let part = b.get(i..end)?;
-                if !matches!(&part[4..8], b"eXIf" | b"tEXt" | b"zTXt" | b"iTXt" | b"tIME") {
-                    out.extend_from_slice(part);
-                }
-                i = end;
-            }
-        }
-        "jxl" if b.starts_with(b"\0\0\0\x0cJXL ") => {
-            while i < b.len() {
-                let n = be(i)?;
-                let end = match n {
-                    0 => b.len(),
-                    1 => i.checked_add(usize::try_from(u64::from_be_bytes(b.get(i + 8..i + 16)?.try_into().ok()?)).ok()?)?,
-                    n if n >= 8 => i.checked_add(n)?,
-                    _ => return None,
-                };
-                let part = b.get(i..end)?;
-                if end <= i || part.len() < 8 {
-                    return None;
-                }
-                if !matches!(&part[4..8], b"Exif" | b"xml " | b"brob" | b"jumb") {
-                    out.extend_from_slice(part);
-                }
-                i = end;
-            }
-        }
-        _ => return None,
-    }
-    Some(out)
-}
-
-fn cores(power: &str) -> usize {
+pub fn cores(power: &str) -> usize {
     let n = std::thread::available_parallelism().map_or(2, |n| n.get());
     match power {
         "quiet" => n / 4,
@@ -356,7 +322,7 @@ fn cores(power: &str) -> usize {
 }
 
 /// свободно на диске папки, без запаса в 256 МБ
-fn room(dir: &Path) -> u64 {
+pub fn room(dir: &Path) -> u64 {
     use std::os::unix::ffi::OsStrExt;
     let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return 0 };
     // SAFETY: структура обнулена и заполняется ядром, путь — строка с нулём
@@ -371,10 +337,10 @@ fn room(dir: &Path) -> u64 {
 }
 
 /// скрытая папка для недоделанного рядом с итогом; уходит вместе с собой
-struct Nest(PathBuf);
+pub struct Nest(pub PathBuf);
 
 impl Nest {
-    fn new(dir: &Path) -> std::io::Result<Nest> {
+    pub fn new(dir: &Path) -> std::io::Result<Nest> {
         use std::os::unix::fs::DirBuilderExt;
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
@@ -386,12 +352,25 @@ impl Nest {
 
 impl Drop for Nest {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if std::fs::remove_dir_all(&self.0).is_err() {
+            // в архиве бывают папки, закрытые на запись и от хозяина
+            unlock(&self.0);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+fn unlock(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(d) = left.pop() {
+        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+        left.extend(std::fs::read_dir(&d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()));
     }
 }
 
 /// брошенное прошлым шеллом (выключили посреди дела)
-fn sweep(dir: &Path) {
+pub fn sweep(dir: &Path) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(pid) = name.strip_prefix(".yami-shelf-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok()) else { continue };
@@ -419,27 +398,44 @@ fn last_line(mut r: impl Read) -> String {
         keep.drain(..cut);
     }
     let s = String::from_utf8_lossy(&keep);
-    let l = s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    // bsdtar прощается общей фразой, причина — строкой выше
+    let l = s.lines().rev().find(|l| !l.trim().is_empty() && !l.contains("Error exit delayed")).unwrap_or("").trim();
     // «[png @ 0x55…] причина» → «причина»
     l.rsplit("] ").next().unwrap_or(l).chars().filter(|c| !c.is_control()).take(120).collect()
 }
 
-struct Job<'a> {
-    o: &'a Opts,
-    m: &'a Meter,
+/// спросить ffprobe о файле: ответ — json
+pub fn ask(what: &str, k: Kind, src: &Path) -> Result<Vec<u8>, String> {
+    let mut c = Command::new("ffprobe");
+    c.args(["-v", "error", "-of", "json", "-show_entries", what]);
+    c.args(input(k, src)).arg("-i").arg(url(src)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut ch = jail::lock(&mut c, None, 0).spawn().map_err(|_| crate::i18n::tr("нужен ffmpeg").to_string())?;
+    let err = ch.stderr.take().map(|e| std::thread::spawn(move || last_line(e)));
+    let mut b = vec![];
+    if let Some(o) = ch.stdout.take() {
+        let _ = o.take(1 << 20).read_to_end(&mut b);
+    }
+    let ok = ch.wait().is_ok_and(|s| s.success());
+    let why = err.and_then(|e| e.join().ok()).unwrap_or_default();
+    if ok { Ok(b) } else { Err(why) }
+}
+
+pub struct Job<'a> {
+    pub o: &'a Opts,
+    pub m: &'a Meter,
     /// доля готового у каждого файла, тысячные
-    parts: &'a [AtomicU64],
+    pub parts: &'a [AtomicU64],
 }
 
 impl Job<'_> {
-    fn part(&self, i: usize, permille: u64) {
+    pub fn part(&self, i: usize, permille: u64) {
         self.parts[i].store(permille.min(1000), Ordering::Relaxed);
         let sum: u64 = self.parts.iter().map(|p| p.load(Ordering::Relaxed)).sum();
         self.m.permille.store(sum / self.parts.len().max(1) as u64, Ordering::Relaxed);
     }
 
     /// ffmpeg до конца: ход — из `-progress`; from..to — тысячные этого прохода
-    fn ffmpeg(&self, i: usize, nest: &Path, args: &[std::ffi::OsString], secs: f64, (from, to): (u64, u64)) -> Result<(), String> {
+    pub fn ffmpeg(&self, i: usize, nest: &Path, args: &[std::ffi::OsString], secs: f64, (from, to): (u64, u64)) -> Result<(), String> {
         let mut c = Command::new("ffmpeg");
         c.args(["-hide_banner", "-nostdin", "-v", "error", "-y", "-nostats", "-progress", "pipe:1", "-stats_period", "0.2"]).args(args).current_dir(nest);
         c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("SVT_LOG", "1");
@@ -470,26 +466,12 @@ impl Job<'_> {
         if ok { Ok(()) } else { Err(why) }
     }
 
-    fn probe(&self, k: Kind, src: &Path) -> Result<Probe, String> {
-        let mut c = Command::new("ffprobe");
-        c.args(["-v", "error", "-of", "json", "-show_entries", "format=duration:stream=codec_type,width,height,pix_fmt,avg_frame_rate:stream_disposition=attached_pic"]);
-        c.args(input(k, src)).arg("-i").arg(url(src)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut ch = jail::lock(&mut c, None, 0).spawn().map_err(|_| crate::i18n::tr("нужен ffmpeg").to_string())?;
-        let err = ch.stderr.take().map(|e| std::thread::spawn(move || last_line(e)));
-        let mut b = vec![];
-        if let Some(o) = ch.stdout.take() {
-            let _ = o.take(1 << 20).read_to_end(&mut b);
-        }
-        let ok = ch.wait().is_ok_and(|s| s.success());
-        let why = err.and_then(|e| e.join().ok()).unwrap_or_default();
-        if !ok {
-            return Err(why);
-        }
-        parse_probe(&b).ok_or(why)
+    pub fn probe(&self, k: Kind, src: &Path) -> Result<Probe, String> {
+        parse_probe(&ask("format=duration:stream=codec_type,width,height,pix_fmt,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation", k, src)?).ok_or_else(String::new)
     }
 
     /// один файл: готовое лежит в гнезде под этим именем
-    fn convert(&self, i: usize, src: &Path, nest: &Path, threads: usize) -> Result<PathBuf, String> {
+    pub fn convert(&self, i: usize, src: &Path, nest: &Path, threads: usize) -> Result<PathBuf, String> {
         let (k, o) = (kind_of(src), self.o);
         let p = self.probe(k, src)?;
         if p.w as i64 * p.h as i64 > 400_000_000 {
@@ -513,8 +495,9 @@ impl Job<'_> {
             Kind::Image => {
                 run(image_args(&p, o), &out, (0, 1000))?;
                 if o.strip {
-                    let clean = std::fs::read(&out).ok().and_then(|b| scrub(&b, &o.fmt));
-                    if let Some(c) = clean {
+                    // часть сведений ffmpeg переносит мимо -map_metadata
+                    let clean = std::fs::read(&out).ok().and_then(|b| scour::image(&b));
+                    if let Some((c, 1..)) = clean {
                         std::fs::write(&out, c).map_err(|e| e.to_string())?;
                     }
                 }
@@ -569,7 +552,7 @@ impl Job<'_> {
 }
 
 /// куда класть: выбранная папка, рядом с исходным, а если туда нельзя — «Загрузки»
-fn target(src: &Path, o: &Opts) -> PathBuf {
+pub fn target(src: &Path, o: &Opts) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     let can = |d: &Path| std::ffi::CString::new(d.as_os_str().as_bytes()).is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK | libc::X_OK) == 0 }); // SAFETY: путь — строка с нулём
     if let Some(d) = &o.dir {
@@ -584,13 +567,14 @@ fn target(src: &Path, o: &Opts) -> PathBuf {
     }
 }
 
-/// готовое — на место под свободным именем «имя.webp», «имя (2).webp»…
-fn settle(tmp: &Path, dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
+/// готовое — на место под свободным именем «имя.webp», «имя (2).webp»…; ext пуст — папка или имя без точки
+pub fn settle(tmp: &Path, dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
     if let Ok(f) = std::fs::File::open(tmp) {
         let _ = f.sync_all();
     }
     for n in 1..1000 {
-        let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") };
+        let dot = if ext.is_empty() { "" } else { "." };
+        let name = if n == 1 { format!("{stem}{dot}{ext}") } else { format!("{stem} ({n}){dot}{ext}") };
         let to = dir.join(name);
         match crate::fileops::rename_new(tmp, &to) {
             Ok(()) => return Ok(to),
@@ -651,6 +635,36 @@ fn pack_args(o: &Opts, squeeze: bool) -> Vec<String> {
     a
 }
 
+/// дождаться bsdtar: ход — по прочитанному, стоп и кончившееся место (keep — чей диск беречь) его убивают
+pub fn tar_wait(mut ch: Child, m: &Meter, sum: u64, keep: Option<&Path>, tick: impl Fn(u64)) -> Result<(), String> {
+    let err = ch.stderr.take().map(|e| std::thread::spawn(move || last_line(e)));
+    let io = format!("/proc/{}/io", ch.id());
+    let mut full = false;
+    let ok = loop {
+        // архив-бомба: один файл держит предел клетки, а все вместе — остаток диска
+        full = full || keep.is_some_and(|d| room(d) == 0);
+        if m.stopped() || full {
+            end(&mut ch);
+            break false;
+        }
+        match ch.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            Ok(None) => {}
+            Err(_) => break false,
+        }
+        // сколько прочитано, ядро знает само: разбирать вывод не надо
+        let read = std::fs::read_to_string(&io).ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("rchar: ")?.parse::<u64>().ok())).unwrap_or(0);
+        tick((read * 990 / sum.max(1)).min(990));
+        std::thread::sleep(Duration::from_millis(80));
+    };
+    let why = err.and_then(|e| e.join().ok()).unwrap_or_default();
+    match ok {
+        true => Ok(()),
+        _ if full => Err(crate::i18n::tr("не хватило места на диске").into()),
+        _ => Err(why),
+    }
+}
+
 /// всё — в один архив
 fn pack(files: &[PathBuf], o: &Opts, m: &Meter) -> Result<(PathBuf, u64, u64), String> {
     use std::os::unix::ffi::OsStrExt;
@@ -667,33 +681,12 @@ fn pack(files: &[PathBuf], o: &Opts, m: &Meter) -> Result<(PathBuf, u64, u64), S
     // 7z libarchive собирает через временный файл: ему — то же гнездо
     c.arg("-f").arg(&tmp).args(args).env("TMPDIR", &nest.0).current_dir(&base).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut ch = jail::lock(&mut c, Some(&nest.0), room(&dir)).spawn().map_err(|_| crate::i18n::tr("нужен bsdtar (libarchive)").to_string())?;
-    let err = ch.stderr.take().map(|e| std::thread::spawn(move || last_line(e)));
-    if let Some(mut i) = ch.stdin.take() {
-        for f in files {
-            let rel = f.strip_prefix(&base).unwrap_or(f);
-            let _ = i.write_all(rel.as_os_str().as_bytes()).and_then(|()| i.write_all(&[0]));
-        }
-    }
-    let io = format!("/proc/{}/io", ch.id());
-    let ok = loop {
-        if m.stopped() {
-            end(&mut ch);
-            break false;
-        }
-        match ch.try_wait() {
-            Ok(Some(s)) => break s.success(),
-            Ok(None) => {}
-            Err(_) => break false,
-        }
-        // сколько прочитано, ядро знает само: разбирать вывод не надо
-        let read = std::fs::read_to_string(&io).ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("rchar: ")?.parse::<u64>().ok())).unwrap_or(0);
-        m.permille.store((read * 990 / sum.max(1)).min(990), Ordering::Relaxed);
-        std::thread::sleep(Duration::from_millis(80));
-    };
-    let why = err.and_then(|e| e.join().ok()).unwrap_or_default();
-    if !ok {
-        return Err(why);
-    }
+    let feed = ch.stdin.take();
+    let names: Vec<u8> = files.iter().flat_map(|f| [f.strip_prefix(&base).unwrap_or(f).as_os_str().as_bytes(), &[0]].concat()).collect();
+    let feed = std::thread::spawn(move || feed.map(|mut i| i.write_all(&names)));
+    let r = tar_wait(ch, m, sum, None, |k| m.permille.store(k, Ordering::Relaxed));
+    let _ = feed.join();
+    r?;
     // один файл или папка — их имя, несколько — имя их папки
     let named = if files.len() == 1 { first.as_path() } else { base.as_path() };
     let stem = match named.file_name() {
@@ -705,48 +698,25 @@ fn pack(files: &[PathBuf], o: &Opts, m: &Meter) -> Result<(PathBuf, u64, u64), S
     Ok((settle(&tmp, &dir, &stem, &o.fmt)?, sum, after))
 }
 
-/// сделать всё; зовётся в своей нити
-pub fn run(files: &[PathBuf], o: &Opts, m: &Meter) -> Done {
-    let mut d = Done::default();
-    let name = |p: &Path| p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned();
-    if PACK.contains(&o.fmt.as_str()) {
-        match pack(files, o, m) {
-            Ok((p, a, b)) => d = Done { out: vec![p], from: files.to_vec(), before: a, after: b, ..d },
-            Err(_) if m.stopped() => d.cancelled = true,
-            Err(e) => d.failed.push((files.first().map(|p| name(p)).unwrap_or_default(), e)),
-        }
-        return d;
-    }
-    let parts: Vec<AtomicU64> = files.iter().map(|_| AtomicU64::new(0)).collect();
-    let job = Job { o, m, parts: &parts };
-    // картинки — по одной на ядро: у каждой своя короткая работа, а видео само займёт все ядра
-    let all = cores(&o.power);
-    let lanes = if files.iter().all(|f| matches!(kind_of(f), Kind::Image | Kind::Audio)) { all.min(files.len()).clamp(1, 8) } else { 1 };
+pub fn name_of(p: &Path) -> String {
+    p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned()
+}
+
+pub fn parts(n: usize) -> Vec<AtomicU64> {
+    (0..n).map(|_| AtomicU64::new(0)).collect()
+}
+
+/// n дел в wide нитей, ответы — по порядку; после «стоп» новые не начинаются
+pub fn lanes<T: Send>(n: usize, wide: usize, m: &Meter, f: impl Fn(usize) -> T + Sync) -> Vec<(usize, T)> {
     let (next, res) = (AtomicUsize::new(0), Mutex::new(vec![]));
-    let mut dirs: Vec<PathBuf> = files.iter().map(|f| target(f, o)).collect();
-    dirs.sort();
-    dirs.dedup();
-    dirs.iter().for_each(|d| sweep(d));
     std::thread::scope(|s| {
-        for _ in 0..lanes {
+        for _ in 0..wide {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(src) = files.get(i).filter(|_| !m.stopped()) else { break };
-                let one = || -> Result<Option<(PathBuf, u64, u64)>, String> {
-                    let dir = target(src, o);
-                    let nest = Nest::new(&dir).map_err(|e| e.to_string())?;
-                    let tmp = job.convert(i, src, &nest.0, (all / lanes).max(1))?;
-                    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
-                    let (a, b) = (size(src), size(&tmp));
-                    // тот же формат без уменьшения не похудел — смысла в копии нет
-                    if b >= a && same(&ext(src), &o.fmt) {
-                        return Ok(None);
-                    }
-                    let stem = src.file_stem().unwrap_or_default().to_string_lossy();
-                    Ok(Some((settle(&tmp, &dir, &stem, &o.fmt)?, a, b)))
-                };
-                let r = one();
-                job.part(i, 1000);
+                if i >= n || m.stopped() {
+                    break;
+                }
+                let r = f(i);
                 m.done.fetch_add(1, Ordering::Relaxed);
                 if let Ok(mut l) = res.lock() {
                     l.push((i, r));
@@ -756,10 +726,65 @@ pub fn run(files: &[PathBuf], o: &Opts, m: &Meter) -> Done {
     });
     let mut l = res.into_inner().unwrap_or_default();
     l.sort_by_key(|r| r.0);
+    l
+}
+
+/// сделать всё; зовётся в своей нити
+pub fn run(files: &[PathBuf], o: &Opts, m: &Meter) -> Done {
+    let mut d = Done::default();
+    if PACK.contains(&o.fmt.as_str()) {
+        match pack(files, o, m) {
+            Ok((p, a, b)) => d = Done { out: vec![p], from: files.to_vec(), before: a, after: b, ..d },
+            Err(_) if m.stopped() => d.cancelled = true,
+            Err(e) => d.failed.push((files.first().map(|p| name_of(p)).unwrap_or_default(), e)),
+        }
+        return d;
+    }
+    if matches!(o.fmt.as_str(), "pdf" | "join") {
+        return crate::craft::whole(files, o, m);
+    }
+    let parts = parts(files.len());
+    let job = Job { o, m, parts: &parts };
+    // картинки — по одной на ядро: у каждой своя короткая работа, а видео само займёт все ядра
+    let all = cores(&o.power);
+    let wide = if files.iter().all(|f| matches!(kind_of(f), Kind::Image | Kind::Audio)) { all.min(files.len()).clamp(1, 8) } else { 1 };
+    let mut dirs: Vec<PathBuf> = files.iter().map(|f| target(f, o)).collect();
+    dirs.sort();
+    dirs.dedup();
+    dirs.iter().for_each(|d| sweep(d));
+    let l = lanes(files.len(), wide, m, |i| {
+        let src = &files[i];
+        let one = || -> Result<Option<(PathBuf, u64, u64, Found)>, String> {
+            let dir = target(src, o);
+            if o.fmt == "unpack" {
+                return job.unpack(i, src, &dir).map(|(p, a, b)| Some((p, a, b, 0)));
+            }
+            let nest = Nest::new(&dir).map_err(|e| e.to_string())?;
+            let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+            let a = size(src);
+            if o.fmt == "clean" {
+                let Some((tmp, found)) = job.clean(i, src, &nest.0)? else { return Ok(None) };
+                let b = size(&tmp);
+                return Ok(Some((settle(&tmp, &dir, &job.clean_name(src), &ext(src))?, a, b, found)));
+            }
+            let tmp = job.convert(i, src, &nest.0, (all / wide).max(1))?;
+            let b = size(&tmp);
+            // тот же формат без уменьшения не похудел — смысла в копии нет
+            if b >= a && same(&ext(src), &o.fmt) {
+                return Ok(None);
+            }
+            let stem = src.file_stem().unwrap_or_default().to_string_lossy();
+            Ok(Some((settle(&tmp, &dir, &stem, &o.fmt)?, a, b, 0)))
+        };
+        let r = one();
+        job.part(i, 1000);
+        r
+    });
     d.cancelled = m.stopped();
     for (i, r) in l {
         match r {
-            Ok(Some((p, a, b))) => {
+            Ok(Some((p, a, b, found))) => {
+                d.found |= found;
                 d.out.push(p);
                 d.from.push(files[i].clone());
                 d.before += a;
@@ -767,7 +792,7 @@ pub fn run(files: &[PathBuf], o: &Opts, m: &Meter) -> Done {
             }
             Ok(None) => d.kept += 1,
             Err(_) if d.cancelled => {}
-            Err(e) => d.failed.push((name(&files[i]), e)),
+            Err(e) => d.failed.push((name_of(&files[i]), e)),
         }
     }
     d
@@ -797,7 +822,11 @@ pub fn able() -> Vec<&'static str> {
     let mut a: Vec<&'static str> = [IMAGE, VIDEO, AUDIO].concat().into_iter().filter(|f| need(f)).collect();
     if crate::proc::have("bsdtar") {
         a.extend(PACK);
+        a.push("unpack");
     }
+    // картинки чистятся и без ffmpeg
+    a.push("clean");
+    a.extend([("pdf", need("jpg")), ("join", need("mp4") && need("m4a"))].iter().filter(|t| t.1).map(|t| t.0));
     a
 }
 
@@ -814,21 +843,21 @@ pub fn start(files: Vec<PathBuf>, o: Opts, done: impl FnOnce(Done, Duration) + S
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn opts(fmt: &str) -> Opts {
+    pub fn opts(fmt: &str) -> Opts {
         Opts { fmt: fmt.into(), quality: "normal".into(), strip: true, gif_w: 160, gif_fps: 8, power: "normal".into(), ..Default::default() }
     }
 
-    fn dir(name: &str) -> PathBuf {
+    pub fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("yami-shelf-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn ff(args: &[&str], out: &Path) -> bool {
+    pub fn ff(args: &[&str], out: &Path) -> bool {
         Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-y"]).args(args).arg(url(out)).status().is_ok_and(|s| s.success())
     }
 
@@ -860,7 +889,7 @@ mod tests {
         assert_eq!(fit_kbit(10, 100_000.0, true), None);
         let k = fit_kbit(10, 60.0, true).unwrap();
         assert!((k + 98.0) * 60.0 / 8.0 < 10_000.0);
-        let p = Probe { w: 1920, h: 1080, fps: 60.0, secs: 60.0, audio: true, alpha: false };
+        let p = Probe { w: 1920, h: 1080, fps: 60.0, secs: 60.0, audio: true, alpha: false, turned: false };
         assert!(fit_height(&p, k, 1080) < 1080 && fit_height(&p, 9000.0, 1080) == 1080);
     }
 
@@ -871,13 +900,6 @@ mod tests {
         assert_eq!(common(&[p("/a/b/c"), p("/a/x/d")]), Some(p("/a")));
         assert_eq!(common(&[p("/a/b"), p("/a/b/d")]), Some(p("/a")));
         assert_eq!(common(&[p("/a"), p("/b")]), Some(p("/")));
-    }
-
-    #[test]
-    fn scrub_never_breaks_on_junk() {
-        for junk in [&b"\x89PNG\r\n\x1a\n\xff\xff\xff\xffIDAT"[..], b"\0\0\0\x0cJXL \r\n\x87\n\0\0\0\x03Exif", b"", b"\x89PNG\r\n\x1a\n\0\0"] {
-            assert_eq!(scrub(junk, "png").or(scrub(junk, "jxl")), None);
-        }
     }
 
     /// каждая картинка во все форматы: меньше, без места съёмки, с тем же поворотом, без мусора рядом

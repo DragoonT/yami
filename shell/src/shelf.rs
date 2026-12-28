@@ -5,11 +5,13 @@
 // движется; ход дела читается десять раз в секунду и только у открытой полки.
 
 use crate::app::{App, Msg, SKind, State, Surf};
+use crate::craft;
 use crate::fileops::human;
 use crate::font::{Fonts, PX};
 use crate::gfx::{Img, R};
 use crate::i18n::tr;
 use crate::liquid::{Edge, Liquid, Want, CELL};
+use crate::scour::{self, Found};
 use crate::settings::{opt_btn, title};
 use crate::squeeze::{self, Done, Kind, Meter, Opts};
 use crate::ui::{Act, Cur, Tone, Ui};
@@ -36,6 +38,8 @@ const ROWS: usize = 3;
 const GRACE: Duration = Duration::from_millis(400);
 /// больше за раз не берём
 const MANY: usize = 2000;
+/// в стольких файлах полка сама смотрит, что они расскажут о хозяине
+const PEEK: usize = 24;
 
 const QUALITY: &[(&str, &str)] = &[("small", "меньше файл"), ("normal", "обычное"), ("high", "без видимых потерь")];
 const POWER: &[(&str, &str)] = &[("quiet", "четверть ядер"), ("normal", "половина ядер"), ("full", "все ядра")];
@@ -76,11 +80,16 @@ struct Bite {
     size: Option<u64>,
     img: Option<Img>,
     kind: Kind,
+    icon: &'static str,
+    /// место, камера, автор внутри; None — ещё не смотрели
+    tells: Option<Found>,
 }
 
 impl Bite {
     fn new(path: PathBuf) -> Bite {
-        Bite { name: name_of(&path), kind: squeeze::kind_of(&path), path, size: None, img: None }
+        let kind = squeeze::kind_of(&path);
+        let icon = if squeeze::ext(&path) == "pdf" { "file" } else if kind == Kind::Pack && path.is_dir() { "folder" } else { icon_of(kind) };
+        Bite { name: name_of(&path), kind, icon, path, size: None, img: None, tells: None }
     }
 }
 
@@ -93,6 +102,8 @@ pub struct Shelf {
     outs: Vec<Bite>,
     /// чем это можно сделать, кроме архива
     group: Kind,
+    /// приёмы, которые подходят всем файлам (craft.rs)
+    tools: Vec<&'static str>,
     opts: Opts,
     /// какой архив предложить рядом с форматами
     pack: String,
@@ -119,16 +130,32 @@ fn is_pack(f: &str) -> bool {
     squeeze::PACK.contains(&f)
 }
 
+fn is_tool(f: &str) -> bool {
+    craft::TOOLS.contains(&f)
+}
+
+/// подпись формата или приёма и значок приёма
+fn face(f: &'static str) -> (&'static str, &'static str) {
+    match f {
+        "clean" => (tr("почистить"), "shield"),
+        "unpack" => (tr("распаковать"), "folder"),
+        "join" => (tr("склеить"), "link"),
+        "pdf" => (f, "file"),
+        _ => (f, ""),
+    }
+}
+
 /// строка карточки: её высота нужна и размеру, и рисунку
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Row {
     Formats,
     Packs,
+    Tools,
     Quality,
     /// размер и предел веса
     Size,
     Gif,
-    /// звук и сведения
+    /// звук, сведения, имя
     Flags,
 }
 
@@ -144,7 +171,7 @@ impl Row {
 impl Shelf {
     fn new(run: u64) -> Shelf {
         let now = Instant::now();
-        Shelf { stage: Stage::Shelf, born: now, files: vec![], outs: vec![], group: Kind::Pack, opts: Opts::default(), pack: String::new(), meter: None, done: None, run, tucked: now }
+        Shelf { stage: Stage::Shelf, born: now, files: vec![], outs: vec![], group: Kind::Pack, tools: vec![], opts: Opts::default(), pack: String::new(), meter: None, done: None, run, tucked: now }
     }
 
     fn go(&mut self, s: Stage) {
@@ -164,28 +191,75 @@ impl Shelf {
         if is_pack(&self.opts.fmt) { Kind::Pack } else { self.group }
     }
 
+    /// выбранное здесь не выйдет — первое, что выйдет
+    fn settle(&mut self) {
+        if !self.can(&self.opts.fmt) {
+            if let Some(f) = squeeze::formats(self.group).iter().chain(squeeze::PACK).find(|f| able(f)) {
+                self.opts.fmt = (*f).into();
+            }
+        }
+    }
+
+    /// из многих выйдет один: файлы наполняются разом
+    fn together(&self) -> bool {
+        is_pack(&self.opts.fmt) || self.opts.fmt == "join"
+    }
+
+    /// и пишется здесь, и подходит этим файлам
+    fn can(&self, f: &str) -> bool {
+        able(f) && (!is_tool(f) || self.tools.contains(&f))
+    }
+
+    /// есть ли среди файлов видео со звуком: гифка не в счёт
+    fn film(&self) -> bool {
+        self.files.iter().any(|f| f.kind == Kind::Video && squeeze::ext(&f.path) != "gif")
+    }
+
+    /// переключатели для этого формата: подпись, пояснение, включён, действие
+    fn flags(&self) -> Vec<(&'static str, &'static str, bool, &'static str)> {
+        let (o, f) = (&self.opts, self.opts.fmt.as_str());
+        let strip = ("без сведений", "место и камера", o.strip, "strip");
+        let mute = ("без звука", "только картинка", o.mute, "mute");
+        let anon = ("новое имя", "без даты и номера", o.anon, "anon");
+        match f {
+            "clean" if self.film() => vec![anon, mute],
+            "clean" => vec![anon],
+            "join" if self.group == Kind::Video => vec![mute],
+            _ if is_pack(f) || is_tool(f) => vec![],
+            "mp4" | "webm" => vec![strip, mute],
+            _ => vec![strip],
+        }
+    }
+
     fn rows(&self) -> Vec<Row> {
         let mut r = vec![];
         if self.group != Kind::Pack {
             r.push(Row::Formats);
         }
         r.push(Row::Packs);
+        if !self.tools.is_empty() {
+            r.push(Row::Tools);
+        }
         let f = self.opts.fmt.as_str();
         // без потерь и гифка: качества не выбирают
-        if !matches!(f, "flac" | "wav" | "gif") {
+        if !matches!(f, "flac" | "wav" | "gif" | "clean" | "unpack") {
             r.push(Row::Quality);
         }
         match (self.out_kind(), f) {
+            (_, "clean" | "unpack") | (Kind::Video, "mp3") => {}
             (Kind::Video, "gif") => r.push(Row::Gif),
-            (Kind::Video, "mp3") => {}
-            (Kind::Video, _) => r.push(Row::Size),
-            (Kind::Image, _) => r.push(Row::Size),
+            (Kind::Video | Kind::Image, _) => r.push(Row::Size),
             _ => {}
         }
-        if self.out_kind() != Kind::Pack {
+        if !self.flags().is_empty() {
             r.push(Row::Flags);
         }
         r
+    }
+
+    /// что файлы расскажут о хозяине, если их отправить
+    fn tells(&self) -> Found {
+        self.files.iter().filter_map(|f| f.tells).fold(0, |a, x| a | x) & scour::TELLS
     }
 
     /// что лежит на полке: готовое, а пока его нет — исходное
@@ -212,13 +286,17 @@ impl Shelf {
             Stage::Shelf | Stage::Detail if over => tr("отпускай — добавлю").into(),
             Stage::Shelf | Stage::Detail => {
                 let size = self.total().map_or("…".into(), human);
-                if n == 1 { size } else { format!("{} · {size}", count(n)) }
+                let line = if n == 1 { size } else { format!("{} · {size}", count(n)) };
+                match self.tells() {
+                    f if f != 0 && self.stage == Stage::Shelf => format!("{line} · {}", crate::tf!("внутри: {}", "inside: {}", "dentro: {}", scour::names(f))),
+                    _ => line,
+                }
             }
             Stage::Work => {
                 let Some(m) = &self.meter else { return String::new() };
                 let p = m.permille.load(Ordering::Relaxed).min(1000);
                 let mut s = format!("{}%", p / 10);
-                if n > 1 && self.out_kind() != Kind::Pack {
+                if n > 1 && !self.together() {
                     let i = (m.done.load(Ordering::Relaxed) + 1).min(n);
                     s = format!("{} · {s}", crate::tf!("{} из {}", "{} of {}", "{} de {}", i, n));
                 }
@@ -231,7 +309,12 @@ impl Shelf {
             }
             Stage::Done => {
                 let Some(d) = &self.done else { return String::new() };
+                let clean = self.opts.fmt == "clean";
                 match d.failed.first() {
+                    _ if !d.out.is_empty() && clean && d.found == 0 => tr("звук убран").into(),
+                    _ if !d.out.is_empty() && clean => crate::tf!("убрано: {}", "removed: {}", "removido: {}", scour::names(d.found)),
+                    _ if !d.out.is_empty() && self.opts.fmt == "unpack" => crate::tf!("распаковано: {}", "unpacked: {}", "extraído: {}", human(d.after)),
+                    _ if !d.out.is_empty() && is_tool(&self.opts.fmt) => format!("{} → {}", count(d.from.len()), human(d.after)),
                     _ if !d.out.is_empty() => {
                         let pct = if d.before > 0 { d.after as f64 / d.before as f64 * 100.0 - 100.0 } else { 0.0 };
                         let big = if pct <= 0.0 { format!("−{:.0}%", -pct) } else { format!("+{pct:.0}%") };
@@ -239,6 +322,7 @@ impl Shelf {
                     }
                     _ if d.cancelled => tr("остановлено, исходные файлы целы").into(),
                     Some((_, why)) if n == 1 && !why.is_empty() => why.clone(),
+                    None if d.kept > 0 && clean => tr("лишнего внутри нет, файл не тронут").into(),
                     None if d.kept > 0 => tr("меньше не стало, оставил как было").into(),
                     _ => tr("не вышло, исходные файлы целы").into(),
                 }
@@ -290,6 +374,9 @@ fn wants(f: &mut Fonts, e: Option<&Shelf>, v: View, hover: Option<&Act>) -> Vec<
     match stage {
         Stage::Shelf => {
             let o = e.opts.fmt.as_str();
+            let tool = |t: &&'static str| { let (text, icon) = face(t); (Act::ShelfFmt(t), text.to_string(), icon, *t == o) };
+            // архив чаще распаковывают, чем пакуют ещё раз
+            l.extend(e.tools.iter().filter(|t| **t == "unpack" && able(t)).map(tool));
             if e.group != Kind::Pack {
                 l.extend(squeeze::formats(e.group).iter().filter(|f| able(f)).map(|f| (Act::ShelfFmt(f), f.to_string(), "", *f == o)));
                 // из любых файлов можно и архив: обычный или тот, что выбран в подробностях
@@ -298,6 +385,7 @@ fn wants(f: &mut Fonts, e: Option<&Shelf>, v: View, hover: Option<&Act>) -> Vec<
             } else {
                 l.extend(squeeze::PACK.iter().filter(|p| able(p)).map(|p| (Act::ShelfFmt(p), p.to_string(), "", *p == o)));
             }
+            l.extend(e.tools.iter().filter(|t| **t != "unpack" && able(t)).map(tool));
             l.push((Act::Shelf("detail"), String::new(), "gear", false));
         }
         Stage::Done if !e.outs.is_empty() => {
@@ -317,7 +405,7 @@ fn wants(f: &mut Fonts, e: Option<&Shelf>, v: View, hover: Option<&Act>) -> Vec<
             let i = if icon.is_empty() { 0 } else { 14 + if t > 0 { 6 } else { 0 } };
             // под курсором капля набухает
             let fat = if hover == Some(&act) { 6 } else { 0 };
-            Want { act, text, icon, hot, w: (t + i + 26).max(42) + fat }
+            Want { act, text, icon, hot, w: (t + i + 26).max(42), fat }
         })
         .collect()
 }
@@ -401,7 +489,7 @@ fn thumb(ui: &mut Ui, st: &State, r: R, f: &Bite, share: Option<f32>, time: f32)
     };
     if icon {
         let c = 4;
-        ui.cv.icon(icon_of(f.kind), r.x + (r.w - 7 * c) / 2, r.y + (r.h - 7 * c) / 2, c, t.text_dim);
+        ui.cv.icon(f.icon, r.x + (r.w - 7 * c) / 2, r.y + (r.h - 7 * c) / 2, c, t.text_dim);
     }
     let Some(k) = share.filter(|k| *k < 1.0) else { return };
     // ещё не готовое приглушено, снизу поднимается та же жидкость
@@ -431,7 +519,7 @@ fn files(ui: &mut Ui, st: &State, l: &Liquid, e: &Shelf, b: R) {
     let free = e.stage == Stage::Shelf;
     // доля каждого: архив наполняет всех разом
     let whole = e.meter.as_ref().filter(|_| work).map(|m| m.permille.load(Ordering::Relaxed).min(1000) as f32 / 1000.0);
-    let pack = e.out_kind() == Kind::Pack;
+    let pack = e.together();
     let share = |i: usize| whole.map(|p| if pack { p } else { (p * n as f32 - i as f32).clamp(0.0, 1.0) });
     let line = e.line(l.over);
     let won = e.stage == Stage::Done && !e.outs.is_empty();
@@ -482,7 +570,8 @@ fn files(ui: &mut Ui, st: &State, l: &Liquid, e: &Shelf, b: R) {
     let Some(d) = e.done.as_ref().filter(|_| e.notes() > 0) else { return };
     let w = b.w - 2 * PAD;
     if d.kept > 0 {
-        ui.text_in(PX, R::new(b.x + PAD, y, w, 20), &crate::tf!("и так сжаты: {}", "already compact: {}", "já compactos: {}", d.kept), t.text_dim);
+        let s = if e.opts.fmt == "clean" { crate::tf!("и так чистые: {}", "already clean: {}", "já limpos: {}", d.kept) } else { crate::tf!("и так сжаты: {}", "already compact: {}", "já compactos: {}", d.kept) };
+        ui.text_in(PX, R::new(b.x + PAD, y, w, 20), &s, t.text_dim);
         y += 20;
     }
     for (name, why) in d.failed.iter().take(ROWS) {
@@ -534,6 +623,7 @@ fn detail(ui: &mut Ui, e: &Shelf, b: R) {
                 let l = if row == Row::Packs { squeeze::PACK } else { squeeze::formats(e.group) };
                 segs(ui, r, &l.iter().map(|f| (*f, o.fmt == *f, able(f), Act::ShelfFmt(f))).collect::<Vec<_>>());
             }
+            Row::Tools => segs(ui, r, &e.tools.iter().map(|t| (face(t).0, o.fmt == *t, able(t), Act::ShelfFmt(t))).collect::<Vec<_>>()),
             Row::Quality => {
                 let on = |q: &str| o.quality == q;
                 segs(ui, r, &[("меньше", on("small"), true, Act::Shelf("small")), ("обычно", on("normal"), true, Act::Shelf("normal")), ("лучше", on("high"), true, Act::Shelf("high"))]);
@@ -549,17 +639,16 @@ fn detail(ui: &mut Ui, e: &Shelf, b: R) {
                 opt_btn(ui, right, "кадров", &crate::tf!("{} к/с", "{} fps", "{} qps", o.gif_fps), Act::Shelf("gif_fps"));
             }
             Row::Flags => {
-                let sound = e.group == Kind::Video && matches!(o.fmt.as_str(), "mp4" | "webm");
-                let r = R::new(b.x, y, if sound { half } else { b.w }, 40);
-                ui.toggle(r, "без сведений", "место и камера", o.strip, Act::Shelf("strip"));
-                if sound {
-                    ui.toggle(R::new(right.x, y, half, 40), "без звука", "только картинка", o.mute, Act::Shelf("mute"));
+                let l = e.flags();
+                for (i, (name, sub, on, act)) in l.iter().enumerate() {
+                    let r = if l.len() == 1 { R::new(b.x, y, b.w, 40) } else { R::new([left.x, right.x][i % 2], y, half, 40) };
+                    ui.toggle(r, name, sub, *on, Act::Shelf(act));
                 }
             }
         }
         y += row.h();
     }
-    ui.button(R::new(b.x, b.bottom() - 30, b.w, 30), "сделать", "check", Tone::Primary, false, able(&o.fmt), Act::Shelf("go"));
+    ui.button(R::new(b.x, b.bottom() - 30, b.w, 30), "сделать", "check", Tone::Primary, false, e.can(&o.fmt), Act::Shelf("go"));
 }
 
 // ── бар ─────────────────────────────────────────────────────────────────────
@@ -937,11 +1026,18 @@ impl App {
     fn shelf_regroup(&mut self) {
         let Some(e) = self.st.shelf.as_mut() else { return };
         let group = squeeze::kind_all(e.files.iter().map(|f| f.kind));
-        if e.opts.fmt.is_empty() || group != e.group {
-            e.group = group;
+        let tools = craft::tools(e.files.iter().map(|f| (f.path.as_path(), f.kind)));
+        let arc = tools.contains(&"unpack");
+        let new = e.opts.fmt.is_empty() || group != e.group || arc != e.tools.contains(&"unpack");
+        (e.group, e.tools) = (group, tools);
+        if new {
             e.opts = opts(&self.st.set, group);
+            if arc {
+                e.opts.fmt = "unpack".into();
+            }
             e.go(Stage::Shelf);
         }
+        e.settle();
     }
 
     /// в стороне: вес (папку надо обойти) и картинки тех, кого видно, не больше раза на файл
@@ -950,6 +1046,7 @@ impl App {
         let run = e.run;
         let heavy: Vec<PathBuf> = e.files.iter().filter(|f| f.size.is_none()).map(|f| f.path.clone()).collect();
         let faces: Vec<PathBuf> = e.files.iter().take(MAX).filter(|f| f.img.is_none() && f.kind == Kind::Image).map(|f| f.path.clone()).collect();
+        let ask: Vec<(PathBuf, Kind)> = e.files.iter().take(PEEK).filter(|f| f.tells.is_none() && f.kind != Kind::Pack).map(|f| (f.path.clone(), f.kind)).collect();
         let (tx, pixel) = (self.tx.clone(), self.st.set.icon_pixel);
         std::thread::spawn(move || {
             ABLE.get_or_init(squeeze::able);
@@ -960,6 +1057,12 @@ impl App {
                 let Some(m) = std::fs::metadata(&p).ok().and_then(|m| yami_px::icons::thumb(&p, m.mtime(), 2 * THUMB)) else { continue };
                 let m = yami_px::icons::fit_in(m, 2 * THUMB, 2 * THUMB);
                 let _ = tx.send(Msg::ShelfThumb(run, p, if pixel { crate::desktop::blocks(&m, 4) } else { m }));
+            }
+            for (p, k) in ask {
+                let f = craft::peek(&p, k);
+                if tx.send(Msg::ShelfTells(run, p, f)).is_err() {
+                    break;
+                }
             }
         });
     }
@@ -972,17 +1075,22 @@ impl App {
             f.size = f.size.or_else(|| l.get(&f.path).copied());
         }
         if matches!(e.stage, Stage::Shelf | Stage::Detail) {
-            // обычный формат здесь не пишется — первый, который пишется
-            if !able(&e.opts.fmt) {
-                if let Some(f) = squeeze::formats(e.group).iter().chain(squeeze::PACK).find(|f| able(f)) {
-                    e.opts.fmt = (*f).into();
-                }
-            }
+            e.settle();
             if now && e.stage == Stage::Shelf {
                 self.shelf_go();
             }
         }
         self.dirty(&SKind::Shelf);
+    }
+
+    pub fn shelf_tells(&mut self, run: u64, p: PathBuf, f: Found) {
+        let Some(e) = self.st.shelf.as_mut().filter(|e| e.run == run) else { return };
+        if let Some(b) = e.files.iter_mut().find(|b| b.path == p) {
+            b.tells = Some(f);
+        }
+        if f != 0 {
+            self.dirty(&SKind::Shelf);
+        }
     }
 
     pub fn shelf_thumb(&mut self, run: u64, p: PathBuf, m: Img) {
@@ -1002,7 +1110,7 @@ impl App {
 
     fn shelf_go(&mut self) {
         let Some(e) = self.st.shelf.as_mut().filter(|e| matches!(e.stage, Stage::Shelf | Stage::Detail) && !e.files.is_empty()) else { return };
-        if !able(&e.opts.fmt) {
+        if !e.can(&e.opts.fmt) {
             return;
         }
         let (run, tx, o) = (e.run, self.tx.clone(), e.opts.clone());
@@ -1041,7 +1149,7 @@ impl App {
             log_debug!("shelf failed: {} chars of reason", why.len());
         }
         let (out, from) = (d.out.clone(), d.from.clone());
-        let line = if d.out.is_empty() { String::new() } else { format!("{} → {}", human(d.before), human(d.after)) };
+        let bad = d.out.is_empty() && (d.kept == 0 || !d.failed.is_empty());
         let cancelled = d.cancelled;
         // картинка готового та же, что у исходного: второй раз её не читаем
         e.outs = out.iter().enumerate().map(|(i, p)| {
@@ -1050,6 +1158,7 @@ impl App {
         }).collect();
         e.done = Some(d);
         e.go(Stage::Done);
+        let line = e.line(false);
         if self.st.set.shelf_trash && !cancelled {
             // итог уже на диске под своим именем; исходное — в корзину, откуда его можно вернуть
             self.desk_trash(from.into_iter().filter(|f| !out.contains(f)).collect());
@@ -1064,7 +1173,7 @@ impl App {
         } else {
             self.shelf_rest();
             if self.st.set.shelf_notify && !cancelled {
-                if line.is_empty() {
+                if bad {
                     self.toast_note("с файлами не вышло", "исходные файлы целы");
                 } else {
                     self.toast_note("файлы готовы", &line);
@@ -1090,7 +1199,7 @@ impl App {
 
     /// капля с форматом: на полке — сразу за дело, в подробностях — только выбор
     pub fn shelf_fmt(&mut self, f: &'static str) {
-        let Some(e) = self.st.shelf.as_mut().filter(|e| matches!(e.stage, Stage::Shelf | Stage::Detail) && able(f)) else { return };
+        let Some(e) = self.st.shelf.as_mut().filter(|e| matches!(e.stage, Stage::Shelf | Stage::Detail) && e.can(f)) else { return };
         e.opts.fmt = f.into();
         if e.stage == Stage::Shelf {
             // эта капля влетит в файл, остальные просто втянутся
@@ -1140,6 +1249,7 @@ impl App {
             "small" | "normal" | "high" => o.quality = k.into(),
             "strip" => o.strip = !o.strip,
             "mute" => o.mute = !o.mute,
+            "anon" => o.anon = !o.anon,
             "side" => next(if e.group == Kind::Image { SIDES } else { HEIGHTS }, &mut o.side),
             "fit" => next(FITS, &mut o.fit),
             "gif_w" => next(GIF_W, &mut o.gif_w),
@@ -1239,9 +1349,9 @@ impl App {
         let s = &mut self.st.set;
         let list = |l: &[&str], v: &mut String| *v = l[l.iter().position(|x| x == v).map_or(0, |i| (i + 1) % l.len())].into();
         match k {
-            "shelf_image" => list(squeeze::IMAGE, &mut s.shelf_image),
-            "shelf_video" => list(squeeze::VIDEO, &mut s.shelf_video),
-            "shelf_audio" => list(squeeze::AUDIO, &mut s.shelf_audio),
+            "shelf_image" => list(&first(squeeze::IMAGE), &mut s.shelf_image),
+            "shelf_video" => list(&first(squeeze::VIDEO), &mut s.shelf_video),
+            "shelf_audio" => list(&first(squeeze::AUDIO), &mut s.shelf_audio),
             "shelf_pack" => list(squeeze::PACK, &mut s.shelf_pack),
             "shelf_quality" => list(&["small", "normal", "high"], &mut s.shelf_quality),
             "shelf_power" => list(&["quiet", "normal", "full"], &mut s.shelf_power),
@@ -1261,6 +1371,16 @@ impl App {
         self.settings_changed();
         true
     }
+}
+
+/// что можно предлагать первым: форматы и чистка
+fn first(l: &[&'static str]) -> Vec<&'static str> {
+    [l, &["clean"]].concat()
+}
+
+/// формат на вкладке настроек
+fn fmt_text(v: &str) -> &str {
+    if v == "clean" { "только почистить" } else { v }
 }
 
 fn hold_text(v: i32) -> String {
@@ -1286,6 +1406,7 @@ fn opts(s: &crate::config::Settings, k: Kind) -> Opts {
         fit: s.shelf_fit,
         mute: s.shelf_mute,
         strip: s.shelf_strip,
+        anon: s.shelf_anon,
         gif_w: s.shelf_gif_w,
         gif_fps: s.shelf_gif_fps,
         power: s.shelf_power.clone(),
@@ -1306,6 +1427,17 @@ fn folder(d: &str) -> Option<PathBuf> {
 /// выбранное на карточке становится обычным
 fn keep(s: &mut crate::config::Settings, k: Kind, o: &Opts) {
     match k {
+        // чистка запоминается как формат, остальные приёмы — дело одного раза
+        _ if is_tool(&o.fmt) => {
+            s.shelf_anon = o.anon;
+            match k {
+                _ if o.fmt != "clean" => {}
+                Kind::Image => s.shelf_image = o.fmt.clone(),
+                Kind::Video => (s.shelf_video, s.shelf_mute) = (o.fmt.clone(), o.mute),
+                Kind::Audio => s.shelf_audio = o.fmt.clone(),
+                Kind::Pack => {}
+            }
+        }
         _ if is_pack(&o.fmt) => s.shelf_pack = o.fmt.clone(),
         Kind::Image => (s.shelf_image, s.shelf_side) = (o.fmt.clone(), o.side),
         Kind::Video => {
@@ -1316,7 +1448,7 @@ fn keep(s: &mut crate::config::Settings, k: Kind, o: &Opts) {
         Kind::Pack => {}
     }
     s.shelf_quality = o.quality.clone();
-    if !is_pack(&o.fmt) {
+    if !is_pack(&o.fmt) && !is_tool(&o.fmt) {
         s.shelf_strip = o.strip;
     }
 }
@@ -1331,9 +1463,9 @@ pub fn sanitize(s: &mut crate::config::Settings) {
             *v = or;
         }
     };
-    fix(&mut s.shelf_image, squeeze::IMAGE, d.shelf_image);
-    fix(&mut s.shelf_video, squeeze::VIDEO, d.shelf_video);
-    fix(&mut s.shelf_audio, squeeze::AUDIO, d.shelf_audio);
+    fix(&mut s.shelf_image, &first(squeeze::IMAGE), d.shelf_image);
+    fix(&mut s.shelf_video, &first(squeeze::VIDEO), d.shelf_video);
+    fix(&mut s.shelf_audio, &first(squeeze::AUDIO), d.shelf_audio);
     fix(&mut s.shelf_pack, squeeze::PACK, d.shelf_pack);
     fix(&mut s.shelf_quality, &["small", "normal", "high"], "normal".into());
     fix(&mut s.shelf_power, &["quiet", "normal", "full"], "normal".into());
@@ -1363,10 +1495,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(r, y, half, 40), "без вопросов", "бросил — сразу за дело", s.shelf_now, Act::SBool("shelf_now"));
     y += 52;
     y = title(ui, b.x, y, b.w, "во что сжимать");
-    opt_btn(ui, R::new(l, y, half, 26), "картинки", &s.shelf_image, Act::SCycle("shelf_image"));
-    opt_btn(ui, R::new(r, y, half, 26), "видео", &s.shelf_video, Act::SCycle("shelf_video"));
+    opt_btn(ui, R::new(l, y, half, 26), "картинки", fmt_text(&s.shelf_image), Act::SCycle("shelf_image"));
+    opt_btn(ui, R::new(r, y, half, 26), "видео", fmt_text(&s.shelf_video), Act::SCycle("shelf_video"));
     y += 32;
-    opt_btn(ui, R::new(l, y, half, 26), "звук", &s.shelf_audio, Act::SCycle("shelf_audio"));
+    opt_btn(ui, R::new(l, y, half, 26), "звук", fmt_text(&s.shelf_audio), Act::SCycle("shelf_audio"));
     opt_btn(ui, R::new(r, y, half, 26), "прочее", &s.shelf_pack, Act::SCycle("shelf_pack"));
     y += 40;
     y = title(ui, b.x, y, b.w, "как сжимать");
@@ -1383,6 +1515,8 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     y += 36;
     ui.toggle(R::new(l, y, half, 40), "без сведений", "место и камера", s.shelf_strip, Act::SBool("shelf_strip"));
     ui.toggle(R::new(r, y, half, 40), "видео без звука", "только картинка", s.shelf_mute, Act::SBool("shelf_mute"));
+    y += 52;
+    ui.toggle(R::new(l, y, b.w, 40), "почищенным файлам — новое имя", "без даты и номера кадра", s.shelf_anon, Act::SBool("shelf_anon"));
     y += 52;
     y = title(ui, b.x, y, b.w, "куда");
     let shown = if s.shelf_dir.is_empty() { "рядом с исходным файлом" } else { s.shelf_dir.as_str() };
@@ -1402,7 +1536,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
 
 // ── снимки ──────────────────────────────────────────────────────────────────
 
-/// `shot shelf[-over|-empty|-one|-video|-gif|-pack|-detail|-work|-done|-many|-fail]`: полка целиком вытекла из бара
+/// `shot shelf[-over|-empty|-one|-video|-gif|-pack|-unpack|-detail|-clean|-pdf|-join|-work|-done|-cleaned|-many|-fail]`: полка целиком вытекла из бара
 pub fn mock(st: &mut State, f: &mut Fonts, what: &str, bar: Option<R>, screen: (i32, i32)) {
     let mut e = Shelf::new(1);
     let back = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap_or_else(Instant::now);
@@ -1421,7 +1555,7 @@ pub fn mock(st: &mut State, f: &mut Fonts, what: &str, bar: Option<R>, screen: (
     let bites = |l: &[(&str, u64)]| {
         let one = |(i, (n, s)): (usize, &(&str, u64))| {
             let kind = squeeze::by_name(Path::new(n));
-            Bite { size: Some(*s), kind, img: (kind == Kind::Image).then(|| face(i as i32)), ..Bite::new(PathBuf::from("/tmp").join(n)) }
+            Bite { size: Some(*s), kind, icon: if n.contains('.') { icon_of(kind) } else { "folder" }, img: (kind == Kind::Image).then(|| face(i as i32)), ..Bite::new(PathBuf::from("/tmp").join(n)) }
         };
         l.iter().enumerate().map(one).collect::<Vec<_>>()
     };
@@ -1429,8 +1563,13 @@ pub fn mock(st: &mut State, f: &mut Fonts, what: &str, bar: Option<R>, screen: (
     let more = [("cover.png", 1_200_000), ("map.png", 640_000), ("IMG_2043.png", 5_100_000), ("IMG_2044.png", 4_300_000)];
     e.files = bites(&photos);
     match what {
-        "one" | "fail" => e.files.truncate(1),
+        "one" | "fail" | "cleaned" => {
+            e.files.truncate(1);
+            e.files[0].tells = Some(scour::PLACE | scour::CAMERA);
+        }
         "video" | "gif" => e.files = bites(&[("yami-rec 2026-12-28.mp4", 148_000_000)]),
+        "join" => e.files = bites(&[("IMG_2050.mp4", 48_000_000), ("IMG_2051.mp4", 31_000_000), ("IMG_2052.mp4", 12_400_000)]),
+        "unpack" => e.files = bites(&[("photos.zip", 91_000_000)]),
         "pack" => e.files = bites(&[("project", 91_000_000), ("notes.txt", 12_000)]),
         "many" => e.files.extend(bites(&more)),
         _ => {}
@@ -1438,13 +1577,16 @@ pub fn mock(st: &mut State, f: &mut Fonts, what: &str, bar: Option<R>, screen: (
     e.group = squeeze::kind_all(e.files.iter().map(|f| f.kind));
     e.opts = opts(&st.set, e.group);
     e.pack = st.set.shelf_pack.clone();
-    if what == "gif" {
-        e.opts.fmt = "gif".into();
+    e.tools = craft::tools(e.files.iter().map(|f| (f.path.as_path(), f.kind)));
+    match what {
+        "gif" | "clean" | "pdf" | "join" | "unpack" => e.opts.fmt = what.into(),
+        "cleaned" => e.opts.fmt = "clean".into(),
+        _ => {}
     }
     (e.stage, e.born) = match what {
         "work" => (Stage::Work, back(9_000)),
-        "done" | "many" | "fail" => (Stage::Done, back(2_000)),
-        "detail" | "gif" | "video" => (Stage::Detail, back(2_000)),
+        "done" | "many" | "fail" | "cleaned" => (Stage::Done, back(2_000)),
+        "detail" | "gif" | "video" | "clean" | "pdf" | "join" => (Stage::Detail, back(2_000)),
         _ => (Stage::Shelf, back(2_000)),
     };
     let m = Meter::default();
@@ -1454,10 +1596,11 @@ pub fn mock(st: &mut State, f: &mut Fonts, what: &str, bar: Option<R>, screen: (
     e.done = Some(match what {
         "fail" => Done { failed: vec![("IMG_2041.png".into(), tr("слишком большая картинка").into())], ..Default::default() },
         "many" => Done { before: 25_578_400, after: 3_204_000, kept: 1, failed: vec![("map.png".into(), tr("слишком большая картинка").into())], ..Default::default() },
+        "cleaned" => Done { before: 8_912_400, after: 8_871_000, found: scour::PLACE | scour::CAMERA | scour::DATE, ..Default::default() },
         _ => Done { before: 19_438_400, after: 2_604_000, ..Default::default() },
     });
-    if matches!(what, "done" | "many") {
-        e.outs = e.files.iter().map(|b| Bite { img: b.img.clone(), kind: b.kind, ..Bite::new(b.path.with_extension("webp")) }).collect();
+    if matches!(what, "done" | "many" | "cleaned") {
+        e.outs = e.files.iter().map(|b| Bite { img: b.img.clone(), kind: b.kind, ..Bite::new(if what == "cleaned" { b.path.with_file_name("IMG_2041-clean.png") } else { b.path.with_extension("webp") }) }).collect();
         if let Some(d) = &mut e.done {
             d.out = e.outs.iter().map(|b| b.path.clone()).collect();
         }
@@ -1500,6 +1643,27 @@ mod tests {
         assert_eq!(e.rows(), [Row::Formats, Row::Packs, Row::Quality]);
         e.group = Kind::Pack;
         assert_eq!(e.rows(), [Row::Packs, Row::Quality]);
+        // приёмы: чистка ничего не пережимает, склейке нужны размер и звук
+        let l = |n: &[&str]| n.iter().map(|n| Bite { kind: squeeze::by_name(Path::new(n)), ..Bite::new(PathBuf::from("/tmp").join(n)) }).collect::<Vec<_>>();
+        let look = |e: &mut Shelf, f: &str| {
+            e.group = squeeze::kind_all(e.files.iter().map(|f| f.kind));
+            e.tools = craft::tools(e.files.iter().map(|f| (f.path.as_path(), f.kind)));
+            e.opts = Opts { fmt: f.into(), ..opts(&s, e.group) };
+            (e.rows(), e.flags().iter().map(|f| f.3).collect::<Vec<_>>())
+        };
+        e.files = l(&["a.mp4", "b.mov"]);
+        assert_eq!(look(&mut e, "clean"), (vec![Row::Formats, Row::Packs, Row::Tools, Row::Flags], vec!["anon", "mute"]));
+        assert_eq!(look(&mut e, "join"), (vec![Row::Formats, Row::Packs, Row::Tools, Row::Quality, Row::Size, Row::Flags], vec!["mute"]));
+        e.files = l(&["a.jpg"]);
+        assert_eq!(look(&mut e, "pdf"), (vec![Row::Formats, Row::Packs, Row::Tools, Row::Quality, Row::Size], vec![]));
+        assert_eq!((e.can("clean"), e.can("join"), e.tools.clone()), (true, false, vec!["clean", "pdf"]));
+        e.files = l(&["a.tar.gz"]);
+        assert_eq!(look(&mut e, "unpack"), (vec![Row::Packs, Row::Tools], vec![]));
+        // вид, который чистить не умеем: выбор сам уходит на формат
+        e.files = l(&["a.tiff"]);
+        look(&mut e, "clean");
+        e.settle();
+        assert_eq!(e.opts.fmt, "webp");
     }
 
     #[test]
@@ -1513,6 +1677,14 @@ mod tests {
         o.fmt = "7z".into();
         keep(&mut s, Kind::Image, &o);
         assert_eq!((s.shelf_image.as_str(), s.shelf_pack.as_str()), ("avif", "7z"));
+        // склейка и pdf — на один раз, чистка остаётся
+        (o.fmt, o.anon) = ("pdf".into(), true);
+        keep(&mut s, Kind::Image, &o);
+        assert_eq!((s.shelf_image.as_str(), s.shelf_anon), ("avif", true));
+        o.fmt = "clean".into();
+        keep(&mut s, Kind::Image, &o);
+        sanitize(&mut s);
+        assert_eq!(s.shelf_image, "clean");
     }
 
     #[test]

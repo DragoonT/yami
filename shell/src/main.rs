@@ -58,6 +58,8 @@ mod dnd;
 mod dirs;
 mod doctor;
 mod dock;
+mod craft;
+mod scour;
 mod squeeze;
 mod jail;
 mod dockset;

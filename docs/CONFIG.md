@@ -318,10 +318,21 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 A file dropped on the bar (settings → file shelf; `yami msg shelf FILE…`). Needs ffmpeg for pictures, video and
 sound, bsdtar for archives. The original is never changed: a new file appears next to it, under a free name.
 
+Besides the formats the shelf offers what else fits the files on it:
+
+- **clean**: a copy without the place, the camera, the author, the dates, the thumbnails and whatever is hidden after the
+  end of the file. Nothing is compressed again: the picture and the sound stay as they were, and so do the turn of a
+  photo and its colour profile. `jpg` `png` `webp` `gif` `avif` `heic` `jxl`, video and sound. The shelf says at once
+  what a file would tell about you.
+- **unpack**: archives, each into a folder of its own; an archive with a single thing in it gives just that thing.
+- **pdf**: all the pictures into one document, a page each.
+- **join**: up to 40 videos, or up to 40 sounds, into one file in the order they lie on the shelf; a video takes the size
+  of the first one.
+
 | key | default | what |
 |---|---|---|
 | `shelfOn` | `true` | the bar takes files; off: a file dragged onto it is not accepted |
-| `shelfImage`, `shelfVideo`, `shelfAudio`, `shelfPack` | `webp`, `mp4`, `opus`, `zip` | the format offered first: `webp` `jpg` `png` `avif` `jxl`; `mp4` `webm` `gif` `mp3`; `mp3` `opus` `m4a` `flac` `wav`; `zip` `7z` `tar.zst` `tar.xz` |
+| `shelfImage`, `shelfVideo`, `shelfAudio`, `shelfPack` | `webp`, `mp4`, `opus`, `zip` | the format offered first: `webp` `jpg` `png` `avif` `jxl`; `mp4` `webm` `gif` `mp3`; `mp3` `opus` `m4a` `flac` `wav`; `zip` `7z` `tar.zst` `tar.xz`. `clean` for the first three: clean, keep the format |
 | `shelfQuality` | `normal` | `small`, `normal`, `high` |
 | `shelfPower` | `normal` | how much of the processor the work may take: `quiet` (a quarter of the cores), `normal`, `full` |
 | `shelfSide`, `shelfHeight`, `shelfGifW` | `0`, `0`, `640` | the long side of a picture, the height of a video, the width of a GIF, pixels; `0`: as it is. Nothing is ever enlarged |
@@ -329,6 +340,7 @@ sound, bsdtar for archives. The original is never changed: a new file appears ne
 | `shelfFit` | `0` | fit an mp4 into this many megabytes; `0`: any size |
 | `shelfStrip` | `true` | throw away the place, the camera and the author |
 | `shelfMute` | `false` | video without sound |
+| `shelfAnon` | `false` | a cleaned file gets a random name: the old one often holds the date and the number of the shot |
 | `shelfDir` | `""` | folder of the new files; empty: next to the original |
 | `shelfTrash` | `false` | the original goes to the trash once the new file is ready |
 | `shelfCopy` | `false` | the new file goes to the clipboard |

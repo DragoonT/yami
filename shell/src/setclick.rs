@@ -262,6 +262,7 @@ impl App {
                     "shelf_now" => s.shelf_now = !s.shelf_now,
                     "shelf_strip" => s.shelf_strip = !s.shelf_strip,
                     "shelf_mute" => s.shelf_mute = !s.shelf_mute,
+                    "shelf_anon" => s.shelf_anon = !s.shelf_anon,
                     "shelf_trash" => s.shelf_trash = !s.shelf_trash,
                     "shelf_copy" => s.shelf_copy = !s.shelf_copy,
                     "shelf_keep" => s.shelf_keep = !s.shelf_keep,

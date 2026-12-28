@@ -327,6 +327,7 @@ impl App {
             Msg::ShelfFiles(files) => self.shelf_take(files),
             Msg::ShelfWeighed(run, l) => self.shelf_weighed(run, l),
             Msg::ShelfThumb(run, p, m) => self.shelf_thumb(run, p, m),
+            Msg::ShelfTells(run, p, f) => self.shelf_tells(run, p, f),
             Msg::ShelfDone(run, d, took) => self.shelf_done(run, *d, took),
             Msg::BatHist(samples) => {
                 self.st.bat_hist.merge_loaded(samples);

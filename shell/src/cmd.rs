@@ -133,6 +133,7 @@ fn help_msg(y: &Sty) {
         ("screenshot [area|window|screen] [s]", "скриншот, задержка в секундах", "screenshot, delay in seconds"),
         ("record [area|window|screen] [gif|webm|mp4]", "запись экрана; ещё раз — стоп", "record the screen; again to stop"),
         ("record stop|pause|cancel", "остановить запись, пауза, выбросить её", "stop the recording, pause it, throw it away"),
+        ("shelf [FILE…]", "сжать, сменить формат, собрать в архив", "compress files, change their format, pack them"),
         (&format!("popup {}", crate::popups::KINDS.join("|")), "всплывашка бара", "a bar popup"),
         ("bar | edit | stacking | desk-icons", "бар / правка виджетов / режим «стол» / значки стола", "bar / edit widgets / desk mode / desktop icons"),
         ("minimize | maximize | restore", "свернуть / развернуть / вернуть окно", "minimize / maximize / restore a window"),
@@ -204,6 +205,7 @@ pub fn msg_ok(cmd: &str) -> bool {
         "screenshot" => w.next().is_none_or(|m| matches!(m, "area" | "window" | "screen")) && w.next().is_none_or(|d| d.parse::<u32>().is_ok()) && one(&mut w),
         "record" => crate::recmod::argv(cmd).is_some(),
         "recording" => one(&mut w),
+        "shelf" => true,
         "fireworks" => one(&mut w),
         "curtain" => w.next().is_none_or(|a| matches!(a, "on" | "off" | "toggle")) && one(&mut w),
         "caffeine" => w.next().is_none_or(|a| matches!(a, "on" | "off" | "toggle") || a.strip_suffix('m').unwrap_or(a).parse::<u32>().is_ok_and(|m| m > 0 && m <= 1440)) && one(&mut w),
@@ -223,6 +225,21 @@ fn send(y: &Sty, cmd: &str) -> i32 {
         eprintln!(" {} {}", y.bad("✕"), crate::tf!("шелл не запущен (yami run или войди в свой сеанс)", "the shell is not running (yami run, or log into your session)", "o shell não está em execução (yami run ou entre na sua sessão)"));
         1
     }
+}
+
+/// `msg shelf ФАЙЛ…`: пути считаются от папки, где набрана команда, и едут адресами
+fn shelf(y: &Sty, files: &[&str]) -> i32 {
+    let mut l = vec![];
+    for f in files {
+        match std::path::absolute(f).ok().filter(|p| std::fs::symlink_metadata(p).is_ok()) {
+            Some(p) => l.push(p),
+            None => {
+                eprintln!(" {} {}", y.bad("✕"), crate::tf!("нет такого файла: {}", "no such file: {}", "arquivo inexistente: {}", f));
+                return 2;
+            }
+        }
+    }
+    crate::shelf::wire(&l).iter().map(|c| send(y, c)).find(|rc| *rc != 0).unwrap_or(0)
 }
 
 fn open(y: &Sty, what: &str) -> i32 {
@@ -877,6 +894,7 @@ pub fn run(args: &[String], me: &str) -> i32 {
             0
         }
         Some("version") => version(&y),
+        Some("msg") if a.get(1) == Some(&"shelf") && a.len() > 2 => shelf(&y, &a[2..]),
         Some("msg") => {
             let cmd = a[1..].join(" ");
             if cmd.is_empty() {

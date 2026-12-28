@@ -3,11 +3,11 @@
 // и в корзину. Буфер понимает GNOME (x-special/gnome-copied-files), KDE (метка «вырезано») и пути текстом.
 // Без протокола значки можно перемещать только внутри рабочего стола (deskops.rs).
 
-use crate::app::{App, Msg, SKind};
+use crate::app::{App, Msg, SKind, State};
 use crate::desktop::{drop_target, DeskDrag};
 use crate::fileops::{parse_paths, uri_list};
 use crate::gfx::{Canvas, R};
-use crate::ui::Act;
+use crate::ui::{Act, Ui};
 use smithay_client_toolkit::data_device_manager::data_device::{DataDeviceData, DataDeviceHandler};
 use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer, SelectionOffer};
 use smithay_client_toolkit::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler, DragSource};
@@ -23,14 +23,19 @@ const GNOME: &str = "x-special/gnome-copied-files";
 const KDE_CUT: &str = "application/x-kde-cutselection";
 const TEXT: &str = "text/plain;charset=utf-8";
 
+/// картинка под курсором: поверхность и её память
+type DragIcon = (WlSurface, SlotPool, Buffer);
+
 #[derive(Default)]
 pub struct Dnd {
     /// своё перетаскивание: источник, пути и картинка под курсором (поверхность и её память)
     src: Option<DragSource>,
     paths: Vec<PathBuf>,
-    icon: Option<(WlSurface, SlotPool, Buffer)>,
+    icon: Option<DragIcon>,
     /// груз (свой или чужой) над нашей поверхностью
-    offer: Option<DragOffer>,
+    pub(crate) offer: Option<DragOffer>,
+    /// своё перетаскивание начато с полки (shelf.rs)
+    pub(crate) shelf: bool,
     /// файлы в буфере: источник, пути, вырезаны ли
     clip: Option<(CopyPasteSource, Vec<PathBuf>, bool)>,
 }
@@ -44,6 +49,8 @@ pub enum DropAt {
     /// программа с дока
     App(String),
     Trash,
+    /// бар или полка (shelf.rs)
+    Shelf,
 }
 
 fn read_all(p: ReadPipe) -> String {
@@ -75,26 +82,13 @@ impl App {
         if self.dd_mgr.is_none() || self.data_dev.is_none() {
             return false;
         }
-        let icon = self.dnd_icon(&dr);
-        let (Some(mgr), Some(dev)) = (&self.dd_mgr, &self.data_dev) else { return false };
-        let src = mgr.create_drag_and_drop_source(&self.qh, [URIS, GNOME, TEXT], DndAction::Copy | DndAction::Move | DndAction::Ask);
-        src.start_drag(dev, &origin, icon.as_ref().map(|i| &i.0), self.press_serial);
-        // сдвиг (где за картинку взялись) действует, только когда поверхность уже стала значком перетаскивания
-        self.dnd.icon = icon.and_then(|(surf, pool, buf, r)| {
-            let (dx, dy) = (r.x - dr.press.0, r.y - dr.press.1);
-            if surf.version() >= 5 {
-                surf.offset(dx, dy);
-                buf.attach_to(&surf).ok()?;
-            } else {
-                surf.attach(Some(buf.wl_buffer()), dx, dy);
-            }
-            surf.damage_buffer(0, 0, r.w, r.h);
-            surf.commit();
-            Some((surf, pool, buf))
-        });
-        (self.dnd.src, self.dnd.paths) = (Some(src), paths);
-        // отпускание кнопки теперь придёт перетаскиванию, а не курсору
-        self.press = None;
+        let (icon, at) = match self.dnd_icon(&dr) {
+            Some((i, r)) => (Some(i), (r.x - dr.press.0, r.y - dr.press.1)),
+            None => (None, (0, 0)),
+        };
+        if !self.dnd_send(&origin, paths, icon, at, DndAction::Copy | DndAction::Move | DndAction::Ask) {
+            return false;
+        }
         if let Some(d) = self.st.desk.drag.as_mut() {
             d.native = true;
         }
@@ -102,28 +96,59 @@ impl App {
         true
     }
 
+    /// начать перетаскивание: at — сдвиг картинки от курсора; false — протокола нет или начато касанием
+    pub(crate) fn dnd_send(&mut self, origin: &WlSurface, paths: Vec<PathBuf>, icon: Option<DragIcon>, (dx, dy): (i32, i32), actions: DndAction) -> bool {
+        let (Some(mgr), Some(dev), None) = (&self.dd_mgr, &self.data_dev, self.touch_pt) else { return false };
+        let src = mgr.create_drag_and_drop_source(&self.qh, [URIS, GNOME, TEXT], actions);
+        src.start_drag(dev, origin, icon.as_ref().map(|i| &i.0), self.press_serial);
+        // сдвиг (где за картинку взялись) действует, только когда поверхность уже стала значком перетаскивания
+        self.dnd.icon = icon.and_then(|(surf, pool, buf)| {
+            if surf.version() >= 5 {
+                surf.offset(dx, dy);
+                buf.attach_to(&surf).ok()?;
+            } else {
+                surf.attach(Some(buf.wl_buffer()), dx, dy);
+            }
+            surf.damage_buffer(0, 0, i32::MAX, i32::MAX);
+            surf.commit();
+            Some((surf, pool, buf))
+        });
+        (self.dnd.src, self.dnd.paths) = (Some(src), paths);
+        // отпускание кнопки теперь придёт перетаскиванию, а не курсору
+        self.press = None;
+        true
+    }
+
+    /// картинка под курсором w×h
+    pub(crate) fn dnd_paint(&mut self, w: i32, h: i32, f: impl FnOnce(&mut Ui, &State)) -> Option<DragIcon> {
+        let mut px = vec![0u32; (w * h) as usize];
+        f(&mut Ui { cv: Canvas::new(&mut px, w, h), f: &mut self.res.fonts, ic: &mut self.res.icons, t: self.st.t, zones: vec![], ptr: None, down: false, anim: false, blink: false, tr: crate::i18n::tr }, &self.st);
+        let mut pool = SlotPool::new(px.len() * 4, &self.shm).ok()?;
+        let (buf, mem) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888).ok()?;
+        for (dst, p) in mem.as_chunks_mut::<4>().0.iter_mut().zip(&px) {
+            *dst = p.to_le_bytes();
+        }
+        Some((self.compositor.create_surface(&self.qh), pool, buf))
+    }
+
     /// картинка группы: значки на своих местах относительно друг друга; R — где она стоит на столе
-    fn dnd_icon(&mut self, dr: &DeskDrag) -> Option<(WlSurface, SlotPool, Buffer, R)> {
+    fn dnd_icon(&mut self, dr: &DeskDrag) -> Option<(DragIcon, R)> {
         let g = self.desk_grid();
         let d = &self.st.desk;
         let tiles: Vec<_> = dr.keys.iter().filter_map(|k| Some((d.item(k)?.clone(), g.rect(*d.placed.get(k)?)))).collect();
         let (x0, y0) = (tiles.iter().map(|t| t.1.x).min()?, tiles.iter().map(|t| t.1.y).min()?);
         let r = R::new(x0, y0, tiles.iter().map(|t| t.1.right()).max()? - x0, tiles.iter().map(|t| t.1.bottom()).max()? - y0);
-        let mut px = vec![0u32; (r.w * r.h) as usize];
-        let mut ui = crate::ui::Ui { cv: Canvas::new(&mut px, r.w, r.h), f: &mut self.res.fonts, ic: &mut self.res.icons, t: self.st.t, zones: vec![], ptr: None, down: false, anim: false, blink: false, tr: crate::i18n::tr };
-        for (it, c) in &tiles {
-            crate::desktop::draw_tile(&mut ui, &self.st, it, R::new(c.x - x0, c.y - y0, c.w, c.h), 0.9, false, false);
-        }
-        let mut pool = SlotPool::new(px.len() * 4, &self.shm).ok()?;
-        let (buf, mem) = pool.create_buffer(r.w, r.h, r.w * 4, wl_shm::Format::Argb8888).ok()?;
-        for (dst, p) in mem.as_chunks_mut::<4>().0.iter_mut().zip(&px) {
-            *dst = p.to_le_bytes();
-        }
-        Some((self.compositor.create_surface(&self.qh), pool, buf, r))
+        let icon = self.dnd_paint(r.w, r.h, |ui, st| {
+            for (it, c) in &tiles {
+                crate::desktop::draw_tile(ui, st, it, R::new(c.x - x0, c.y - y0, c.w, c.h), 0.9, false, false);
+            }
+        })?;
+        Some((icon, r))
     }
 
     /// своё перетаскивание кончилось: брошено, отменено или композитор его не начал
     pub fn dnd_out_done(&mut self) {
+        self.dnd.shelf = false;
         if self.dnd.src.take().is_some() {
             if let Some((surf, ..)) = self.dnd.icon.take() {
                 surf.destroy();
@@ -150,6 +175,7 @@ impl App {
                 self.mark(sid);
                 self.dock_target(sid, x, y).is_some()
             }
+            Some(SKind::Bar | SKind::Shelf) => self.shelf_over(sid, x, y),
             _ => false,
         }
     }
@@ -166,6 +192,7 @@ impl App {
         match at {
             DropAt::Item(k) => self.desk_drop_on(&k, files, mv),
             DropAt::Trash => self.desk_trash(files),
+            DropAt::Shelf => self.shelf_take(files),
             DropAt::App(id) => {
                 if let Some(a) = self.st.apps.iter().find(|a| a.id == id).filter(|_| !files.is_empty()) {
                     self.open_files_with(&a.exec, a.terminal, &files);
@@ -242,6 +269,7 @@ impl DataDeviceHandler for App {
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         if self.dnd.offer.as_ref().is_some_and(|o| !o.dropped) {
             self.dnd.offer = None;
+            self.shelf_left();
         }
         if self.ptr.take().is_some_and(|p| matches!(self.surf_kind(p.0), Some(SKind::Dock | SKind::DockEdge))) {
             self.dock_hover(false);
@@ -271,7 +299,7 @@ impl DataDeviceHandler for App {
         let chosen = offer.inner().version() < 3 || !offer.selected_action.is_empty();
         let at = match kind {
             _ if !chosen => None,
-            Some((_, SKind::Desktop)) if own => {
+            Some((_, SKind::Desktop)) if own && !self.dnd.shelf => {
                 self.desktop_drag_end();
                 offer.finish();
                 return offer.destroy();
@@ -281,13 +309,18 @@ impl DataDeviceHandler for App {
                 drop_target(&self.st, g, &d).map_or_else(|| DropAt::Cell(g.cell_at(d.at.0, d.at.1)), DropAt::Item)
             }),
             Some((sid, SKind::Dock)) => self.dock_target(sid, offer.x, offer.y),
+            Some((_, SKind::Bar | SKind::Shelf)) => Some(DropAt::Shelf),
             _ => None,
         };
         self.dirty(&SKind::Desktop);
-        let Some(at) = at else { return offer.destroy() };
+        let Some(at) = at else {
+            self.shelf_left();
+            return offer.destroy();
+        };
         if own {
             let paths = self.dnd.paths.clone();
-            self.desk_dropped(paths, at, true);
+            // с полки файлы только копируют: она их лишь держит
+            self.desk_dropped(paths, at, !self.dnd.shelf);
             offer.finish();
             return offer.destroy();
         }
@@ -308,12 +341,15 @@ impl App {
     /// сказать источнику, примем ли груз в этой точке и как
     fn dnd_at(&mut self, s: &WlSurface, x: f64, y: f64) {
         let ok = self.dnd_over(s, x, y);
-        let desk = self.surf_of(s).and_then(|sid| self.surf_kind(sid)) == Some(SKind::Desktop);
+        let kind = self.surf_of(s).and_then(|sid| self.surf_kind(sid));
+        let desk = kind == Some(SKind::Desktop);
         let Some(o) = &self.dnd.offer else { return };
         o.accept_mime_type(o.serial, ok.then(|| URIS.to_string()));
         // свои — переносом, чужие — копией (с Shift композитор выберет перенос)
         let want = if self.dnd.src.is_some() && desk { DndAction::Move } else { DndAction::Copy };
-        o.set_actions(if ok { DndAction::Copy | DndAction::Move } else { DndAction::empty() }, if ok { want } else { DndAction::empty() });
+        // полка исходное не трогает: только копия, чтобы программа не стёрла файл у себя
+        let can = if matches!(kind, Some(SKind::Bar | SKind::Shelf)) { DndAction::Copy } else { DndAction::Copy | DndAction::Move };
+        o.set_actions(if ok { can } else { DndAction::empty() }, if ok { want } else { DndAction::empty() });
     }
 }
 

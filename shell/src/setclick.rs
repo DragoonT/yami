@@ -258,6 +258,15 @@ impl App {
                     "privacy_mic" => s.privacy_mic = !s.privacy_mic,
                     "privacy_cam" => s.privacy_cam = !s.privacy_cam,
                     "rec_bar" => s.rec_bar = !s.rec_bar,
+                    "shelf_on" => s.shelf_on = !s.shelf_on,
+                    "shelf_now" => s.shelf_now = !s.shelf_now,
+                    "shelf_strip" => s.shelf_strip = !s.shelf_strip,
+                    "shelf_mute" => s.shelf_mute = !s.shelf_mute,
+                    "shelf_trash" => s.shelf_trash = !s.shelf_trash,
+                    "shelf_copy" => s.shelf_copy = !s.shelf_copy,
+                    "shelf_keep" => s.shelf_keep = !s.shelf_keep,
+
+                    "shelf_notify" => s.shelf_notify = !s.shelf_notify,
                     "privacy_screen" => s.privacy_screen = !s.privacy_screen,
                     "clock_date" => s.clock_date = !s.clock_date,
                     "dnd" => s.dnd = !s.dnd,
@@ -709,6 +718,7 @@ impl App {
                 }
                 k if self.win_look_cycle(k) => {}
                 k if (k.starts_with("rec_") || k.starts_with("gif_")) && self.rec_cycle(k) => {}
+                k if k.starts_with("shelf_") && self.shelf_cycle(k) => {}
                 "cast_apply" => {
                     let p = self.st.cast_field.text.trim().to_string();
                     self.st.set.cast_hide = p;
@@ -917,6 +927,10 @@ impl App {
                 if *k == "rec_dir" && self.st.rec_field.text.is_empty() {
                     let p = self.st.shot_cfg.rec_dir.clone();
                     self.st.rec_field.set(&p);
+                }
+                if *k == "shelf_dir" && self.st.shelf_field.text.is_empty() {
+                    let p = self.st.set.shelf_dir.clone();
+                    self.st.shelf_field.set(&p);
                 }
                 if *k == "wall" && self.st.wall_field.text.is_empty() {
                     let p = self.st.set.wallpaper.clone();

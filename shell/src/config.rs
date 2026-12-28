@@ -545,6 +545,40 @@ pub struct Settings {
     pub privacy_screen: bool,
     /// огонёк и время записи экрана в баре (recmod.rs)
     pub rec_bar: bool,
+    /// полка файлов (shelf.rs): файл, брошенный на бар, сжимается или меняет формат
+    pub shelf_on: bool,
+    /// во что превращать: по виду файла и всё остальное
+    pub shelf_image: String,
+    pub shelf_video: String,
+    pub shelf_audio: String,
+    pub shelf_pack: String,
+    /// small | normal | high
+    pub shelf_quality: String,
+    /// quiet | normal | full: сколько ядер занимать
+    pub shelf_power: String,
+    /// длинная сторона картинки, высота видео, ширина гифки; 0 — как есть
+    pub shelf_side: i32,
+    pub shelf_height: i32,
+    pub shelf_gif_w: i32,
+    pub shelf_gif_fps: i32,
+    /// уложить видео в столько мегабайт; 0 — не важно
+    pub shelf_fit: i32,
+    /// выбросить место, камеру и автора
+    pub shelf_strip: bool,
+    pub shelf_mute: bool,
+    /// папка для готового; пусто — рядом с исходным
+    pub shelf_dir: String,
+    /// исходное — в корзину, когда новое готово
+    pub shelf_trash: bool,
+    pub shelf_copy: bool,
+    /// без карточки: бросил — сразу за дело
+    pub shelf_now: bool,
+    /// выбранное на карточке становится обычным
+    pub shelf_keep: bool,
+    /// сколько секунд файлы ждут в убранной полке, 0 — пока не уберут
+    pub shelf_hold: i32,
+    /// сообщить, что готово, если полка убрана
+    pub shelf_notify: bool,
     /// чужие программы, которые recolor красит по палитре (THEME_APPS; настройки → цвет → программы,
     /// установщик); выключенную yami не трогает. До 2.7 — appThemes: foot, cava, starship сверх остальных
     pub theme_apps: Vec<String>,
@@ -1117,6 +1151,27 @@ impl Default for Settings {
             privacy_cam: true,
             privacy_screen: true,
             rec_bar: true,
+            shelf_on: true,
+            shelf_image: "webp".into(),
+            shelf_video: "mp4".into(),
+            shelf_audio: "opus".into(),
+            shelf_pack: "zip".into(),
+            shelf_quality: "normal".into(),
+            shelf_power: "normal".into(),
+            shelf_side: 0,
+            shelf_height: 0,
+            shelf_gif_w: 640,
+            shelf_gif_fps: 15,
+            shelf_fit: 0,
+            shelf_strip: true,
+            shelf_mute: false,
+            shelf_dir: String::new(),
+            shelf_trash: false,
+            shelf_copy: false,
+            shelf_now: false,
+            shelf_keep: false,
+            shelf_hold: 60,
+            shelf_notify: true,
             theme_apps: Vec::new(),
             clock_seconds: false,
             clock_date: true,
@@ -1446,6 +1501,7 @@ impl Settings {
         for f in [&mut self.icon_theme, &mut self.cursor] {
             name(f);
         }
+        crate::shelf::sanitize(self);
         if !matches!(self.icon_tone.as_str(), "" | "duo" | "mono") && crate::theme::parse_hex(&self.icon_tone).is_none() {
             self.icon_tone.clear();
         }

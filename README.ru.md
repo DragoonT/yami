@@ -106,6 +106,9 @@ https://github.com/user-attachments/assets/e7c01a41-5232-4f42-9911-38327eb6297a
 - **Запись экрана.** `Shift+Print`, выделить область — и она пишется в mp4, webm или гифку; ещё раз — файл готов и уже
   в буфере. Звук системы и микрофон, пауза, отсчёт, время в баре. Сжимает видеокарта, если умеет, а неподвижный
   экран не стоит ничего.
+- **Полка для файлов.** Потяни файл на бар: бар стечёт к нему, возьмёт его и предложит форматы каплями.
+  Выбрал — готово: картинки, видео, звук, архивы, до нужного размера и без места съёмки и камеры внутри. Готовое
+  бери прямо с полки, или пусть подождёт в баре. Идея — из [Hikari](https://github.com/wioletowa/Hikari).
 - **yami-files.** Файловый менеджер в тех же пикселях: вкладки, две панели, значки и список,
   места в своём порядке (перетащить, скрыть, свернуть), устройства, которые подключаются сами, как
   только их вставили (диски и карты через udisks2, зашифрованные — по паролю, телефоны и камеры по MTP/PTP, iPhone), сеть (smb, sftp,
@@ -521,7 +524,7 @@ yami-shell binds list                  # клавиши: id, сочетание,
   [docs/CONFIG.ru.md](docs/CONFIG.ru.md#hyprland-sway-и-другие-композиторы).
 - **IPC**: `yami-shell msg <команда>`, где команда — `launcher`, `launcher ТЕКСТ` (с уже набранным текстом; `?`, `/` и `>` тоже), `clipboard`, `power`, `settings`,
   `lock`, `bar`, `stacking`, `minimize`, `restore`, `edit`, `reload`, `restart`, `quit`, `settings ВКЛАДКА`, `profile`
-  (следующий профиль питания), `popup cal|sound|media|net|bt|sys|profile|tray|phone|bright|control`, `control` (центр управления), `bright up|down|+N|-N|N` (экран ноутбука, иначе монитор с фокусом по DDC/CI), `screenshot [area|window|screen]`, `record [area|window|screen] [mp4|webm|gif]` (ещё раз — стоп), `record stop|pause|cancel`,
+  (следующий профиль питания), `popup cal|sound|media|net|bt|sys|profile|tray|phone|bright|control`, `control` (центр управления), `bright up|down|+N|-N|N` (экран ноутбука, иначе монитор с фокусом по DDC/CI), `screenshot [area|window|screen]`, `record [area|window|screen] [mp4|webm|gif]` (ещё раз — стоп), `record stop|pause|cancel`, `shelf [ФАЙЛ…]`,
   `walls` (выбор обоев), `wallpaper [ПУТЬ]` (без пути — пиксельные обои из палитры), `curtain [on|off]` (шторка для трансляций), `cast-hide` (щелчок по окну: его программа чёрная в трансляциях или снова видна), `night` (ночной свет вкл/выкл),
   `media play-pause|next|previous|player` (плееру, что показан в баре; `player` переключает на следующий, как клик по его имени в окне музыки).
 - **yami-files**: `~/.config/yami/files.json` (или ≡ → настройки). `yami-files --pick open|save|dir …`

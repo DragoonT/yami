@@ -73,6 +73,8 @@ pub enum SKind {
     WallObj,
     /// рабочий стол DE: файлы, папки и ярлыки ~/Desktop (desktop.rs)
     Desktop,
+    /// полка файлов: жидкость из бара (shelf.rs)
+    Shelf,
     /// поле нового имени значка (desktop.rs): поверх всего и с клавиатурой сразу
     DeskName,
     Bar,
@@ -313,6 +315,11 @@ pub enum Msg {
     /// файлы из буфера и перетаскивания (dnd.rs)
     DeskPasted(Vec<std::path::PathBuf>, std::path::PathBuf, bool, Option<(i32, i32)>),
     DeskDropped(Vec<std::path::PathBuf>, crate::dnd::DropAt, bool),
+    /// полка (shelf.rs): выбраны файлы, известен их вес, готова картинка, дело сделано; число — номер захода
+    ShelfFiles(Vec<std::path::PathBuf>),
+    ShelfWeighed(u64, Vec<(std::path::PathBuf, u64)>),
+    ShelfThumb(u64, std::path::PathBuf, crate::gfx::Img),
+    ShelfDone(u64, Box<crate::squeeze::Done>, Duration),
     /// история батареи загружена в фоне (bathist.rs)
     BatHist(Vec<crate::bathist::BatSample>),
 }
@@ -546,6 +553,10 @@ pub struct State {
     /// папка записей и идущая запись экрана (recmod.rs)
     pub rec_field: Field,
     pub rec: Option<crate::recmod::Rec>,
+    /// файлы на полке, жидкость, что течёт к ней из бара (liquid.rs), и папка для готового (shelf.rs)
+    pub shelf: Option<crate::shelf::Shelf>,
+    pub liquid: Option<crate::liquid::Liquid>,
+    pub shelf_field: Field,
     pub float_field: Field,
     pub cast_field: Field,
     pub solid_field: Field,
@@ -611,6 +622,8 @@ pub struct App {
     /// когда отдать ядру код, который больше не исполняется (yami_px::shed_code): через 30 с после
     /// старта и после закрытия настроек или выбора обоев (их код велик, а нужен изредка)
     pub(crate) shed_at: Option<Instant>,
+    /// номер последнего захода полки (shelf.rs)
+    pub(crate) shelf_run: u64,
     /// нить сна ждёт здесь «заперто», чтобы отпустить сон (sleep.rs)
     pub(crate) sleep_ack: Option<std::sync::mpsc::Sender<()>>,
     /// открытый fd блокировки сна/простоя logind для caffeine (#52)
@@ -884,6 +897,9 @@ impl State {
             shot_field: Field::default(),
             rec_field: Field::default(),
             rec: None,
+            shelf: None,
+            liquid: None,
+            shelf_field: Field::default(),
             float_field: Field::default(),
             cast_field: Field::default(),
             solid_field: Field::default(),
@@ -1001,6 +1017,7 @@ pub fn run() {
         ksi: None,
         frac_mgr,
         shed_at: Some(Instant::now() + Duration::from_secs(30)),
+        shelf_run: 0,
         sleep_ack: None,
         caffeine_fd: None,
         finger_cancel: None,
@@ -1429,6 +1446,7 @@ impl App {
                     SKind::Popup => self.close_popup(),
                     SKind::Menu => self.close_menu(),
                     SKind::EditBar => self.set_editing(false),
+                    SKind::Shelf => self.liquid_gone(),
                     _ => {}
                 }
             }

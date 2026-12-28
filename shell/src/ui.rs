@@ -256,6 +256,11 @@ pub enum Act {
     OpenTab(&'static str),
     /// запись экрана: go, stop, pause (recmod.rs)
     Rec(&'static str),
+    /// полка файлов (shelf.rs): кнопка, выбранный формат, сам файл и крестик на нём
+    Shelf(&'static str),
+    ShelfFmt(&'static str),
+    ShelfTile(usize),
+    ShelfDrop(usize),
     /// остановить трансляцию PipeWire (сеанс niri)
     CastStop(u64),
     /// щелчком по окну спрятать его программу из трансляций (или вернуть)
@@ -324,7 +329,7 @@ pub enum Act {
 
 impl Act {
     pub fn is_drag(&self) -> bool {
-        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::MSize(_) | Act::SBar(_) | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DeskName | Act::DockItem(_))
+        matches!(self, Act::SSlider(..) | Act::VolSlider | Act::CtlVol | Act::CtlBright | Act::Bright(_) | Act::MicSlider | Act::AppVol(_) | Act::MediaSeek | Act::TDrag(_) | Act::TSize(_) | Act::MDrag | Act::MSize(_) | Act::SBar(_) | Act::WDrag(_) | Act::WResize(_) | Act::DispDrag(_) | Act::SModDrag(..) | Act::SModNew(_) | Act::MaskCanvas | Act::DeskItem(_) | Act::DeskBg | Act::DeskName | Act::DockItem(_) | Act::ShelfTile(_))
     }
 }
 

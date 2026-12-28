@@ -96,6 +96,7 @@ impl LayerShellHandler for App {
                     SKind::Popup => self.close_popup(),
                     SKind::Menu => self.close_menu(),
                     SKind::EditBar => self.set_editing(false),
+                    SKind::Shelf => self.liquid_gone(),
                     SKind::DeskName => {
                         self.desk_name_close();
                     }

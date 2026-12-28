@@ -200,6 +200,7 @@ const SYS: &[(&str, &str, &str)] = &[
     ("weather", "погода", "cloudsun"),
     ("pick-color", "пипетка", "dropper"),
     ("record", "запись экрана", "rec"),
+    ("shelf", "сжать или сменить формат файла", "download"),
 ];
 
 fn clip_dir() -> std::path::PathBuf {
@@ -796,6 +797,7 @@ impl App {
             "weather" => self.ipc("popup weather"),
             "pick-color" => self.dropper(),
             "record" => self.rec_cmd("record"),
+            "shelf" => self.shelf_cmd("shelf"),
             _ => {}
         }
     }

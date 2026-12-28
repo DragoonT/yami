@@ -72,6 +72,11 @@ impl App {
             self.destroy(id);
             return;
         }
+        // полка сначала течёт: место поверхности и её вид зависят от шага (shelf.rs)
+        if s.kind == SKind::Shelf && !self.shelf_step(id, &mut s) {
+            self.surfs.insert(id, s);
+            return self.liquid_gone();
+        }
         // Dim/Catcher рисуются 1×1 только при наличии wp_viewporter
         let scaled = matches!(s.kind, SKind::Dim | SKind::Catcher | SKind::Hold) && s.viewport.is_some();
         // обои и объект на них — картинка под физические пиксели: рисуется прямо в буфер, без
@@ -179,7 +184,10 @@ impl App {
                 SKind::WallObj => crate::wallobj::draw(&mut ui, st, bw, bh),
                 SKind::Desktop => crate::desktop::draw(&mut ui, st, &s.output, w, h),
                 SKind::DeskName => crate::desktop::draw_name(&mut ui, st, w),
-                SKind::Bar => crate::bar::draw(&mut ui, st, &s.output, w, h),
+                SKind::Bar => {
+                    crate::bar::draw(&mut ui, st, &s.output, w, h);
+                    crate::shelf::gap(&mut ui, st, &s.output, w, h);
+                }
                 SKind::Dim => {
                     // затемнение цветом фона темы, а не чёрным: стол остаётся виден
                     let a = if matches!(st.modal, Some(crate::app::Modal::Settings | crate::app::Modal::Walls)) { st.set.dim * 0.7 } else { st.set.dim };
@@ -198,6 +206,11 @@ impl App {
                     Some(Modal::MaskEdit) => crate::maskedit::draw(&mut ui, st, w, h),
                     None => {}
                 },
+                SKind::Shelf => {
+                    crate::shelf::draw(&mut ui, st);
+                    // вокруг жидкости и между каплями мышь проходит в окно под ней
+                    s.input = st.liquid.as_ref().map(|l| l.hits());
+                }
                 SKind::Popup => crate::popups::draw(&mut ui, st, w, h),
                 SKind::Menu => crate::menu::draw(&mut ui, st, w, h),
                 SKind::Notifs => crate::notif::draw(&mut ui, st, w, h),

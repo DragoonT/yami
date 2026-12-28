@@ -16,6 +16,8 @@ macro_rules! eprintln {
 #[macro_use(log_debug, log_error, log_info, log_warn)]
 extern crate yami_px;
 
+mod liquid;
+mod shelf;
 mod agents;
 mod animtab;
 mod app;
@@ -56,6 +58,8 @@ mod dnd;
 mod dirs;
 mod doctor;
 mod dock;
+mod squeeze;
+mod jail;
 mod dockset;
 mod fileops;
 mod dropper;

@@ -112,6 +112,7 @@ fn split_conf() -> i32 {
                 || k.starts_with("finger")
                 || k.starts_with("osd")
                 || k.starts_with("notif")
+                || k.starts_with("shelf")
                 || k.starts_with("night")
                 || k.starts_with("weather")
                 || k.starts_with("game")

@@ -413,6 +413,51 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// гладкая фигура по полю расстояний: f — значения в узлах сетки с шагом cell от угла (x0, y0), n узлов
+    /// в строке, внутри меньше нуля. Край сглажен в физических пикселях, кайма line шириной stroke лежит с
+    /// внутренней стороны. Точки считаются только в клетках, через которые проходит край
+    pub fn field(&mut self, (x0, y0): (i32, i32), (cell, n): (i32, usize), f: &[f32], fill: C, line: C, stroke: f32) {
+        if n < 2 || cell <= 0 {
+            return;
+        }
+        let k = self.scale();
+        let (inner, edge) = (self.eff(fill), self.eff(line));
+        let cl = self.mr(self.clip);
+        for (j, two) in f.windows(2 * n).step_by(n).enumerate() {
+            let (a, b) = two.split_at(n);
+            let y = y0 + self.oy + j as i32 * cell;
+            let mut run: Option<i32> = None;
+            for i in 0..n {
+                let x = x0 + self.ox + i as i32 * cell;
+                let q = if i + 1 < n { [a[i], a[i + 1], b[i], b[i + 1]] } else { [f32::MAX; 4] };
+                let hi = q.iter().fold(f32::MIN, |m, v| m.max(*v)) * k;
+                if hi < -(stroke * k + 1.0) {
+                    run.get_or_insert(x);
+                    continue;
+                }
+                if let Some(s) = run.take() {
+                    self.paint_in(self.mr(R::new(s, y, x - s, cell)), inner);
+                }
+                if q.iter().fold(f32::MAX, |m, v| m.min(*v)) * k > 0.5 {
+                    continue;
+                }
+                let r = self.mr(R::new(x, y, cell, cell)).inter(&cl);
+                let step = 1.0 / (cell as f32 * k);
+                for py in r.y..r.bottom() {
+                    let v = ((py as f32 + 0.5) / k - y as f32) * k * step;
+                    let (l, m) = (q[0] + (q[2] - q[0]) * v, q[1] + (q[3] - q[1]) * v);
+                    for px in r.x..r.right() {
+                        let u = ((px as f32 + 0.5) / k - x as f32) * k * step;
+                        let d = (l + (m - l) * u) * k;
+                        let cover = (0.5 - d).clamp(0.0, 1.0);
+                        let core = (0.5 - d - stroke * k).clamp(0.0, 1.0);
+                        self.dot(&cl, px, py, mix2(inner, core, edge, cover - core));
+                    }
+                }
+            }
+        }
+    }
+
     /// отражение одной точки: столбец x, из строки sy в строку dy (координаты буфера), ярче пола — с долей k
     pub fn mirror(&mut self, x: i32, dy: i32, sy: i32, k: f32) {
         let (to, from) = (self.mr(R::new(x, dy, 1, 1)), self.mr(R::new(x, sy, 1, 1)));
@@ -2015,6 +2060,12 @@ pub fn upscale(src: &[u32], w: i32, h: i32, dst: &mut [u32], pw: i32, ph: i32) {
             dst[out + x] = row[sx];
         }
     }
+}
+
+/// два слоя рядом внутри одной точки: доли a и b их предумноженных цветов
+fn mix2(p: u32, a: f32, q: u32, b: f32) -> u32 {
+    let ch = |s: u32| (((p >> s & 255) as f32 * a + (q >> s & 255) as f32 * b).round() as u32).min(255) << s;
+    ch(24) | ch(16) | ch(8) | ch(0)
 }
 
 /// соседи точки i из m на ряду из n и доля правого (0–256)

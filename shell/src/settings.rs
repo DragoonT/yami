@@ -162,6 +162,14 @@ pub const GROUPS: &[(&str, &[Page])] = &[
                 ],
             },
             Page {
+                id: "files",
+                name: "файлы",
+                icon: "folder",
+                tabs: &[
+                    tab("shelf", "полка", "download", "полка файлы сжать сжатие конвертер формат архив webp avif mp4 gif zip перетащить бросить капли shelf tray file compress convert format archive pack drop drag comprimir converter formato arquivo arrastar soltar", crate::shelf::tab), // i18n-ok
+                ],
+            },
+            Page {
                 id: "games",
                 name: "игры",
                 icon: "gamepad",
@@ -812,6 +820,8 @@ impl App {
                         self.settings_click(&Act::SCycle("shot_dir_apply"));
                     } else if f == "rec_dir" {
                         self.settings_click(&Act::SCycle("rec_dir_apply"));
+                    } else if f == "shelf_dir" {
+                        self.settings_click(&Act::SCycle("shelf_dir_apply"));
                     } else if f == "game_apps" {
                         self.settings_click(&Act::SCycle("game_apply"));
                     } else if f == "night_geo" {
@@ -870,6 +880,7 @@ impl App {
                         "hex" => &mut self.st.hex,
                         "shot_dir" => &mut self.st.shot_field,
                         "rec_dir" => &mut self.st.rec_field,
+                        "shelf_dir" => &mut self.st.shelf_field,
                         "float_apps" => &mut self.st.float_field,
                         "cast_hide" => &mut self.st.cast_field,
                         "solid_apps" => &mut self.st.solid_field,

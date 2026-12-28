@@ -183,7 +183,7 @@ impl App {
                         }
                         self.on_drag(x, y);
                         // значок дока до первого сдвига — просто нажатая кнопка
-                        if !matches!(z.act, Act::DockItem(_) | Act::DeskItem(_) | Act::DeskBg) {
+                        if !matches!(z.act, Act::DockItem(_) | Act::DeskItem(_) | Act::DeskBg | Act::ShelfTile(_)) {
                             match z.act {
                                 Act::MSize(_) | Act::SBar(_) => self.zone_cursor(Some(&z)),
                                 Act::TSize(_) | Act::WResize(_) => self.set_cursor(Cur::Resize),
@@ -223,8 +223,8 @@ impl App {
                         }
                     }
                     let z = self.zone_at(sid, x, y);
-                    // значок дока под волной меняет размер между нажатием и отпусканием
-                    let live = matches!(p.act, Act::DockItem(_) | Act::DockLauncher | Act::DockTrash | Act::DockBg | Act::DeskItem(_));
+                    // значок дока под волной и капли полки двигаются между нажатием и отпусканием
+                    let live = matches!(p.act, Act::DockItem(_) | Act::DockLauncher | Act::DockTrash | Act::DockBg | Act::DeskItem(_)) || self.surf_kind(sid) == Some(SKind::Shelf);
                     if z.is_some_and(|z| z.act == p.act && (live || z.r == p.zone)) && p.button == button {
                         let double = matches!(&self.last_click, Some((a, t)) if *a == p.act && t.elapsed() < Duration::from_millis(350));
                         self.last_click = Some((p.act.clone(), Instant::now()));
@@ -450,6 +450,12 @@ impl App {
                 }
                 return;
             }
+            Act::ShelfTile(i) => {
+                if p.moved && self.dnd.offer.is_none() {
+                    self.shelf_drag(i);
+                }
+                return;
+            }
             Act::DeskBg => {
                 if moved {
                     self.desk_band(from, x, y);
@@ -657,6 +663,11 @@ impl App {
             Some(SKind::Widget(_)) => self.widget_key(e),
             Some(SKind::Desktop) => self.desktop_key(e),
             Some(SKind::DeskName) => self.desk_name_key(e),
+            Some(SKind::Shelf) => match e.keysym {
+                Keysym::Escape => self.shelf_op("esc"),
+                Keysym::Return | Keysym::KP_Enter => self.shelf_op("enter"),
+                _ => {}
+            },
             Some(SKind::EditBar) => {
                 if matches!(e.keysym, Keysym::Escape | Keysym::Return) {
                     self.set_editing(false);

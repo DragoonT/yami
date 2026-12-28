@@ -324,6 +324,10 @@ impl App {
             Msg::DeskDone(d) => self.desk_done(d),
             Msg::DeskPasted(files, dir, cut, cell) => self.desk_pasted(files, dir, cut, cell),
             Msg::DeskDropped(files, at, mv) => self.desk_dropped(files, at, mv),
+            Msg::ShelfFiles(files) => self.shelf_take(files),
+            Msg::ShelfWeighed(run, l) => self.shelf_weighed(run, l),
+            Msg::ShelfThumb(run, p, m) => self.shelf_thumb(run, p, m),
+            Msg::ShelfDone(run, d, took) => self.shelf_done(run, *d, took),
             Msg::BatHist(samples) => {
                 self.st.bat_hist.merge_loaded(samples);
                 if self.st.popup_is("profile") {

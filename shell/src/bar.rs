@@ -16,6 +16,19 @@ const H: i32 = BAR_H;
 /// тень плашки бара (плавает или уже экрана), px
 pub const SHADE: i32 = 3;
 
+/// сама плашка бара на мониторе
+pub fn rect(s: &Settings, (ow, oh): (i32, i32)) -> R {
+    let (m, side, th) = geo(s, if vert(s) { oh } else { ow });
+    // плашка рисуется в начале поверхности, тень (th - H) — после неё: справа и снизу
+    let sh = th - H;
+    match s.bar_pos.as_str() {
+        "bottom" => R::new(side, oh - m - th, ow - 2 * side - sh, H),
+        "left" => R::new(m, side, H, oh - 2 * side - sh),
+        "right" => R::new(ow - m - th, side, H, oh - 2 * side - sh),
+        _ => R::new(side, m, ow - 2 * side - sh, H),
+    }
+}
+
 /// где бар на мониторе длиной ow вдоль своего края (ширина у верхнего и нижнего, высота у бокового):
 /// (отступ от своего края, отступ по бокам, толщина поверхности).
 /// Якорь — свой край (bar_pos) и оба соседних, длина — отступами по бокам: так бар остаётся первым у niri и не
@@ -119,6 +132,10 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     let rec = crate::recmod::MODULE.to_string();
     if st.rec.is_some() && set.rec_bar {
         vr.insert(0, &rec);
+    }
+    let shelf = crate::shelf::MODULE.to_string();
+    if crate::shelf::in_bar(st) {
+        vr.insert(0, &shelf);
     }
     // окна стола (#28) — модуль как все, в любой группе: своя ширина по числу окон, а когда места
     // не хватает, сжимается он один (кнопки уже, заголовки короче). Достаётся первой группе с ним
@@ -368,6 +385,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             w
         }
         crate::recmod::MODULE => crate::recmod::bar(ui, st, x, H, measure),
+        crate::shelf::MODULE => crate::shelf::bar(ui, st, x, H, measure),
         "privacy" => crate::privacy::bar(ui, st, x, H, measure),
         "bt" => {
             if !st.bt.present {
@@ -751,6 +769,10 @@ fn draw_v(ui: &mut Ui, st: &State, out: &str, h: i32) {
     if st.rec.is_some() && set.rec_bar {
         vr.insert(0, &rec);
     }
+    let shelf = crate::shelf::MODULE.to_string();
+    if crate::shelf::in_bar(st) {
+        vr.insert(0, &shelf);
+    }
     // окна стола сжимаются, как у верхнего бара: сначала все группы без них, остаток — им
     let has = |l: &[&String]| l.iter().any(|m| m.as_str() == "tasks");
     let at = if has(&vl) { 0 } else if has(&vc) { 1 } else if has(&vr) { 2 } else { 3 };
@@ -975,6 +997,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             30
         }
         crate::recmod::MODULE => crate::recmod::vbar(ui, st, x0, W, y, measure),
+        crate::shelf::MODULE => crate::shelf::vbar(ui, st, x0, W, y, measure),
         "privacy" => crate::privacy::vbar(ui, st, x0, W, y, measure),
         "bt" => {
             if !st.bt.present {
@@ -1467,17 +1490,7 @@ impl App {
         if self.st.bar_hidden || !self.bar_on(out) {
             return None;
         }
-        let (ow, oh) = self.output_size(out);
-        let s = &self.st.set;
-        let (m, side, th) = geo(s, if vert(s) { oh } else { ow });
-        // плашка рисуется в начале поверхности, тень (th - H) — после неё: справа и снизу
-        let sh = th - H;
-        Some(match s.bar_pos.as_str() {
-            "bottom" => R::new(side, oh - m - th, ow - 2 * side - sh, H),
-            "left" => R::new(m, side, H, oh - 2 * side - sh),
-            "right" => R::new(ow - m - th, side, H, oh - 2 * side - sh),
-            _ => R::new(side, m, ow - 2 * side - sh, H),
-        })
+        Some(rect(&self.st.set, self.output_size(out)))
     }
 }
 

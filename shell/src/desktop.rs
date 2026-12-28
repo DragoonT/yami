@@ -453,7 +453,7 @@ fn watch(dir: PathBuf, tx: calloop::channel::Sender<Msg>) -> Option<std::io::Pip
 }
 
 /// картинка крупными точками: каждая клетка n×n — среднее своих пикселей
-fn blocks(img: &Img, n: i32) -> Img {
+pub(crate) fn blocks(img: &Img, n: i32) -> Img {
     let (w, h) = (img.w / n * n, img.h / n * n);
     let mut px = vec![0u32; (w * h) as usize];
     for y in (0..h).step_by(n as usize) {

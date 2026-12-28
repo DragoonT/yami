@@ -342,7 +342,7 @@ impl App {
                 let (_, x, y, _) = self.dock_origin(sid);
                 (x, y)
             }
-            SKind::Popup | SKind::Menu | SKind::Widget(_) => s.margin,
+            SKind::Popup | SKind::Menu | SKind::Widget(_) | SKind::Shelf => s.margin,
             _ => return None,
         })
     }

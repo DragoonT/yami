@@ -275,6 +275,8 @@ impl crate::app::App {
             c if c == "record" || c.starts_with("record ") => self.rec_cmd(c),
             // говорит сам yami-shot: запись началась, встала или кончилась
             "recording" => self.rec_changed(),
+            // полка: адреса file:// через пробел, без них — показать её или убрать (shelf.rs)
+            c if c == "shelf" || c.starts_with("shelf ") => self.shelf_cmd(c),
             // следующий профиль питания (для хоткея)
             "profile" => self.prof_step(1),
             // яркость (клавиши XF86MonBrightness*): подсветка ноутбука или мониторы по DDC/CI (#38)

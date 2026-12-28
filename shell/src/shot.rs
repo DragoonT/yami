@@ -24,6 +24,9 @@ const TARGETS: &[&str] = &[
     "bar:rec",
     "bar:rec-pause",
     "bar:rec-left",
+    "bar:shelf",
+    "bar:shelf-left",
+
     "bar:float",
     "bar:islands",
     "bar:compact",
@@ -109,6 +112,23 @@ const TARGETS: &[&str] = &[
     "popup:sys",
     "popup:profile",
     "popup:tray",
+    "shelf",
+    "shelf:over",
+    "shelf:empty",
+    "shelf:one",
+    "shelf:pack",
+    "shelf:detail",
+    "shelf:video",
+    "shelf:gif",
+    "shelf:work",
+    "shelf:done",
+    "shelf:many",
+    "shelf:fail",
+    "shelf:shelf-left",
+    "shelf:video-right",
+    "shelf:done-bottom",
+    "shelf:shelf-strip",
+    "shelf:shelf-islands",
     "popup:phone",
     "popup:phone-pair",
     "popup:phone-new",
@@ -163,6 +183,7 @@ const TARGETS: &[&str] = &[
     "osd:layout",
     "settings:shots",
     "settings:record",
+    "settings:shelf",
     "settings:windows",
     "settings:input",
     "settings:dock",
@@ -324,7 +345,13 @@ pub fn run(args: &[String]) -> i32 {
     let (mut bad, mut loose, mut io_err) = (0, 0, 0);
     for t in &targets {
         let path = out.join(format!("{}.png", t.replace(':', "-")));
-        if !shoot(&mut st, &mut res, t, &path) {
+        // снимок полки ставит свой бар: следующему — прежние настройки
+        let set = t.starts_with("shelf").then(|| st.set.clone());
+        let shot = shoot(&mut st, &mut res, t, &path);
+        if let Some(s) = set {
+            st.set = s;
+        }
+        if !shot {
             io_err += 1;
         }
         if fit {
@@ -428,6 +455,14 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 st.set.bar_pos = "left".into();
             }
             st.rec = Some(crate::recmod::mock(arg.ends_with("pause")));
+        } else if arg.starts_with("shelf") {
+            // файлы на полке обрабатываются, а сама она убрана; -left — боковой бар
+            st.set.bar_width_pc = 100;
+            if arg.ends_with("left") {
+                st.set.bar_pos = "left".into();
+            }
+            crate::shelf::mock(st, &mut res.fonts, "work", None, (1280, 720));
+            st.liquid = None;
         } else if arg == "privacy" {
             // индикатор приватности: микрофон, камера и показ экрана заняты разом
             st.set.bar_width_pc = 100;
@@ -752,6 +787,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             if arg == "privacy" {
                 mock_privacy(st);
             }
+
             if let Some(v) = arg.strip_prefix("phone") {
                 crate::phone::mock(st, v.trim_start_matches('-'));
             }
@@ -955,6 +991,25 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             mock_maskedit(st, 1280, 720);
             (1280, 720)
         }
+        "shelf" => {
+            // бар и полка вместе, как на мониторе; -left, -right, -bottom, -strip, -islands — какой бар
+            let (what, bar) = arg.split_once('-').unwrap_or((arg, ""));
+            match bar {
+                "left" | "right" | "bottom" => st.set.bar_pos = bar.into(),
+                "strip" => (st.set.bar_float, st.set.bar_islands, st.set.bar_split) = (false, false, false),
+                "islands" => st.set.bar_islands = true,
+                _ => {}
+            }
+            st.set.bar_width_pc = 100;
+            // монитор на снимке маленький: в баре — столько, сколько на такой помещается
+            st.set.bar_left = ["launcher", "sep", "workspaces"].map(str::to_string).to_vec();
+            st.set.bar_center = ["clock"].map(str::to_string).to_vec();
+            st.set.bar_right = ["net", "vol", "sep", "settings", "power"].map(str::to_string).to_vec();
+            let size = if matches!(bar, "left" | "right") { (620, 600) } else { (980, 340) };
+            let b = crate::bar::rect(&st.set, size);
+            crate::shelf::mock(st, &mut res.fonts, what, Some(b), size);
+            size
+        }
         "dock" => {
             mock_dock(st, arg);
             crate::dock::size(st)
@@ -1002,14 +1057,29 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                     ui.cv.ox = if st.set.bar_pos == "right" { w - m - th } else { m };
                     ui.cv.oy = side;
                     crate::bar::draw(&mut ui, st, "", th, h - 2 * side);
+                    crate::shelf::gap(&mut ui, st, "", th, h - 2 * side);
                 } else {
                     let (top, side, sh) = crate::bar::geo(&st.set, w);
                     ui.cv.ox = side;
                     ui.cv.oy = top;
                     crate::bar::draw(&mut ui, st, "", w - 2 * side, sh);
+                    crate::shelf::gap(&mut ui, st, "", w - 2 * side, sh);
                 }
                 ui.cv.ox = 0;
                 ui.cv.oy = 0;
+            }
+            "shelf" => {
+                yami_px::gfx::text_layer();
+                let (b, v) = (crate::bar::rect(&st.set, (w, h)), crate::bar::vert(&st.set));
+                let (_, side, th) = crate::bar::geo(&st.set, if v { h } else { w });
+                let (bw, bh) = if v { (th, h - 2 * side) } else { (w - 2 * side, th) };
+                (ui.cv.ox, ui.cv.oy) = (b.x, b.y);
+                crate::bar::draw(&mut ui, st, "", bw, bh);
+                crate::shelf::gap(&mut ui, st, "", bw, bh);
+                yami_px::gfx::text_layer();
+                (ui.cv.ox, ui.cv.oy) = st.liquid.as_ref().map_or((0, 0), |l| l.at);
+                crate::shelf::draw(&mut ui, st);
+                (ui.cv.ox, ui.cv.oy) = (0, 0);
             }
             "settings" | "welcome" => crate::settings::draw(&mut ui, st, w, h),
             "launcher" | "clipboard" => crate::launcher::draw(&mut ui, st, w, h),

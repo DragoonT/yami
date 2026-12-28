@@ -283,6 +283,12 @@ impl App {
             }
             Act::BtScan => net::bt_scan(&self.st.bt.adapter.clone(), self.tx.clone()),
             Act::BtForget(path) => net::bt_forget(&self.st.bt.adapter.clone(), &path, self.tx.clone(), self.st.bt.clone()),
+            Act::Shelf("show") if button == RMB => self.shelf_op("close"),
+            Act::Shelf(k) => self.shelf_op(k),
+            Act::ShelfTile(i) if button == RMB => self.shelf_remove(i),
+            Act::ShelfTile(i) => self.shelf_open(i),
+            Act::ShelfDrop(i) => self.shelf_remove(i),
+            Act::ShelfFmt(f) => self.shelf_fmt(f),
             Act::Rec(k) => match (k, button) {
                 (_, RMB) if self.st.rec.is_some() => self.rec_cmd("record pause"),
                 ("stop", LMB) => self.rec_cmd("record stop"),

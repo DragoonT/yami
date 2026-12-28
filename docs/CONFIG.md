@@ -313,6 +313,30 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 | `barCenterAlign` | `"center"` | `barCenter` modules: `center` at the middle of the bar (a long left group only pushes them as far as needed), `after-left` right after the left group (the windows of `tasks` sat there before 2.7) |
 | `barPos` | `"top"` | screen edge with the bar: `top`, `bottom`, `left` or `right` (settings → bar → look: click an edge on the screen map). A side bar is a column: the left modules on top, the centre ones in the middle, the right ones at the bottom, each drawn narrow (the clock as hours over minutes, numbers without units, icons instead of labels, windows as icons). Popups, tray and window menus, the OSD, the dock and widgets keep clear of the bar at any edge |
 
+### File shelf
+
+A file dropped on the bar (settings → file shelf; `yami msg shelf FILE…`). Needs ffmpeg for pictures, video and
+sound, bsdtar for archives. The original is never changed: a new file appears next to it, under a free name.
+
+| key | default | what |
+|---|---|---|
+| `shelfOn` | `true` | the bar takes files; off: a file dragged onto it is not accepted |
+| `shelfImage`, `shelfVideo`, `shelfAudio`, `shelfPack` | `webp`, `mp4`, `opus`, `zip` | the format offered first: `webp` `jpg` `png` `avif` `jxl`; `mp4` `webm` `gif` `mp3`; `mp3` `opus` `m4a` `flac` `wav`; `zip` `7z` `tar.zst` `tar.xz` |
+| `shelfQuality` | `normal` | `small`, `normal`, `high` |
+| `shelfPower` | `normal` | how much of the processor the work may take: `quiet` (a quarter of the cores), `normal`, `full` |
+| `shelfSide`, `shelfHeight`, `shelfGifW` | `0`, `0`, `640` | the long side of a picture, the height of a video, the width of a GIF, pixels; `0`: as it is. Nothing is ever enlarged |
+| `shelfGifFps` | `15` | frames a second of a GIF |
+| `shelfFit` | `0` | fit an mp4 into this many megabytes; `0`: any size |
+| `shelfStrip` | `true` | throw away the place, the camera and the author |
+| `shelfMute` | `false` | video without sound |
+| `shelfDir` | `""` | folder of the new files; empty: next to the original |
+| `shelfTrash` | `false` | the original goes to the trash once the new file is ready |
+| `shelfCopy` | `false` | the new file goes to the clipboard |
+| `shelfNow` | `false` | no questions: the work starts as soon as the file is dropped |
+| `shelfKeep` | `false` | what is chosen on the shelf becomes the default |
+| `shelfHold` | `60` | seconds the files wait in the bar after the shelf is hidden; `0`: until you remove them |
+| `shelfNotify` | `true` | a notification when the files are ready and the shelf is hidden |
+
 ### Windows, dock, screenshots, system
 
 | Key | Default | Meaning |

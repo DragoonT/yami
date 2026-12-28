@@ -104,6 +104,9 @@ https://github.com/user-attachments/assets/e7c01a41-5232-4f42-9911-38327eb6297a
 - **Screen recording.** `Shift+Print`, select an area, and it records to mp4, webm or a GIF; press again and the
   file is ready and in the clipboard. Sound of the system and the microphone, pause, countdown, the time in the bar.
   The graphics card compresses when it can, and a still screen costs nothing.
+- **A shelf for files.** Drag a file onto the bar: the bar flows down to it, holds it and offers formats as drops.
+  Pick one and it is done: pictures, video, sound, archives, to a size you set, without the place and the camera inside.
+  Take the result right off the shelf, or let it wait in the bar. The idea comes from [Hikari](https://github.com/wioletowa/Hikari).
 - **yami-files.** A file manager in the same pixels: tabs, split view, icons and details, places
   in your order (drag, hide, fold), devices that mount by themselves when plugged in (drives and
   cards through udisks2, encrypted ones with a password, phones and cameras over MTP/PTP, iPhone), network shares
@@ -515,7 +518,7 @@ yami-shell binds list                  # keybindings: id, keys, action
   what does not: [docs/CONFIG.md](docs/CONFIG.md#hyprland-sway-and-other-compositors).
 - **IPC**: `yami-shell msg <command>`, where the command is one of `launcher`, `launcher TEXT` (with TEXT typed in; `?`, `/` and `>` too), `clipboard`,
   `power`, `settings`, `lock`, `bar`, `stacking`, `minimize`, `restore`, `edit`, `reload`,
-  `restart`, `quit`, `settings TAB`, `profile` (next power profile), `popup cal|sound|media|net|bt|sys|profile|tray|phone|bright|control`, `control` (the control center), `bright up|down|+N|-N|N` (the laptop screen, else the monitor in focus over DDC/CI), `screenshot [area|window|screen]`, `record [area|window|screen] [mp4|webm|gif]` (again: stop), `record stop|pause|cancel`,
+  `restart`, `quit`, `settings TAB`, `profile` (next power profile), `popup cal|sound|media|net|bt|sys|profile|tray|phone|bright|control`, `control` (the control center), `bright up|down|+N|-N|N` (the laptop screen, else the monitor in focus over DDC/CI), `screenshot [area|window|screen]`, `record [area|window|screen] [mp4|webm|gif]` (again: stop), `record stop|pause|cancel`, `shelf [FILE…]`,
   `walls` (the wallpaper picker), `wallpaper [PATH]` (no path: the generated pixel wallpaper), `curtain [on|off]` (privacy curtain), `cast-hide` (click a window: its app turns black in screen sharing, or visible again), `night` (night light on/off),
   `media play-pause|next|previous|player` (to the player the bar shows; `player` switches to the next one, as a click on its name in the music popup does).
 - **yami-files**: `~/.config/yami/files.json` (also from its ≡ menu → settings). `yami-files

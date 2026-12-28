@@ -97,16 +97,13 @@ fn mark(ui: &Ui, r: &Rec, hov: bool) -> (&'static str, crate::gfx::C) {
     }
 }
 
-/// капсула записи в баре: в бегущем ряду видно, что идёт запись и куда жать; на паузе бледнеет
-fn capsule(ui: &mut Ui, r: R, rec: &Rec, hov: bool) {
+/// плашка записи в баре: такая же, как у выбранного окна и кнопки питания; на паузе гаснет
+fn plate(ui: &mut Ui, r: R, rec: &Rec, hov: bool) {
     let t = ui.t;
-    let (fill, line) = match (hov, rec.paused.is_some()) {
-        (true, _) => (t.red, t.ember),
-        (_, true) => (t.surface, t.border),
-        _ => (t.red.alpha(0.22), t.red),
-    };
-    let st = BoxStyle::new(fill, line);
-    if ui.cv.style.smooth { ui.cv.pxbox(r, &st) } else { ui.cv.stepped(r, 2, 4, &st) }
+    let paused = rec.paused.is_some();
+    let fill = if hov { t.red } else if paused { t.surface } else { t.blood };
+    let line = if paused && !hov { t.border } else { crate::gfx::C(0) };
+    ui.cv.pxbox(r, &BoxStyle::new(fill, line).bevel(true).shadow(2));
 }
 
 /// модуль бара: огонёк и время. Щелчок — стоп, правой — пауза
@@ -119,7 +116,7 @@ pub fn bar(ui: &mut Ui, st: &State, x: i32, h: i32, measure: bool) -> i32 {
         let r = R::new(x - 2, 0, w + 4, h - 1);
         let hov = ui.hover(r);
         let ch = (h - 8).clamp(16, 20);
-        capsule(ui, R::new(x, h / 2 - ch / 2, w, ch), rec, hov);
+        plate(ui, R::new(x, h / 2 - ch / 2, w, ch), rec, hov);
         let (icon, c) = mark(ui, rec, hov);
         ui.cv.icon(icon, x + 8, h / 2 - 7, 2, c);
         let t = ui.t;
@@ -135,7 +132,7 @@ pub fn vbar(ui: &mut Ui, st: &State, x: i32, w: i32, y: i32, measure: bool) -> i
     if !measure {
         let r = R::new(x, y - 2, w, 40);
         let hov = ui.hover(r);
-        capsule(ui, R::new(x + 1, y - 1, w - 2, 38), rec, hov);
+        plate(ui, R::new(x + 1, y - 1, w - 2, 38), rec, hov);
         let (icon, c) = mark(ui, rec, hov);
         ui.cv.icon(icon, x + w / 2 - 7, y + 3, 2, c);
         let s = rec.secs();
@@ -280,76 +277,31 @@ fn put(c: &mut ShotCfg, k: &str, v: &str) -> bool {
     ok
 }
 
-/// карточки форматов: значок, имя и чем хорош
-fn formats(ui: &mut Ui, b: R, cur: &str) {
-    let t = ui.t;
-    let n = FORMATS.len() as i32;
-    let w = (b.w - (n - 1) * 10) / n;
-    for (i, (id, about)) in FORMATS.iter().enumerate() {
-        let r = R::new(b.x + i as i32 * (w + 10), b.y, w, b.h);
-        let (on, hov) = (*id == cur, ui.hover(r));
-        let fill = if on { t.red } else if hov { t.surface_hi } else { t.surface };
-        let line = if on { t.ember } else if hov { t.red } else { t.border };
-        let st = BoxStyle::new(fill, line).shadow(if on { 3 } else { 0 });
-        if ui.cv.style.smooth { ui.cv.pxbox(r, &st) } else { ui.cv.stepped(r, 4, 8, &st) }
-        // «mp4 · открывается везде»: имя крупно, остальное под ним
-        let about = crate::i18n::tr(about).to_string();
-        let (name, why) = about.split_once(" · ").unwrap_or((&about, ""));
-        let (big, small) = if on { (t.on_accent, t.on_accent) } else { (t.text_hi, t.text_dim) };
-        ui.cv.icon(["play", "net", "image"][i % 3], r.x + 14, r.y + (r.h - 21) / 2, 3, if on { t.on_accent } else { t.red });
-        let x = r.x + 48;
-        ui.cv.text_in(ui.f, crate::font::px(20), R::new(x, r.y + 7, r.right() - x - 8, 26), &name.to_uppercase(), big);
-        let why = ui.f.elide(PX, why, r.right() - x - 8);
-        ui.cv.text_in(ui.f, PX, R::new(x, r.y + 33, r.right() - x - 8, 20), &why, small);
-        ui.note(&about, "", r);
-        ui.zone(r, Act::SPick("rec_format", id), Cur::Pointer);
+/// кнопки в ряд, как на соседних вкладках: выбранная тёмная. Не уже своей подписи: пока хватает места,
+/// кнопки равны, иначе короткие отдают лишнее длинным
+fn picks(ui: &mut Ui, r: R, key: &'static str, all: &'static [(&'static str, &'static str)], cur: &str) {
+    const GAP: i32 = 6;
+    let n = all.len() as i32;
+    let icon = |v: &str| if key == "rec_sound" { EARS.iter().find(|e| e.0 == v).map_or("", |e| e.1) } else { "" };
+    let need: Vec<i32> = all.iter().map(|(_, name)| ui.f.width(PX, crate::i18n::tr(name)) + 12).collect();
+    let room = r.w - (n - 1) * GAP;
+    let spare = room - need.iter().sum::<i32>();
+    let even = spare < 0 || need.iter().all(|w| *w <= room / n);
+    let mut x = r.x;
+    for (i, (v, name)) in all.iter().enumerate() {
+        let w = if i as i32 == n - 1 { r.right() - x } else if even { room / n } else { need[i] + spare / n };
+        ui.button(R::new(x, r.y, w, r.h), name, icon(v), Tone::Plain, *v == cur, true, Act::SPick(key, v));
+        x += w + GAP;
     }
 }
 
-/// ряд выбора: подпись слева, справа все значения сразу, выбранное — капсулой
+/// ряд выбора: подпись слева, справа все значения сразу
 fn row(ui: &mut Ui, b: R, y: i32, label: &str, key: &'static str, all: &'static [(&'static str, &'static str)], cur: &str) -> i32 {
-    let t = ui.t;
     let lw = 150;
-    ui.text_in(PX, R::new(b.x, y, lw - 8, 30), label, t.text_dim);
-    let r = R::new(b.x + lw, y, b.w - lw, 30);
-    ui.note(label, "", R::new(b.x, y, b.w, 30));
-    ui.cv.pxbox(r, &BoxStyle::new(t.surface, t.border));
-    // кнопка не уже своей подписи: лишнее место делится поровну, короткие отдают его длинным
-    let n = all.len() as i32;
-    let need: Vec<i32> = all.iter().map(|(_, name)| ui.f.width(PX, crate::i18n::tr(name)) + 12).collect();
-    let spare = r.w - 6 - need.iter().sum::<i32>();
-    let even = (r.w - 6) / n;
-    let fits = need.iter().all(|w| *w <= even);
-    let mut x1 = r.x + 3;
-    for (i, (v, name)) in all.iter().enumerate() {
-        let x0 = x1;
-        x1 = if i as i32 == n - 1 {
-            r.right() - 3
-        } else if fits || spare < 0 {
-            r.x + 3 + (r.w - 6) * (i as i32 + 1) / n
-        } else {
-            x0 + need[i] + spare / n
-        };
-        let q = R::new(x0, r.y + 3, x1 - x0, r.h - 6);
-        let (on, hov) = (*v == cur, ui.hover(q));
-        if on || hov {
-            let st = BoxStyle::new(if on { t.red } else { t.surface_hi }, crate::gfx::C(0));
-            if ui.cv.style.smooth { ui.cv.pxbox(q, &st) } else { ui.cv.stepped(q, 2, 4, &st) }
-        }
-        let c = if on { t.on_accent } else if hov { t.text_hi } else { t.text_dim };
-        let icon = if key == "rec_sound" { EARS.iter().find(|e| e.0 == *v).map_or("", |e| e.1) } else { "" };
-        let name = crate::i18n::tr(name).to_string();
-        // значок — если с ним подпись не режется
-        let iw = if icon.is_empty() || ui.f.width(PX, &name) + 30 > q.w { 0 } else { 22 };
-        let name = ui.f.elide(PX, &name, q.w - iw - 6);
-        let x = q.x + (q.w - iw - ui.f.width(PX, &name)) / 2;
-        if iw > 0 {
-            ui.cv.icon(icon, x, q.y + (q.h - 14) / 2, 2, c);
-        }
-        ui.cv.text_in(ui.f, PX, R::new(x + iw, q.y, q.right() - x - iw, q.h), &name, c);
-        ui.zone(q, Act::SPick(key, v), Cur::Pointer);
-    }
-    y + 36
+    ui.note(label, "", R::new(b.x, y, lw - 8, 26));
+    ui.text_in(PX, R::new(b.x, y, lw - 8, 26), label, ui.t.text_dim);
+    picks(ui, R::new(b.x + lw, y, b.w - lw, 26), key, all, cur);
+    y + 32
 }
 
 /// вкладка «запись»
@@ -358,8 +310,8 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let half = (b.w - 20) / 2;
     let (l, r) = (b.x, b.x + half + 20);
     let mut y = title(ui, b.x, b.y, b.w, "что получится");
-    formats(ui, R::new(b.x, y, b.w, 60), &c.rec_format);
-    y += 72;
+    picks(ui, R::new(b.x, y, b.w, 26), "rec_format", FORMATS, &c.rec_format);
+    y += 38;
     if c.rec_format == "gif" {
         y = row(ui, b, y, "кадров", "gif_fps", GIF_FPS, &c.gif_fps.to_string());
         y = row(ui, b, y, "ширина до", "gif_width", GIF_W, &c.gif_width.to_string());
@@ -385,10 +337,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let shown = c.rec_folder().display().to_string().replace(&crate::config::home().to_string_lossy().to_string(), "~");
     ui.field(R::new(b.x, y, b.w - 130, 30), &st.rec_field, &shown, st.field_focus == Some("rec_dir"), false, Act::SField("rec_dir"));
     ui.button(R::new(b.right() - 120, y + 2, 120, 26), "применить", "check", Tone::Primary, false, true, Act::RecDir);
-    y += 46;
+    y += 40;
     let on = st.rec.is_some();
-    ui.button(R::new(l, y, b.w, 30), if on { "остановить запись" } else { "записать область" }, if on { "stop" } else { "rec" }, Tone::Primary, false, true, Act::Rec(if on { "stop" } else { "go" }));
-    y += 44;
+    ui.button(R::new(l, y, half, 26), if on { "остановить запись" } else { "записать область" }, if on { "stop" } else { "rec" }, Tone::Primary, false, true, Act::Rec(if on { "stop" } else { "go" }));
+    y += 40;
     y = title(ui, b.x, y, b.w, "клавиши");
     let t = ui.t;
     for (k, v) in [("shift+print", "запись области, ещё раз — стоп"), ("в оверлее", "r — снимок или запись · enter — весь экран")] {

@@ -14,12 +14,12 @@ idle() { ! [[ -e $XDG_RUNTIME_DIR/yami-shot-rec ]]; }
 "$NEST_DIR/bin/yami-shot" record >"$OUT/record.log" 2>&1 &
 sleep 1.2; move 200 160; sleep 0.1; down; glide 200 160 1000 520; sleep 0.1; up; sleep 0.12; shot record-born
 sleep 0.6; shot record-panel
-click 353 554; sleep 0.06; shot record-slide; sleep 0.4
+click 389 552; sleep 0.06; shot record-slide; sleep 0.4
 check "a click on the panel picks the format" want "\"recFormat\": *\"webm\""
-click 520 554; sleep 0.3; move 783 554; sleep 0.3; shot record-hover
-click 783 554; sleep 1.0; shot record-count; sleep 3.4; shot record-live
+click 570 552; sleep 0.3; move 761 552; sleep 0.3; shot record-hover
+click 761 552; sleep 1.0; shot record-count; sleep 3.4; shot record-live
 check "the bar knows about the recording" test -e "$XDG_RUNTIME_DIR/yami-shot-rec"
-move 612 554; sleep 0.3; shot record-pill
+move 630 554; sleep 0.3; shot record-pill
 click 662 554; sleep 0.15; shot record-save
 check "stop makes the file" till made webm
 check "nothing is left behind" till idle

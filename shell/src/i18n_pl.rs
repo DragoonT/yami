@@ -353,6 +353,7 @@ const PL: &[(&str, &str)] = &[
     ("bar gradient", "gradient paska"),
     ("bar modules", "moduły paska"),
     ("bar on this screen", "pasek na tym ekranie"),
+    ("dock on this screen", "dok na tym ekranie"),
     ("bar popups", "okienka paska"),
     ("bar, dock, windows", "pasek, dok, okna"),
     ("bars", "paski"),

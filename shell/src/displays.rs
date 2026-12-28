@@ -474,6 +474,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     y += 30;
     if o.live && live.len() > 1 {
         ui.toggle(R::new(b.x, y, half, 26), "бар на этом экране", "", bar, Act::Disp("bar"));
+        ui.toggle(R::new(b.x + half + 12, y, half, 26), "док на этом экране", "", st.set.dock_output == o.name, Act::Disp("dock"));
         y += 30;
     }
     // один монитор на двух кабелях: niri видит два экрана рядом
@@ -520,6 +521,11 @@ fn bar_toggle(all: &[String], list: &[String], name: &str) -> Option<Vec<String>
     Some(if all.iter().all(|n| on.contains(n)) { vec![] } else { on })
 }
 
+/// новый dockOutput после щелчка по экрану name: закрепить здесь или вернуть за фокусом
+fn dock_toggle(cur: &str, name: &str) -> String {
+    if cur == name { String::new() } else { name.to_string() }
+}
+
 impl App {
     /// бар на экране i: вкл/выкл. Список хранит экраны с баром; все — пустой список.
     /// Последний бар не убирается: без экранов из списка он и так вернулся бы на все
@@ -530,6 +536,14 @@ impl App {
             self.st.set.bar_outputs = l;
             self.settings_changed();
         }
+    }
+
+    /// док на экране i: закрепить здесь или снова за фокусом
+    fn disp_dock(&mut self, i: usize) {
+        let all = live_names(&self.st.disp.outs);
+        let Some(name) = self.st.disp.outs.get(i).map(|o| o.name.clone()).filter(|n| all.contains(n)) else { return };
+        self.st.set.dock_output = dock_toggle(&self.st.set.dock_output, &name);
+        self.settings_changed();
     }
 
     pub fn disp_open(&mut self) {
@@ -608,6 +622,7 @@ impl App {
                     "revert" => self.disp_revert(),
                     "reset" => self.disp_open(),
                     "bar" => self.disp_bar(i),
+                    "dock" => self.disp_dock(i),
                     _ => {}
                 }
             }
@@ -818,6 +833,15 @@ mod tests {
         assert!(sway_run_of(&c, &v(&["eDP-1", "DP-9"])).starts_with("output eDP-1 disable"));
         // чужая строка в файле командой не станет
         assert_eq!(sway_run_of("exec rm\n# x\noutput a;b disable", &v(&["eDP-1"])), "");
+    }
+
+    #[test]
+    fn dock_screen() {
+        // пусто (за фокусом) → закрепить на DP-1; повторный щелчок — снова за фокусом
+        assert_eq!(dock_toggle("", "DP-1"), "DP-1");
+        assert_eq!(dock_toggle("DP-1", "DP-1"), "");
+        // закреплён на другом экране → переезжает на выбранный
+        assert_eq!(dock_toggle("DP-1", "HDMI-A-1"), "HDMI-A-1");
     }
 
     #[test]

@@ -691,6 +691,8 @@ pub struct Settings {
     pub dock: bool,
     /// bottom | top | left | right
     pub dock_side: String,
+    /// монитор дока (имя выхода niri: eDP-1, DP-2); пусто — за фокусом
+    pub dock_output: String,
     /// never | smart | always
     pub dock_hide: String,
     pub dock_size: i32,
@@ -1194,6 +1196,7 @@ impl Default for Settings {
             sway_look: false,
             dock: true,
             dock_side: "bottom".into(),
+            dock_output: String::new(),
             dock_hide: "smart".into(),
             dock_size: 40,
             dock_anim: "wave".into(),
@@ -1520,6 +1523,8 @@ impl Settings {
         self.wall_outputs.retain(|k, v| !v.trim().is_empty() && !k.is_empty() && k.len() <= 32 && k.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) && !v.chars().any(char::is_control));
         self.bar_outputs.dedup();
         self.bar_outputs.truncate(16);
+        self.dock_output.retain(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+        self.dock_output.truncate(32);
         self.cursor_size = self.cursor_size.clamp(16, 96);
         self.dock_size = self.dock_size.clamp(24, 96);
         self.dock_zoom = self.dock_zoom.clamp(24, 160);

@@ -1048,9 +1048,18 @@ impl App {
         }
     }
 
+    /// монитор дока: выбранный в dockOutput (если он сейчас есть), иначе — за фокусом
+    fn dock_out(&self) -> String {
+        let want = self.st.set.dock_output.as_str();
+        if !want.is_empty() && self.output_names().iter().any(|n| n == want) {
+            return want.to_string();
+        }
+        self.focus_out()
+    }
+
     /// поверхности дока и полоски-ловца у края — по настройкам и окнам
     pub fn sync_dock(&mut self) {
-        let out = self.focus_out();
+        let out = self.dock_out();
         // под оверлеем скриншота док не убираем: оверлей его и так закрывает, а пересоздание после
         // снимка двигало окна (исключённая зона) и заново проявляло док
         if !self.st.set.dock || self.st.locked || out.is_empty() {

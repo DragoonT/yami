@@ -759,6 +759,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("поделиться своей: yami theme export ФАЙЛ", "share yours: yami theme export FILE"),
     ("поставить чужую: yami theme import ФАЙЛ или ССЫЛКА", "apply someone's: yami theme import FILE or LINK"),
     ("бар на этом экране", "bar on this screen"),
+    ("док на этом экране", "dock on this screen"),
     ("обложка и текст", "cover and lyrics"),
     ("текст", "lyrics"),
     ("текста не нашлось", "no lyrics found"),

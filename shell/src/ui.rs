@@ -25,6 +25,8 @@ pub enum Act {
     Popup(&'static str),
     // лаунчер
     LRun(usize),
+    /// вернуть спрятанную программу
+    LShow(usize),
     LTab(bool),
     LPin(usize),
     LDel(usize),

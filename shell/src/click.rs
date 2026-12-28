@@ -174,6 +174,7 @@ impl App {
                     self.launcher_run(i);
                 }
             }
+            Act::LShow(i) => self.launcher_unhide(i),
             Act::LTab(clip) => self.toggle_modal(Modal::Launcher, clip),
             Act::LPin(i) => self.launcher_pin(i),
             Act::LDel(i) => self.launcher_del(i),

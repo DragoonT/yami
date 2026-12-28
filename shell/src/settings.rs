@@ -124,6 +124,7 @@ pub const GROUPS: &[(&str, &[Page])] = &[
                     tab("bar-look", "вид бара", "eye", "бар край сверху снизу сбоку плавает островки раздельный ширина отступ автоскрытие разделитель часы bar edge top bottom side floating islands split width margin autohide separator clock barra borda flutuante largura margem", crate::bartab::tab_bar_look), // i18n-ok
                     tab("bar-ws", "столы", "grid", "рабочие столы номера кубики римские значки окон workspaces numbers labels roman icons áreas de trabalho números", crate::workspaces::tab), // i18n-ok
                     tab("dock", "док", "dock", "док закреплённые замок волна углы метки счётчики панель задач dock pinned lock wave magnify corners badges taskbar fixados", crate::dockset::tab_dock), // i18n-ok
+                    tab("launcher", "лаунчер", "search", "лаунчер запуск программы поиск строки сетка значков закрепить спрятать любимые частые номера ширина launcher search apps pin hide favourites rows grid lançador fixar ocultar", crate::launchlook::tab), // i18n-ok
                 ],
             },
             Page {

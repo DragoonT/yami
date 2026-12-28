@@ -92,6 +92,13 @@ impl App {
                 }
             }
         }
+        // лаунчер у края экрана: с отступом, а на низком экране — сколько влезет
+        let gap = ((self.output_size(&out).1 - h) / 2).clamp(0, 56);
+        let (anchor, margin) = match self.st.set.launcher_place.as_str() {
+            "top" if m == Modal::Launcher => (Anchor::TOP, (gap, 0, 0, 0)),
+            "bottom" if m == Modal::Launcher => (Anchor::BOTTOM, (0, 0, gap, 0)),
+            _ => (Anchor::empty(), (0, 0, 0, 0)),
+        };
         self.mk(SKind::Dim, &out, Layer::Overlay, "yami-dim", Anchor::all(), (0, 0), (0, 0, 0, 0), -1, KeyboardInteractivity::None);
         self.mk(SKind::Modal, &out, Layer::Overlay, match m {
             Modal::Launcher => "yami-launcher",
@@ -101,7 +108,7 @@ impl App {
             Modal::Reply => "yami-reply",
             Modal::Walls => "yami-walls",
             Modal::MaskEdit => "yami-maskedit",
-        }, Anchor::empty(), (w, h + 12), (0, 0, 0, 0), -1, KeyboardInteractivity::Exclusive);
+        }, anchor, (w, h + 12), margin, -1, KeyboardInteractivity::Exclusive);
         // мастер, который закрыли не пройдя: настройки возвращают в него
         if m == Modal::Settings {
             self.welcome_unpark();

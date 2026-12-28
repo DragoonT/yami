@@ -356,9 +356,6 @@ pub(crate) fn tab_look(ui: &mut Ui, st: &State, b: R) {
     ui.toggle(R::new(b.x, y, b.w, 40), "строки развёртки", "эффект старого монитора на панелях шелла", s.scanlines, Act::SBool("scanlines"));
     y += 48;
     y = title(ui, b.x, y, b.w, "размеры окон шелла");
-    num_btn(ui, R::new(b.x, y, half, 26), "программы и буфер: ширина", s.num("launcher_w"), "launcher_w");
-    num_btn(ui, R::new(b.x + half + 20, y, half, 26), "сколько строк", s.num("launcher_rows"), "launcher_rows");
-    y += 32;
     num_btn(ui, R::new(b.x, y, half, 26), "выбор обоев: в ряду", s.num("wall_cols"), "wall_cols");
     num_btn(ui, R::new(b.x + half + 20, y, half, 26), "рядов", s.num("wall_rows"), "wall_rows");
     y += 32;

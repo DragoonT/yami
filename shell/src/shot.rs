@@ -49,6 +49,7 @@ const TARGETS: &[&str] = &[
     "settings:news",
     "settings:logs",
     "settings:icons",
+    "settings:launcher",
     "settings:desk",
     "settings:color",
     "settings:bar",
@@ -81,6 +82,11 @@ const TARGETS: &[&str] = &[
     "launcher:win",
     "launcher:cmd",
     "launcher:all",
+    "launcher:strip",
+    "launcher:large",
+    "launcher:small",
+    "launcher:grid",
+    "launcher:none",
     "emoji",
     "reply",
     "clipboard",
@@ -346,7 +352,7 @@ pub fn run(args: &[String]) -> i32 {
     for t in &targets {
         let path = out.join(format!("{}.png", t.replace(':', "-")));
         // снимок полки ставит свой бар: следующему — прежние настройки
-        let set = t.starts_with("shelf").then(|| st.set.clone());
+        let set = (t.starts_with("shelf") || t.starts_with("launcher:")).then(|| st.set.clone());
         let shot = shoot(&mut st, &mut res, t, &path);
         if let Some(s) = set {
             st.set = s;
@@ -723,6 +729,18 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         }
         "launcher" | "clipboard" => {
             st.modal = Some(Modal::Launcher);
+            // launcher:strip (любимые, номера), :large, :small, :grid, :none — вид из настроек
+            match arg {
+                "strip" => {
+                    st.set.launcher_pins = vec!["firefox".into(), "steam".into(), "kitty".into()];
+                    st.set.launcher_nums = true;
+                }
+                "large" => st.set.launcher_size = "large".into(),
+                "small" => (st.set.launcher_size, st.set.launcher_hint) = ("small".into(), false),
+                "grid" => (st.set.launcher_grid, st.set.launcher_pins) = (true, vec!["steam".into()]),
+                _ => {}
+            }
+            let size = st.launcher.fit(&st.set, (4096, 4096));
             st.launcher.open(kind == "clipboard", &st.apps, &st.niri.wins);
             if kind == "clipboard" {
                 // свой буфер, не владельца: текст, картинка с миниатюрой и картинка, что ещё декодируется
@@ -739,6 +757,8 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 "win" => "wiki",
                 "cmd" => "> btop",
                 "all" => "firefox",
+                "large" => "fi",
+                "none" => "qqqq",
                 _ => "",
             };
             if !q.is_empty() {
@@ -748,7 +768,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
                 }
                 st.launcher.refresh(&st.apps, &st.niri.wins);
             }
-            st.launcher.fit(&st.set, (4096, 4096))
+            size
         }
         "reply" => {
             st.modal = Some(Modal::Reply);

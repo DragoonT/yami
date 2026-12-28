@@ -9,7 +9,7 @@
 use crate::app::{App, Modal, Msg, SKind, State};
 use crate::config;
 use crate::font::PX;
-use crate::gfx::{BoxStyle, Img, R};
+use crate::gfx::{Img, R};
 use crate::icons::{exec_argv, App as DApp};
 use crate::niri::Win;
 use crate::ui::{Act, Cur, Field, Tone, Ui};
@@ -25,17 +25,27 @@ pub const SIZE: (i32, i32) = (648, 478);
 const ROW: i32 = 30;
 /// всё, кроме строк: рамка, шапка, поиск, подсказка
 const FRAME_H: i32 = SIZE.1 - 11 * ROW;
+/// строка подсказок внизу: без неё окно ниже на столько
+const HINT_H: i32 = 20;
+/// ряд любимых программ над списком
+pub(crate) const STRIP: i32 = 76;
+
+/// высота окна без строк
+fn frame_h(set: &config::Settings) -> i32 {
+    FRAME_H - if set.launcher_hint { 0 } else { HINT_H }
+}
 
 /// размер окна и сколько в нём строк: из настроек, но не больше экрана
 pub fn fit(set: &config::Settings, screen: (i32, i32)) -> ((i32, i32), usize) {
     let w = set.num("launcher_w").min(screen.0 - 16).max(320);
-    let rows = set.num("launcher_rows").min((screen.1 - 2 * crate::settings::RISE - FRAME_H) / ROW).max(3);
-    ((w, FRAME_H + rows * ROW), rows as usize)
+    let row = crate::launchlook::row_h(&set.launcher_size);
+    let rows = set.num("launcher_rows").min((screen.1 - 2 * crate::settings::RISE - frame_h(set)) / row).max(3);
+    ((w, frame_h(set) + rows * row), rows as usize)
 }
 
 /// клеток в ряду сетки программ при ширине окна w
-fn grid_cols(w: i32) -> usize {
-    ((w - 28 - 8) / 150).max(2) as usize
+fn grid_cols(w: i32, size: &str) -> usize {
+    ((w - 28 - 8) / crate::launchlook::tile(size).1).max(2) as usize
 }
 /// миниатюра картинки из буфера в строке списка
 const TW: i32 = 48;
@@ -132,6 +142,8 @@ pub struct LState {
     /// строк в окне и клеток в ряду сетки при размере, с которым окно открыто (fit)
     pub rows: usize,
     pub gcols: usize,
+    /// ширина окна
+    pub wide: i32,
     pub field: Field,
     pub cur: usize,
     pub scroll: usize,
@@ -143,6 +155,12 @@ pub struct LState {
     pub pins: Vec<Pin>,
     pub confirm_wipe: Option<Instant>,
     pub items: Vec<Item>,
+    /// сколько первых строк стоит рядом крупных значков над списком
+    pub strip: usize,
+    /// как искать и показывать: выжимка из настроек (launchlook.rs)
+    pub look: crate::launchlook::Look,
+    /// имена программ строчными: поиск на каждую букву ничего не переводит заново
+    low: Vec<crate::launchlook::Low>,
     pub counts: HashMap<String, LaunchStat>,
     /// найденные файлы для «/»: запрос, на который они найдены, и сами пути
     pub files: (String, Vec<PathBuf>),
@@ -218,35 +236,7 @@ fn clip_dir_private() -> std::path::PathBuf {
 }
 
 fn score(hay: &str, q: &str) -> i32 {
-    let hay = hay.to_lowercase();
-    if q.is_empty() {
-        return 1;
-    }
-    if hay == q {
-        return 140;
-    }
-    if hay.starts_with(q) {
-        return 100;
-    }
-    if let Some(i) = hay.find(q) {
-        let prev = hay[..i].chars().last();
-        if matches!(prev, Some(' ') | Some('-') | Some('_') | Some('.')) {
-            return 80;
-        }
-        return 60;
-    }
-    let qc: Vec<char> = q.chars().collect();
-    let mut j = 0;
-    for ch in hay.chars() {
-        if j < qc.len() && ch == qc[j] {
-            j += 1;
-        }
-    }
-    if j == qc.len() {
-        20
-    } else {
-        0
-    }
+    crate::launchlook::score_low(&hay.to_lowercase(), q)
 }
 
 impl LState {
@@ -296,6 +286,7 @@ impl LState {
         self.counts = std::fs::read_to_string(config::state_dir().join("launch.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         self.load_pins();
         self.files = (String::new(), vec![]);
+        self.low = crate::launchlook::lowered(apps);
         self.refresh(apps, wins);
     }
     pub fn set_mode(&mut self, clip: bool, apps: &[DApp], wins: &[Win]) {
@@ -307,19 +298,41 @@ impl LState {
     /// размер окна для этого экрана
     pub fn fit(&mut self, set: &config::Settings, screen: (i32, i32)) -> (i32, i32) {
         let (size, rows) = fit(set, screen);
-        (self.rows, self.gcols) = (rows, grid_cols(size.0));
+        self.rows = rows;
+        self.relook(set, size.0);
         size
+    }
+    /// настройки сменились при открытом окне: размер окна прежний, остальное новое
+    pub fn relook(&mut self, set: &config::Settings, w: i32) {
+        self.wide = w;
+        self.gcols = grid_cols(w, &set.launcher_size);
+        self.look = crate::launchlook::Look::of(set, w);
+    }
+    /// забыть, что и как часто запускали
+    pub fn forget(&mut self) {
+        self.counts = HashMap::new();
+        let _ = std::fs::remove_file(config::state_dir().join("launch.json"));
+    }
+    /// сетка: только программы и только если попросили
+    fn grid_on(&self) -> bool {
+        self.look.grid && !self.clip && !self.items.is_empty() && self.items.iter().all(|it| matches!(it.kind, Kind::App(_)))
+    }
+    /// d-й из видимых: ряд любимых, потом строки (Alt+1…9)
+    fn nth(&self, d: usize) -> usize {
+        if d < self.strip || self.grid_on() { d } else { d + self.scroll }
+    }
+    /// строк под рядом любимых
+    fn list_rows(&self) -> usize {
+        // окно ещё не открывали — обычные 11
+        let rows = if self.rows == 0 { 11 } else { self.rows };
+        if self.strip == 0 { rows } else { ((rows as i32 * self.look.row - STRIP) / self.look.row).max(1) as usize }
     }
     /// выбранная строка всегда в видимой части списка
     pub fn keep_visible(&mut self) {
-        if self.cur < self.scroll {
-            self.scroll = self.cur;
-        }
-        // окно ещё не открывали — обычные 11
-        let rows = if self.rows == 0 { 11 } else { self.rows };
-        if self.cur >= self.scroll + rows {
-            self.scroll = self.cur + 1 - rows;
-        }
+        // прокрутка считается от первой строки под рядом любимых
+        let at = self.cur.saturating_sub(self.strip);
+        let rows = self.list_rows();
+        self.scroll = self.scroll.min(at).max((at + 1).saturating_sub(rows));
     }
     /// миниатюры картинок, которых ещё нет: одна нить по очереди, сначала закреплённые
     pub fn thumbs_start(&mut self, tx: Sender<Msg>) {
@@ -372,6 +385,7 @@ impl LState {
     pub fn refresh(&mut self, apps: &[DApp], wins: &[Win]) {
         let q = self.field.text.trim().to_lowercase();
         let mut out: Vec<Item> = vec![];
+        self.strip = 0;
         if !self.clip {
             if let Some(items) = self.prefixed(&q) {
                 self.items = items;
@@ -398,34 +412,52 @@ impl LState {
             }
         } else {
             let now = unix_now();
+            if self.low.len() != apps.len() {
+                self.low = crate::launchlook::lowered(apps);
+            }
+            let k = &self.look;
+            // набрано не в той раскладке: «ашкуащч» — тоже firefox
+            let other = crate::launchlook::swap_layout(&q);
             let mut scored: Vec<(f32, usize)> = vec![];
+            let mut loved = 0;
             for (i, a) in apps.iter().enumerate() {
-                let id_base = a.id.strip_suffix(".desktop").unwrap_or(&a.id);
-                let s = (score(&a.name, &q) as f32)
-                    .max(score(id_base, &q) as f32 * 0.95)
-                    .max(score(&a.generic, &q) as f32 * 0.8)
-                    .max(score(&a.keywords, &q) as f32 * 0.6)
-                    .max(score(&a.comment, &q) as f32 * 0.3);
+                if k.hidden.contains(&a.id) {
+                    continue;
+                }
+                let mut s = self.low[i].score(&q);
+                if let (true, Some(o)) = (s < 60.0, &other) {
+                    s = s.max(self.low[i].score(o) * 0.9);
+                }
                 if s > 0.0 {
                     let freq = self.counts.get(&a.id).map_or(0.0, |st| st.frecency(now));
-                    scored.push((s + freq * if q.is_empty() { 1.0 } else { 0.25 }, i));
+                    let pin = k.pins.iter().position(|p| *p == a.id).map_or(0.0, |n| (k.pins.len() - n) as f32);
+                    loved += usize::from(pin > 0.0 || freq > 0.0);
+                    scored.push(if q.is_empty() { (s + freq + pin * 1e6, i) } else { (s + freq * 0.25 + if pin > 0.0 { 5.0 } else { 0.0 }, i) });
                 }
             }
-            scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(apps[a.1].name.cmp(&apps[b.1].name)));
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| apps[a.1].name.cmp(&apps[b.1].name)));
+            if q.is_empty() {
+                self.strip = if k.grid { 0 } else { k.top.min(loved) };
+                if k.by_name {
+                    let from = self.strip.max(k.pins.len().min(scored.len()) * usize::from(self.strip == 0));
+                    scored[from..].sort_by(|a, b| self.low[a.1].name().cmp(self.low[b.1].name()));
+                }
+            }
             if !q.is_empty() {
-                let calc = crate::calc::looks_like(&q).then(|| calc_item(&q)).flatten();
-                if let (None, Some((s, label))) = (&calc, crate::timer::query(self.field.text.trim())) {
+                let calc = (k.src("calc") && crate::calc::looks_like(&q)).then(|| calc_item(&q)).flatten();
+                let timer = k.src("timer").then(|| crate::timer::query(self.field.text.trim())).flatten();
+                if let (None, Some((s, label))) = (&calc, timer) {
                     let name = crate::tf!("таймер {}", "timer {}", "temporizador {}", crate::timer::show(s));
                     out.push(Item { kind: Kind::Timer(s, label.clone()), name, sub: if label.is_empty() { "Enter — поставить".into() } else { label }, icon: "timer".into() });
                 }
                 out.extend(calc);
-                if crate::timer::is_word(&q) {
+                if k.src("timer") && crate::timer::is_word(&q) {
                     for t in crate::timer::load() {
                         let name = if t.label.is_empty() { crate::i18n::tr("таймер").to_string() } else { t.label.clone() };
                         out.push(Item { kind: Kind::TimerOff(t.end), name, sub: crate::tf!("осталось {} · Enter — снять", "{} left · Enter drops it", "faltam {} · Enter remove", crate::timer::show(t.left())), icon: "timer".into() });
                     }
                 }
-                for (id, name, icon) in SYS {
+                for (id, name, icon) in SYS.iter().filter(|_| k.src("system")) {
                     if score(name, &q) >= 60 || score(crate::i18n::tr(name), &q) >= 60 {
                         out.push(Item { kind: Kind::Sys(id), name: name.to_string(), sub: "система".into(), icon: icon.to_string() });
                     }
@@ -438,10 +470,12 @@ impl LState {
             }
             if !q.is_empty() {
                 // открытые окна — по заголовку и программе; после программ: запуск чаще
-                for w in wins.iter().filter(|w| score(&w.title, &q) >= 60 || score(&w.app_id, &q) >= 60).take(8) {
+                for w in wins.iter().filter(|w| k.src("windows") && score(&w.title, &q) >= 60 || score(&w.app_id, &q) >= 60).take(8) {
                     out.push(Item { kind: Kind::Win(w.id), name: w.title.clone(), sub: crate::tf!("окно · {}", "window · {}", "janela · {}", w.app_id), icon: w.app_id.clone() });
                 }
-                out.extend(settings_items(&q, 60).into_iter().take(3));
+                if k.src("settings") {
+                    out.extend(settings_items(&q, 60).into_iter().take(3));
+                }
             }
         }
         self.items = out;
@@ -710,7 +744,32 @@ pub(crate) fn wl_copy(data: Vec<u8>, mime: &str) {
 }
 
 impl App {
-    fn lrefresh(&mut self) {
+    /// программа выбранной строки: закрепить (первой) или открепить; спрятать из списка
+    pub fn launcher_app(&mut self, i: usize, hide: bool) {
+        let Some(Kind::App(a)) = self.st.launcher.items.get(i).map(|it| &it.kind) else { return };
+        let Some(id) = self.st.apps.get(*a).map(|a| a.id.clone()) else { return };
+        let s = &mut self.st.set;
+        let had = s.launcher_pins.contains(&id);
+        s.launcher_pins.retain(|p| *p != id);
+        if hide {
+            s.launcher_hidden.push(id.clone());
+        } else if !had {
+            s.launcher_pins.push(id.clone());
+        }
+        s.sanitize();
+        self.settings_changed();
+        // выбранной остаётся та же программа, где бы она теперь ни стояла
+        if !hide {
+            let apps = &self.st.apps;
+            let l = &mut self.st.launcher;
+            if let Some(n) = l.items.iter().position(|it| matches!(it.kind, Kind::App(a) if apps[a].id == id)) {
+                l.cur = n;
+            }
+        }
+        self.st.launcher.keep_visible();
+    }
+
+    pub fn lrefresh(&mut self) {
         self.st.launcher.refresh(&self.st.apps, &self.st.niri.wins);
         self.dirty(&SKind::Modal);
     }
@@ -720,6 +779,13 @@ impl App {
         match it.kind {
             Kind::App(ai) => {
                 if let Some(a) = self.st.apps.get(ai).cloned() {
+                    // открытую — показать; с Shift — наоборот, чем в настройках
+                    if self.st.set.launcher_focus != self.mods.shift {
+                        if let Some(w) = self.st.niri.wins.iter().find(|w| crate::launchlook::owns(&a, w)).map(|w| w.id) {
+                            self.close_modal();
+                            return self.st.niri.focus_window(w);
+                        }
+                    }
                     self.st.launcher.counts.entry(a.id.clone()).or_insert(LaunchStat::Count(0)).bump(unix_now());
                     let _ = config::write_atomic(&config::state_dir().join("launch.json"), &serde_json::to_string(&self.st.launcher.counts).unwrap_or_default());
                     let mut argv = exec_argv(&a.exec);
@@ -836,6 +902,7 @@ impl App {
                 pins.insert(0, Pin { id, file, mime: mime.into(), image: ext != "txt", name, ts });
                 save_pins(&pins);
             }
+            Kind::App(_) => return self.launcher_app(i, false),
             _ => return,
         }
         self.st.launcher.load_pins();
@@ -875,7 +942,7 @@ impl App {
     }
 
     pub fn launcher_key(&mut self, e: &KeyEvent) {
-        let grid_on = self.st.set.launcher_grid && !self.st.launcher.clip && !self.st.launcher.items.is_empty() && self.st.launcher.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
+        let grid_on = self.st.launcher.grid_on();
         let step: usize = if grid_on { self.st.launcher.gcols } else { 1 };
         let l = &mut self.st.launcher;
         let n = l.items.len();
@@ -885,8 +952,18 @@ impl App {
                 let c = l.cur;
                 self.launcher_run(c);
             }
-            Keysym::Right if grid_on && l.field.text.is_empty() => l.cur = (l.cur + 1).min(n.saturating_sub(1)),
-            Keysym::Left if grid_on && l.field.text.is_empty() => l.cur = l.cur.saturating_sub(1),
+            Keysym::Right if (grid_on || l.cur + 1 < l.strip) && l.field.text.is_empty() => l.cur = (l.cur + 1).min(n.saturating_sub(1)),
+            Keysym::Left if (grid_on || l.cur < l.strip) && l.field.text.is_empty() => l.cur = l.cur.saturating_sub(1),
+            // из ряда любимых — сразу в список, из списка — в начало ряда
+            Keysym::Down if l.cur < l.strip => l.cur = if n > l.strip { l.strip } else { l.cur },
+            Keysym::Up if l.strip > 0 && l.cur == l.strip => l.cur = 0,
+            Keysym::Up if l.cur < l.strip => {}
+            // Alt+1…9 — строка с этим номером из видимых
+            _ if self.mods.alt && crate::launchlook::digit(e).is_some_and(|d| d < n) => {
+                let d = crate::launchlook::digit(e).unwrap_or(0);
+                let i = l.nth(d);
+                return self.launcher_run(i);
+            }
             Keysym::Down => l.cur = (l.cur + step).min(n.saturating_sub(1)),
             Keysym::Up => l.cur = l.cur.saturating_sub(step),
             Keysym::Page_Down => l.cur = (l.cur + 10).min(n.saturating_sub(1)),
@@ -906,10 +983,14 @@ impl App {
                 let c = l.cur;
                 self.launcher_del(c);
             }
-            // Ctrl+P и Ctrl+C — в любой раскладке (keys::latin_letter)
-            _ if self.mods.ctrl && l.clip && crate::keys::latin_letter(e) == Some('P') => {
+            // Ctrl+P, Ctrl+H и Ctrl+C — в любой раскладке (keys::latin_letter)
+            _ if self.mods.ctrl && crate::keys::latin_letter(e) == Some('P') => {
                 let c = l.cur;
                 self.launcher_pin(c);
+            }
+            _ if self.mods.ctrl && !l.clip && crate::keys::latin_letter(e) == Some('H') => {
+                let c = l.cur;
+                self.launcher_app(c, true);
             }
             // Ctrl+C: выделенный поиск или ответ калькулятора
             _ if self.mods.ctrl && crate::keys::latin_letter(e) == Some('C') => {
@@ -949,6 +1030,7 @@ impl App {
 }
 
 pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
+    use crate::launchlook as look;
     let t = ui.t;
     let l = &st.launcher;
     let fr = R::new(0, 0, w - 8, h - 8);
@@ -981,13 +1063,13 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.field(field, &l.field, if l.clip { "ищи в буфере… Enter — скопировать" } else { "напиши… Enter — запустить" }, true, false, Act::Block);
 
     // список или пиксельная сетка приложений
-    let list = R::new(fx, field.bottom() + 8, fr.w - 28, fr.h - field.bottom() - 8 - 34);
-    let grid_on = st.set.launcher_grid && !l.clip && !l.items.is_empty() && l.items.iter().all(|it| matches!(it.kind, Kind::App(_)));
-    if grid_on {
-        let gcols = grid_cols(w);
-        const GH: i32 = 82;
+    let foot = if st.set.launcher_hint { 34 } else { 34 - HINT_H };
+    let mut list = R::new(fx, field.bottom() + 8, fr.w - 28, fr.h - field.bottom() - 8 - foot);
+    if l.grid_on() {
+        let (icon, _, gh) = look::tile(&st.set.launcher_size);
+        let gcols = l.gcols.max(1);
         let cw = list.w / gcols as i32;
-        let vis_rows = (list.h / GH).max(1) as usize;
+        let vis_rows = (list.h / gh).max(1) as usize;
         let cur_row = l.cur / gcols;
         let total_rows = l.items.len().div_ceil(gcols);
         let top_row = (cur_row.saturating_sub(vis_rows.saturating_sub(1))).min(total_rows.saturating_sub(vis_rows));
@@ -995,39 +1077,33 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         for (vr, row_i) in (top_row..top_row + vis_rows).enumerate() {
             for col in 0..gcols {
                 let vi = row_i * gcols + col;
-                let Some(it) = l.items.get(vi) else { continue };
-                let r = R::new(list.x + col as i32 * cw + 3, list.y + vr as i32 * GH + 3, cw - 6, GH - 6);
-                let cur = vi == l.cur;
-                let hov = ui.hover(r);
-                if cur || hov {
-                    ui.cv.pxbox(r, &BoxStyle::new(if cur { t.selection } else { t.surface_hi }, if cur { t.red } else { t.border }).bevel(cur));
+                if vi < l.items.len() {
+                    look::app_tile(ui, st, vi, R::new(list.x + col as i32 * cw + 3, list.y + vr as i32 * gh + 3, cw - 6, gh - 6), icon);
                 }
-                ui.app_icon(&it.icon, r.x + (r.w - 32) / 2, r.y + 10, 32, 1.0);
-                ui.cv.text_center(ui.f, PX, R::new(r.x + 4, r.y + 48, r.w - 8, 22), &it.name, if cur { t.text_hi } else { t.text });
-                ui.zone(r, Act::LRun(vi), Cur::Pointer);
             }
         }
         ui.cv.pop_clip();
-        let fy = fr.bottom() - 28;
-        ui.cv.fill(R::new(1, fy, fr.w - 2, 1), t.border.alpha(0.6));
-        ui.text_in(PX, R::new(fx, fy + 4, fr.w - 28, 22), "Enter — запустить · Ctrl+G — список · Tab — буфер", t.text_faint);
+        if st.set.launcher_hint {
+            ui.text_in(PX, R::new(fx, fr.h - 30, fr.w - 28, 20), "Enter — запустить · Ctrl+G — список · Tab — буфер", t.text_faint);
+        }
         return;
     }
-    let rows = (list.h / ROW).max(1) as usize;
-    let scroll = l.scroll.min(l.items.len().saturating_sub(rows));
+    let row = l.look.row;
+    let rows = l.list_rows();
+    if l.strip > 0 {
+        look::strip(ui, st, list);
+        list = R::new(list.x, list.y + STRIP, list.w, rows as i32 * row);
+    }
+    let q = if st.set.launcher_match && !l.clip { l.field.text.trim().trim_start_matches(['=', '>', '?', '/']).trim().to_lowercase() } else { String::new() };
+    let scroll = l.strip + l.scroll.min(l.items.len().saturating_sub(rows + l.strip));
+    // значок строки: 16 px (рисованный — 14), в крупной вдвое больше
+    let big = 1 + i32::from(row > 40);
     ui.cv.push_clip(list);
-    for (vi, it) in l.items.iter().enumerate().skip(scroll).take(rows + 1) {
-        let r = R::new(list.x, list.y + (vi - scroll) as i32 * ROW, list.w, ROW);
+    for (vi, it) in l.items.iter().enumerate().skip(scroll).take(rows) {
+        let r = R::new(list.x, list.y + (vi - scroll) as i32 * row, list.w, row);
         let cur = vi == l.cur;
         let hov = ui.hover(r);
-        if cur || hov {
-            ui.cv.pxbox(R::new(r.x, r.y, r.w, r.h - 2), &BoxStyle::new(if cur { t.selection } else { t.surface_hi }, if cur { t.red } else { t.border }).bevel(cur));
-        }
-        if cur {
-            // у скруглённой строки полоска во всю высоту торчала бы из углов: короткая чёрточка внутри
-            let mark = if ui.cv.style.smooth { R::new(r.x + 3, r.y + (r.h - 2) / 2 - 7, 3, 14) } else { R::new(r.x, r.y + 2, 2, r.h - 6) };
-            ui.cv.dot_mark(mark, t.ember);
-        }
+        look::backdrop(ui, R::new(r.x, r.y, r.w, r.h - 2), &st.set.launcher_pick, cur, hov);
         ui.zone(r, Act::LRun(vi), Cur::Pointer);
         let mut x = r.x + 10;
         let cy = r.y + (r.h - 2) / 2;
@@ -1037,12 +1113,12 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
                 x += 24;
             }
             Kind::Sys(_) | Kind::Calc(_) | Kind::Timer(..) | Kind::TimerOff(_) | Kind::Setting(_) | Kind::Cmd(_) | Kind::File(_) => {
-                ui.cv.icon(&it.icon, x, cy - 7, 2, t.red);
-                x += 26;
+                ui.cv.icon(&it.icon, x + big, cy - 7 * big, 2 * big, t.red);
+                x += 10 + 16 * big;
             }
             Kind::App(_) | Kind::Win(_) => {
-                ui.app_icon(&it.icon, x, cy - 8, 16, 1.0);
-                x += 26;
+                ui.app_icon(&it.icon, x, cy - 8 * big, 16 * big, 1.0);
+                x += 10 + 16 * big;
             }
             Kind::Clip(_) => {}
         }
@@ -1050,6 +1126,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         let thumb = l.clip.then(|| thumb_key(l, &it.kind)).flatten();
         if let Some(k) = &thumb {
             let b = R::new(x, cy - TH / 2 - 1, TW + 2, TH + 2);
+            ui.cv.push_clip(R::new(r.x, r.y, r.w, r.h - 2));
             ui.cv.fill(b, t.border);
             match l.thumbs.get(k) {
                 Some(Some(img)) => ui.cv.blit(img, b.x + 1, b.y + 1),
@@ -1058,30 +1135,17 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
                     ui.cv.icon("image", b.x + (b.w - 14) / 2, b.y + (b.h - 14) / 2, 2, t.text_faint);
                 }
             }
+            ui.cv.pop_clip();
             x += TW + 10;
         }
         let label = thumb.as_ref().and_then(|_| binary_label(&it.name));
         let name = label.as_deref().unwrap_or(&it.name);
-        let maxw = if l.clip { list.w - (x - r.x) - 70 } else { list.w - 230 };
         // имена программ, окон, файлов и команды — как есть, без перевода интерфейса
         let raw = !matches!(it.kind, Kind::Sys(_));
-        let nw = if raw { ui.f.width(PX, name) } else { ui.w(PX, name) }.min(maxw);
-        let nc = if cur { t.text_hi } else { t.text };
-        if raw {
-            ui.cv.text_in(ui.f, PX, R::new(x, r.y, nw, r.h - 2), name, nc);
-        } else {
-            ui.text_in(PX, R::new(x, r.y, nw, r.h - 2), name, nc);
-        }
-        if !it.sub.is_empty() {
-            let sx = x + nw + 10;
-            let sr = R::new(sx, r.y, r.right() - sx - 16, r.h - 2);
-            let sc = if cur { t.text } else { t.text_faint };
-            if matches!(it.kind, Kind::App(_) | Kind::File(_)) {
-                ui.cv.text_in(ui.f, PX, sr, &it.sub, sc);
-            } else {
-                ui.text_in(PX, sr, &it.sub, sc);
-            }
-        }
+        let name = if raw { name } else { (ui.tr)(name) };
+        let end = if l.clip { 70 } else { look::end_marks(ui, st, vi, r, vi - scroll + l.strip) + 6 };
+        let sub = if st.set.launcher_sub || !matches!(it.kind, Kind::App(_)) { it.sub.as_str() } else { "" };
+        look::texts(ui, R::new(x, r.y, r.right() - x - end, r.h - 2), name, sub, &q, cur, matches!(it.kind, Kind::App(_) | Kind::File(_)));
         // в буфере: закрепить и удалить на выбранной строке
         if l.clip && (cur || hov) {
             let pinned = matches!(it.kind, Kind::Pin(_));
@@ -1103,7 +1167,10 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         } else {
             "ничего не нашлось"
         };
-        ui.text_center(PX, R::new(list.x, list.y + 20, list.w, 20), msg, t.text_faint);
+        look::nothing(ui, list, if l.clip { "copy" } else { "search" }, msg);
+    }
+    if !st.set.launcher_hint {
+        return;
     }
 
     // строка подсказок внизу
@@ -1128,7 +1195,7 @@ mod tests {
     fn the_window_fits_the_screen() {
         let mut s = config::Settings::default();
         assert_eq!(fit(&s, (1920, 1080)), (SIZE, 11));
-        assert_eq!(grid_cols(SIZE.0), 4);
+        assert_eq!(grid_cols(SIZE.0, "normal"), 4);
         (s.launcher_w, s.launcher_rows) = (1000, 24);
         assert_eq!(fit(&s, (1920, 1080)), ((1000, 868), 24));
         let ((w, h), rows) = fit(&s, (960, 540));

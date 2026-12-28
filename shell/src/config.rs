@@ -765,6 +765,28 @@ pub struct Settings {
     pub dock_locked: bool,
     /// сетка значков в лаунчере вместо списка
     pub launcher_grid: bool,
+    /// вид и поиск лаунчера (launchlook.rs): small, normal, large
+    pub launcher_size: String,
+    /// center, top, bottom
+    pub launcher_place: String,
+    /// often, name
+    pub launcher_order: String,
+    /// выбранная строка: fade, box, line
+    pub launcher_pick: String,
+    /// любимых рядом над списком, 0 — без ряда
+    pub launcher_top: i32,
+    pub launcher_sub: bool,
+    pub launcher_match: bool,
+    pub launcher_marks: bool,
+    pub launcher_nums: bool,
+    pub launcher_hint: bool,
+    /// открытую программу показать, а не запускать вторую
+    pub launcher_focus: bool,
+    /// чего не искать: windows, settings, calc, timer, system
+    pub launcher_skip: Vec<String>,
+    /// закреплённые (по порядку) и спрятанные программы, id .desktop
+    pub launcher_pins: Vec<String>,
+    pub launcher_hidden: Vec<String>,
     pub dock_labels: bool,
     pub dock_running: bool,
     pub dock_launcher: bool,
@@ -1007,6 +1029,7 @@ pub const NUMS: &[(&str, i32, i32, i32)] = &[
     ("win_gap", 0, 64, 2),
     ("launcher_w", 648, 1408, 20),
     ("launcher_rows", 5, 24, 1),
+    ("launcher_top", 0, 12, 1),
     ("wall_cols", 3, 8, 1),
     ("wall_rows", 2, 8, 1),
     ("win_left", 0, 128, 2),
@@ -1275,6 +1298,20 @@ impl Default for Settings {
             dock_bounce: true,
             dock_locked: false,
             launcher_grid: false,
+            launcher_size: "normal".into(),
+            launcher_place: "center".into(),
+            launcher_order: "often".into(),
+            launcher_pick: "fade".into(),
+            launcher_top: 7,
+            launcher_sub: true,
+            launcher_match: true,
+            launcher_marks: true,
+            launcher_nums: false,
+            launcher_hint: true,
+            launcher_focus: false,
+            launcher_skip: vec![],
+            launcher_pins: vec![],
+            launcher_hidden: vec![],
             dock_labels: true,
             dock_running: true,
             dock_launcher: true,
@@ -1502,6 +1539,7 @@ impl Settings {
             name(f);
         }
         crate::shelf::sanitize(self);
+        crate::launchlook::sanitize(self);
         if !matches!(self.icon_tone.as_str(), "" | "duo" | "mono") && crate::theme::parse_hex(&self.icon_tone).is_none() {
             self.icon_tone.clear();
         }
@@ -1817,6 +1855,7 @@ impl Settings {
             "win_gap" => self.win_gap,
             "launcher_w" => self.launcher_w,
             "launcher_rows" => self.launcher_rows,
+            "launcher_top" => self.launcher_top,
             "wall_cols" => self.wall_cols,
             "wall_rows" => self.wall_rows,
             "win_left" => self.win_left,
@@ -1859,6 +1898,7 @@ impl Settings {
             "win_gap" => self.win_gap = v,
             "launcher_w" => self.launcher_w = v,
             "launcher_rows" => self.launcher_rows = v,
+            "launcher_top" => self.launcher_top = v,
             "wall_cols" => self.wall_cols = v,
             "wall_rows" => self.wall_rows = v,
             "win_left" => self.win_left = v,

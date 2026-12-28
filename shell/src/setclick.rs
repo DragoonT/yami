@@ -284,6 +284,12 @@ impl App {
                     "dock_bounce" => s.dock_bounce = !s.dock_bounce,
                     "dock_locked" => s.dock_locked = !s.dock_locked,
                     "launcher_grid" => s.launcher_grid = !s.launcher_grid,
+                    "launcher_sub" => s.launcher_sub = !s.launcher_sub,
+                    "launcher_match" => s.launcher_match = !s.launcher_match,
+                    "launcher_marks" => s.launcher_marks = !s.launcher_marks,
+                    "launcher_nums" => s.launcher_nums = !s.launcher_nums,
+                    "launcher_hint" => s.launcher_hint = !s.launcher_hint,
+                    "launcher_focus" => s.launcher_focus = !s.launcher_focus,
                     "dock_running" => s.dock_running = !s.dock_running,
                     "dock_labels" => s.dock_labels = !s.dock_labels,
                     "dock_launcher" => s.dock_launcher = !s.dock_launcher,
@@ -719,6 +725,7 @@ impl App {
                 k if self.win_look_cycle(k) => {}
                 k if (k.starts_with("rec_") || k.starts_with("gif_")) && self.rec_cycle(k) => {}
                 k if k.starts_with("shelf_") && self.shelf_cycle(k) => {}
+                k if k.starts_with("launcher_") && self.launcher_cycle(k) => {}
                 "cast_apply" => {
                     let p = self.st.cast_field.text.trim().to_string();
                     self.st.set.cast_hide = p;

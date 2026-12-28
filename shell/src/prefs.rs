@@ -100,6 +100,12 @@ impl App {
         self.sync_widgets();
         self.sync_dock();
         self.sync_bar();
+        // лаунчер открыт: закрепили, спрятали, сменили сетку — список сразу по-новому
+        if self.st.modal == Some(crate::app::Modal::Launcher) {
+            let w = self.st.launcher.wide;
+            self.st.launcher.relook(&self.st.set, w);
+            self.lrefresh();
+        }
         self.dirty_all();
         // во время перетаскивания ползунка не делаем тяжёлые fsync / hyprctl reload / recolor на каждый кадр —
         // отложим их до отпускания кнопки мыши

@@ -379,6 +379,15 @@ sound, bsdtar for archives. The original is never changed: a new file appears ne
 | `swayLook` | `false` | sway: gaps, borders and their colours from these settings, sent over its IPC; off — from your sway config, untouched. sway has no shadows and no transparency of its own |
 | `settingsW`, `settingsH` | `0`, `0` | size of the settings window, px (860–2400, 400–1600): drag its edge or corner; `0`: the usual size. No window of the shell is larger than the screen |
 | `launcherW`, `launcherRows` | `648`, `11` | the programs and clipboard window: width, px (648–1408), and rows (5–24); the grid fits as many columns as the width allows |
+| `launcherSize` | `"normal"` | rows of the launcher: `small`, `normal`, `large` (a big icon, the description under the name); the tiles of the grid follow it |
+| `launcherPlace`, `launcherPick` | `"center"`, `"fade"` | where the window opens: `center`, `top`, `bottom`; how the chosen row looks: `fade` (dissolves in dots), `box`, `line` |
+| `launcherTop` | `7` | a row of big icons above the list while nothing is typed: pinned programs, then the most used; 0–12, `0`: no row, a narrow window shows fewer |
+| `launcherPins`, `launcherHidden` | `[]`, `[]` | ids of `.desktop` files: pinned first, in this order (`Ctrl+P` or a right click), and not shown at all (`Ctrl+H`; settings → bar and dock → launcher brings them back) |
+| `launcherOrder` | `"often"` | the list while nothing is typed: `often` (most used first) or `name` |
+| `launcherSkip` | `[]` | what the search leaves out: `windows`, `settings`, `calc`, `timer`, `system` |
+| `launcherSub`, `launcherMatch`, `launcherMarks`, `launcherNums`, `launcherHint` | `true`, `true`, `true`, `false`, `true` | descriptions of programs, typed letters in colour, dots of open windows, numbers of rows (`Alt+1`…`Alt+9` works without them too), the hint line below |
+| `launcherFocus` | `false` | a program that is already open: show its window instead of starting it again; `Enter` with `Shift` does the opposite |
+| `launcherGrid` | `false` | programs as a grid of icons (`Ctrl+G` in the launcher) |
 | `wallCols`, `wallRows` | `4`, `4` | the wallpaper picker: pictures in a row (3–8) and rows (2–8) |
 | `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → style → icons, `yami cursor`) |
 | `dock` | `true` | show the dock |

@@ -723,7 +723,6 @@ impl App {
                     self.settings_changed();
                 }
                 k if self.win_look_cycle(k) => {}
-                k if (k.starts_with("rec_") || k.starts_with("gif_")) && self.rec_cycle(k) => {}
                 k if k.starts_with("shelf_") && self.shelf_cycle(k) => {}
                 k if k.starts_with("launcher_") && self.launcher_cycle(k) => {}
                 "cast_apply" => {
@@ -862,6 +861,8 @@ impl App {
                 }
                 self.settings_changed();
             }
+            Act::RecDir => self.rec_dir_apply(),
+            Act::SPick(key, v) if self.rec_pick(key, v) => {}
             Act::SPick(key, v) => self.dock_pick(key, v),
             Act::DockPin(id, _) => {
                 if self.st.set.dock_locked {

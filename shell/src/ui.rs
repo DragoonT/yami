@@ -258,6 +258,8 @@ pub enum Act {
     OpenTab(&'static str),
     /// запись экрана: go, stop, pause (recmod.rs)
     Rec(&'static str),
+    /// папка записей из поля настроек
+    RecDir,
     /// полка файлов (shelf.rs): кнопка, выбранный формат, сам файл и крестик на нём
     Shelf(&'static str),
     ShelfFmt(&'static str),

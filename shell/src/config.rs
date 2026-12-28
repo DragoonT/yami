@@ -1882,6 +1882,19 @@ impl Settings {
     fn migrate(&mut self, raw: &str) {
         const MODS: &[(&str, &str)] = &[("tray", "barTray"), ("net", "barNet"), ("kb", "barKb"), ("cpu", "barCpu"), ("ram", "barRam"), ("vol", "barVol"), ("clock", "barClock")];
         let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else { return };
+        // стиль — основа, остальное его уточняет: в файле, написанном руками или из Nix, есть только он,
+        // и чего там нет, берётся из гладкого вида (так же считают модули, look.rs)
+        if self.preset == "plain" {
+            if v.get("iconPixel").is_none() {
+                self.icon_pixel = false;
+            }
+            if v.get("reveal").is_none() {
+                self.reveal = "fade".into();
+            }
+            if v.get("glass").is_none() {
+                self.glass = 1.0;
+            }
+        }
         let old = ["clockOn", "clockX", "clockY", "barTasks"].iter().chain(MODS.iter().map(|(_, k)| k)).any(|k| v.get(*k).is_some());
         if v.get("widgets").is_some() || !old {
             return;
@@ -2184,6 +2197,17 @@ mod tests {
         s.migrate(raw);
         s.migrate_seps();
         s
+    }
+
+    /// в файле один стиль: остальное из него, а названное явно сильнее
+    #[test]
+    fn a_bare_smooth_preset_is_smooth_whole() {
+        let s = load(r#"{"preset":"plain"}"#);
+        assert_eq!((s.icon_pixel, s.reveal.as_str(), s.glass), (false, "fade", 1.0));
+        let s = load(r#"{"preset":"plain","iconPixel":true,"reveal":"scan","glass":0.5}"#);
+        assert_eq!((s.icon_pixel, s.reveal.as_str(), s.glass), (true, "scan", 0.5));
+        let (s, d) = (load("{}"), Settings::default());
+        assert_eq!((s.icon_pixel, s.reveal, s.glass), (d.icon_pixel, d.reveal, d.glass));
     }
 
     #[test]

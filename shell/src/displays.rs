@@ -269,6 +269,83 @@ fn sway_run_of(conf: &str, here: &[String]) -> String {
 /// последнее посланное sway: свои же события о мониторах не должны слать то же по кругу
 static SWAY_SENT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
+/// выключенные в нашем файле экраны: `off` у niri, `disabled`/`disable` у Hyprland
+fn off_names(conf: &str) -> Vec<String> {
+    let mut v = vec![];
+    let mut cur = "";
+    for l in conf.lines().map(str::trim) {
+        if let Some(n) = l.strip_prefix("output \"") {
+            cur = n.split('"').next().unwrap_or("");
+        } else if l == "off" {
+            v.push(cur.to_string());
+        } else if let Some(n) = l.strip_prefix("hl.monitor({ output = \"").and_then(|r| r.strip_suffix("\", disabled = true })")) {
+            v.push(n.to_string());
+        } else if let Some(n) = l.strip_prefix("monitor = ").and_then(|r| r.strip_suffix(", disable")) {
+            v.push(n.to_string());
+        }
+    }
+    v.retain(|n| plain_name(n));
+    v
+}
+
+/// Что переключить, чтобы без изображения не остаться (#93): off — выключенные в настройках, outs —
+/// подключённые и светят ли, lent — включённые нами на время. Ни один другой не светит — выключенные
+/// включаем; другой вернулся — гасим снова, но только те, что включили сами
+fn relight(off: &[String], outs: &[(String, bool)], lent: &[String]) -> Vec<(String, bool)> {
+    let ours = |n: &String| off.contains(n);
+    if outs.iter().any(|(n, on)| *on && !ours(n)) {
+        return outs.iter().filter(|(n, on)| *on && ours(n) && lent.contains(n)).map(|(n, _)| (n.clone(), false)).collect();
+    }
+    outs.iter().filter(|(n, on)| !*on && ours(n)).map(|(n, _)| (n.clone(), true)).collect()
+}
+
+/// включить или погасить экран до следующего чтения конфига; файл остаётся как был
+fn switch(name: &str, on: bool) -> bool {
+    if hypr() {
+        let cmd = match (crate::hypr::dialect(), on) {
+            (crate::hypr::Dialect::Lua, true) => format!("/eval hl.monitor({{ output = {}, mode = \"preferred\", position = \"auto\", scale = \"auto\" }})", crate::hypr::lua_str(name)),
+            (crate::hypr::Dialect::Lua, false) => format!("/eval hl.monitor({{ output = {}, disabled = true }})", crate::hypr::lua_str(name)),
+            (_, true) => format!("keyword monitor {name},preferred,auto,auto"),
+            (_, false) => format!("keyword monitor {name},disable"),
+        };
+        return crate::hypr::request(&cmd).is_some_and(|r| r.trim() == "ok");
+    }
+    let act = if on { "On" } else { "Off" };
+    crate::niri::request(&serde_json::json!({ "Output": { "output": name, "action": act } })).is_some_and(|r| r.get("Ok").is_some())
+}
+
+/// включённые нами вопреки настройкам: гасим только их
+static LENT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Не остаться без изображения: при входе и когда мониторов стало больше или меньше
+pub fn sync() {
+    if sway() {
+        return sway_sync(false);
+    }
+    if !hypr() && !crate::comp::niri() {
+        return;
+    }
+    // обычный случай — в файле никто не выключен: ни нити, ни запросов
+    let off = off_names(&std::fs::read_to_string(path()).unwrap_or_default());
+    if off.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("outputs".into()).spawn(move || {
+        let mut lent = LENT.lock().unwrap_or_else(|e| e.into_inner());
+        // композитор ещё переставляет экраны: спросить, когда он закончит
+        std::thread::sleep(Duration::from_millis(400));
+        let outs: Vec<(String, bool)> = load().into_iter().filter(|o| o.name != "FALLBACK").map(|o| (o.name, o.on)).collect();
+        for (name, on) in relight(&off, &outs, &lent) {
+            let ok = switch(&name, on);
+            log_info!("screens: {name} {} ({}){}", if on { "on" } else { "off" }, if on { "no other screen is lit" } else { "another screen is back" }, if ok { "" } else { ", refused" });
+            lent.retain(|n| *n != name);
+            if ok && on {
+                lent.push(name);
+            }
+        }
+    });
+}
+
 /// запомненные экраны — в sway: при входе, после его reload (again) и когда мониторов стало больше или меньше
 pub fn sway_sync(again: bool) {
     if !sway() {
@@ -791,6 +868,27 @@ pub fn mock() -> Vec<Out> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_screen_is_lit_again() {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let o = |x: &[(&str, bool)]| x.iter().map(|(n, on)| (n.to_string(), *on)).collect::<Vec<_>>();
+        let mut outs = mock();
+        outs[0].on = false;
+        let off = off_names(&kdl(&outs));
+        assert_eq!(off, v(&["DP-1"]));
+        assert_eq!(off_names("-- x\nhl.monitor({ output = \"eDP-1\", disabled = true })\nhl.monitor({ output = \"DP-2\", mode = \"preferred\" })"), v(&["eDP-1"]));
+        assert_eq!(off_names("monitor = eDP-1, disable\nmonitor = DP-2, preferred, 0x0, 1"), v(&["eDP-1"]));
+        assert!(off_names("off\noutput \"a;b\" {\n    off\n}").is_empty());
+        // второй монитор на месте — как в настройках; его вынули — встроенный загорается
+        assert!(relight(&off, &o(&[("DP-1", false), ("HDMI-A-1", true)]), &[]).is_empty());
+        assert_eq!(relight(&off, &o(&[("DP-1", false)]), &[]), o(&[("DP-1", true)]));
+        assert_eq!(relight(&off, &o(&[("DP-1", false), ("HDMI-A-1", false)]), &[]), o(&[("DP-1", true)]));
+        // вернулся — гаснет снова, но не тот, что включил сам человек
+        assert_eq!(relight(&off, &o(&[("DP-1", true), ("HDMI-A-1", true)]), &off), o(&[("DP-1", false)]));
+        assert!(relight(&off, &o(&[("DP-1", true), ("HDMI-A-1", true)]), &[]).is_empty());
+        assert!(relight(&off, &o(&[("DP-1", true)]), &off).is_empty());
+    }
 
     #[test]
     fn sway_screens() {

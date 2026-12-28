@@ -64,7 +64,7 @@ impl OutputHandler for App {
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         self.log_outputs();
-        crate::displays::sway_sync(false);
+        crate::displays::sync();
         self.ensure_output_surfaces();
         self.wlr_sync();
     }
@@ -78,7 +78,7 @@ impl OutputHandler for App {
         self.ensure_output_surfaces();
         self.wlr_sync();
         self.leaving = None;
-        crate::displays::sway_sync(false);
+        crate::displays::sync();
     }
 }
 

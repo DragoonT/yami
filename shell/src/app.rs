@@ -1161,7 +1161,7 @@ pub fn run() {
     app.flush();
     log_info!("start: yami-shell {}, {}, ready in {} ms", env!("CARGO_PKG_VERSION"), crate::comp::name(app.st.niri.comp), app.st.started.elapsed().as_millis());
     app.log_outputs();
-    crate::displays::sway_sync(false);
+    crate::displays::sync();
     loop {
         if let Err(e) = ev.dispatch(Some(Duration::from_secs(1)), &mut app) {
             // композитор ушёл или отверг запрос: без этой строки шелл просто исчезал

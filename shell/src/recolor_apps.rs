@@ -1191,7 +1191,10 @@ fn fastfetch_config(p: &P, logo_path: &Path, full: bool) -> String {
     mods.push(custom(format!("{frame}│ {}{pal} pal{frame} · {}", tag(accent), dots.join(" "))));
     mods.push(custom(format!("{frame}╰─{}", rule(41))));
     let logo = if kitty {
-        vec![("type", s("kitty-icat")), ("source", s(logo_path.display().to_string())), ("width", J::I(if full { 28 } else { 18 })), ("height", J::I(if full { 14 } else { 9 })), ("padding", J::O(vec![("top", J::I(1)), ("left", J::I(1)), ("right", J::I(2))]))]
+        // картинка не выше текста рядом: ниже него уже строка приглашения (#92). Строк бывает меньше,
+        // чем разделов: de на niri и gpu без отдельной видеокарты не печатаются, пакеты знают не везде
+        let h = mods.len() as i64 - if full { 3 } else { 0 };
+        vec![("type", s("kitty-icat")), ("source", s(logo_path.display().to_string())), ("width", J::I(h * 2)), ("height", J::I(h)), ("padding", J::O(vec![("left", J::I(1)), ("right", J::I(2))]))]
     } else {
         vec![("type", s("file-raw")), ("source", s(logo_path.display().to_string())), ("padding", J::O(vec![("top", J::I(1)), ("left", J::I(2)), ("right", J::I(4))]))]
     };
@@ -1225,6 +1228,16 @@ mod terminal_tests {
         assert!(!profile.contains("font_family"));
         assert!(!profile.contains("background_opacity"));
         assert!(kitty_profile(true).lines().any(|l| l == "include yami-font.conf"));
+    }
+
+    #[test]
+    fn fastfetch_logo_is_no_taller_than_the_text() {
+        let p = P::of(vec![]);
+        for (full, h) in [(false, 7), (true, 12)] {
+            let c = fastfetch_config(&p, Path::new("/x/yami-logo.png"), full);
+            assert!(c.contains(&format!("\"height\": {h},")) && c.contains(&format!("\"width\": {},", h * 2)), "{c}");
+            assert!(!c.contains("\"top\""));
+        }
     }
 
     #[test]

@@ -632,24 +632,66 @@ fn localized(m: &HashMap<String, String>, key: &str) -> String {
     String::new()
 }
 
+/// все .desktop в порядке каталогов: кто раньше, тот и главный
+fn app_files(dirs: &[PathBuf]) -> Vec<Vec<PathBuf>> {
+    let desktop = |p: &Path| p.extension().map(|e| e == "desktop").unwrap_or(false);
+    dirs.iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .map(|rd| {
+            let (mut files, mut subs) = (vec![], vec![]);
+            for p in rd.flatten().map(|e| e.path()) {
+                if desktop(&p) {
+                    files.push(p);
+                } else if p.is_dir() {
+                    subs.push(p);
+                }
+            }
+            // подкаталоги (kde4/…) — на один уровень
+            for rd in subs.iter().filter_map(|s| std::fs::read_dir(s).ok()) {
+                files.extend(rd.flatten().map(|e| e.path()).filter(|p| desktop(p)));
+            }
+            files
+        })
+        .collect()
+}
+
+/// отпечаток списка программ: пути, размеры и времена изменения всех .desktop. Правка файла
+/// на месте время каталога не меняет, поэтому смотрим каждый — это в разы дешевле разбора
+fn files_stamp(files: &[Vec<PathBuf>]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    use std::os::unix::fs::MetadataExt;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for p in files.iter().flatten() {
+        p.hash(&mut h);
+        if let Ok(m) = std::fs::metadata(p) {
+            (m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec()).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// перечитать программы, только если на диске что-то изменилось; stamp — отпечаток прошлого раза
+pub fn refresh_apps(apps: &mut Vec<App>, stamp: &mut u64) -> bool {
+    let files = app_files(&app_dirs());
+    let now = files_stamp(&files);
+    if *stamp == now && !apps.is_empty() {
+        return false;
+    }
+    *apps = read_apps(files);
+    *stamp = now;
+    true
+}
+
 pub fn load_apps() -> Vec<App> {
+    read_apps(app_files(&app_dirs()))
+}
+
+fn read_apps(dirs: Vec<Vec<PathBuf>>) -> Vec<App> {
     let desktops = current_desktops();
     let mut seen: HashMap<String, ()> = HashMap::new();
     let mut out = vec![];
-    for d in app_dirs() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-        // подкаталоги (kde4/…) — на один уровень
-        let subs: Vec<PathBuf> = files.iter().filter(|p| p.is_dir()).cloned().collect();
-        for s in subs {
-            if let Ok(rd) = std::fs::read_dir(&s) {
-                files.extend(rd.flatten().map(|e| e.path()));
-            }
-        }
+    for files in dirs {
         for p in files {
-            if p.extension().map(|e| e != "desktop").unwrap_or(true) {
-                continue;
-            }
             let id = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             if seen.contains_key(&id) {
                 continue;
@@ -949,6 +991,29 @@ mod tests {
     fn desktop_actions_need_a_name_and_a_command() {
         let txt = "[Desktop Entry]\nActions=new;bad;gone;\n[Desktop Action new]\nName=New\nExec=app --new\n[Desktop Action bad]\nName=Bad\n";
         assert_eq!(super::actions_in(txt), [("New".to_string(), "app --new".to_string())]);
+    }
+
+    #[test]
+    fn apps_are_read_again_only_after_a_change() {
+        let d = std::env::temp_dir().join(format!("yami-apps-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let one = d.join("one.desktop");
+        std::fs::write(&one, "[Desktop Entry]\nType=Application\nName=One\nExec=one\n").unwrap();
+        std::fs::write(d.join("sub/two.desktop"), "[Desktop Entry]\nType=Application\nName=Two\nExec=two\n").unwrap();
+        std::fs::write(d.join("mimeinfo.cache"), "x").unwrap();
+        let dirs = [d.clone(), d.join("gone")];
+        let stamp = || super::files_stamp(&super::app_files(&dirs));
+        let a = stamp();
+        assert_eq!(a, stamp());
+        let names = |v: Vec<super::App>| v.into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names(super::read_apps(super::app_files(&dirs))), ["One", "Two"]);
+        // правка на месте: каталог прежний, а программа другая
+        std::fs::write(&one, "[Desktop Entry]\nType=Application\nName=Uno!\nExec=one\n").unwrap();
+        let b = stamp();
+        assert_ne!(a, b);
+        std::fs::remove_file(d.join("sub/two.desktop")).unwrap();
+        assert_ne!(b, stamp());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

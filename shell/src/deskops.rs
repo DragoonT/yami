@@ -378,7 +378,7 @@ impl App {
     // ── меню ────────────────────────────────────────────────────────────────
     fn open_desktop_bg_menu(&mut self, out: &str, x: i32, y: i32) {
         if self.st.apps.is_empty() {
-            self.st.apps = yami_px::icons::load_apps();
+            yami_px::icons::refresh_apps(&mut self.st.apps, &mut self.st.apps_stamp);
         }
         let op = |label: &str, icon: &str, op: &str| MItem::new(label, icon, MAct::DeskOp(op.into()));
         let (sort, align) = (&self.st.set.desk_sort, &self.st.set.desk_align);
@@ -430,7 +430,7 @@ impl App {
         }
         if one && matches!(it.kind, ItemKind::File { .. }) {
             if self.st.apps.is_empty() {
-                self.st.apps = yami_px::icons::load_apps();
+                yami_px::icons::refresh_apps(&mut self.st.apps, &mut self.st.apps_stamp);
             }
             let with: Vec<MItem> = fileops::apps_for(&self.st.apps, &it.mime).into_iter().take(12).map(|a| MItem::new(&a.name, "", MAct::DeskWith(key.into(), a.id.clone()))).collect();
             if !with.is_empty() {

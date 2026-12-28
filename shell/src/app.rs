@@ -349,6 +349,8 @@ pub struct State {
     pub niri: Niri,
     pub sys: Sys,
     pub apps: Vec<icons::App>,
+    /// отпечаток .desktop на диске: без перемен список не перечитывается
+    pub apps_stamp: u64,
     pub modal: Option<Modal>,
     pub popup: Option<Popup>,
     pub menu: Option<menu::MenuState>,
@@ -754,11 +756,14 @@ pub(crate) const LOCK_BASE: u32 = u32::MAX - 64;
 impl State {
     pub fn new(set: Settings, niri: Niri) -> State {
         let look = yami_px::look::Look::from_json(&set.style_value(), Some(set.light));
+        let (mut apps, mut apps_stamp) = (vec![], 0);
+        icons::refresh_apps(&mut apps, &mut apps_stamp);
         State {
             t: look.theme,
             niri,
             sys: Sys::new(),
-            apps: icons::load_apps(),
+            apps,
+            apps_stamp,
             modal: None,
             popup: None,
             menu: None,

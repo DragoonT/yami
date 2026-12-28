@@ -222,7 +222,7 @@ impl crate::app::App {
                     self.set_seen = self.st.set.clone();
                     self.set_mtime = crate::config::conf_stamp();
                 }
-                self.st.apps = crate::icons::load_apps();
+                yami_px::icons::refresh_apps(&mut self.st.apps, &mut self.st.apps_stamp);
                 self.settings_changed();
             }
             // под замком quit/restart снимают ext-session-lock (на Hyprland — «lockscreen app died»)

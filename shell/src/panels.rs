@@ -66,7 +66,7 @@ impl App {
         self.st.modal = Some(m);
         match m {
             Modal::Launcher => {
-                self.st.apps = icons::load_apps();
+                icons::refresh_apps(&mut self.st.apps, &mut self.st.apps_stamp);
                 self.st.launcher.open(clip, &self.st.apps, &self.st.niri.wins);
                 if clip {
                     launcher::load_clip(self.tx.clone(), &mut self.st.launcher, true);

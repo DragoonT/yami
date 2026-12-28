@@ -29,13 +29,12 @@ const QUALITY: &[(&str, &str)] = &[("small", "меньше файл"), ("normal"
 const SOUND: &[(&str, &str)] = &[("off", "без звука"), ("system", "звук системы"), ("mic", "микрофон"), ("both", "система и микрофон")];
 const ENCODER: &[(&str, &str)] = &[("auto", "видеокарта, если умеет"), ("gpu", "только видеокарта"), ("cpu", "только процессор")];
 const DITHER: &[(&str, &str)] = &[("pixel", "пиксельная сетка"), ("soft", "мягкие точки"), ("off", "нет")];
+const LABELS: &[&str] = &["кадров", "ширина до", "полутона", "качество", "звук", "сжимает", "отсчёт, секунд", "стоп через, минут"];
 const FPS: &[(&str, &str)] = &[("15", "15"), ("24", "24"), ("30", "30"), ("60", "60")];
 const GIF_FPS: &[(&str, &str)] = &[("10", "10"), ("15", "15"), ("20", "20"), ("25", "25")];
 const COUNT: &[(&str, &str)] = &[("0", "сразу"), ("3", "3"), ("5", "5"), ("10", "10")];
 const LIMIT: &[(&str, &str)] = &[("0", "нет"), ("1", "1"), ("5", "5"), ("10", "10"), ("30", "30"), ("60", "60")];
 const GIF_W: &[(&str, &str)] = &[("480", "480"), ("640", "640"), ("800", "800"), ("1080", "1080"), ("0", "как есть")];
-/// звук значками: что слышно в записи
-const EARS: &[(&str, &str)] = &[("off", "mute"), ("system", "speaker"), ("mic", "mic"), ("both", "music")];
 
 fn unix_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
@@ -277,31 +276,47 @@ fn put(c: &mut ShotCfg, k: &str, v: &str) -> bool {
     ok
 }
 
+const GAP: i32 = 6;
+
+/// сколько места просит каждая подпись вместе с полями кнопки
+fn needs(ui: &mut Ui, all: &[(&str, &'static str)]) -> Vec<i32> {
+    all.iter().map(|(_, name)| ui.f.width(PX, crate::i18n::tr(name)) + 12).collect()
+}
+
+/// столбец подписей: по самой длинной, чтобы ряды стояли ровно и ничего не резалось
+fn column(ui: &mut Ui, all: &[&'static str]) -> i32 {
+    all.iter().map(|s| ui.f.width(PX, crate::i18n::tr(s)) + 14).max().unwrap_or(0).max(150)
+}
+
 /// кнопки в ряд, как на соседних вкладках: выбранная тёмная. Не уже своей подписи: пока хватает места,
 /// кнопки равны, иначе короткие отдают лишнее длинным
 fn picks(ui: &mut Ui, r: R, key: &'static str, all: &'static [(&'static str, &'static str)], cur: &str) {
-    const GAP: i32 = 6;
     let n = all.len() as i32;
-    let icon = |v: &str| if key == "rec_sound" { EARS.iter().find(|e| e.0 == v).map_or("", |e| e.1) } else { "" };
-    let need: Vec<i32> = all.iter().map(|(_, name)| ui.f.width(PX, crate::i18n::tr(name)) + 12).collect();
+    let need = needs(ui, all);
     let room = r.w - (n - 1) * GAP;
     let spare = room - need.iter().sum::<i32>();
     let even = spare < 0 || need.iter().all(|w| *w <= room / n);
     let mut x = r.x;
     for (i, (v, name)) in all.iter().enumerate() {
         let w = if i as i32 == n - 1 { r.right() - x } else if even { room / n } else { need[i] + spare / n };
-        ui.button(R::new(x, r.y, w, r.h), name, icon(v), Tone::Plain, *v == cur, true, Act::SPick(key, v));
+        ui.button(R::new(x, r.y, w, r.h), name, "", Tone::Plain, *v == cur, true, Act::SPick(key, v));
         x += w + GAP;
     }
 }
 
-/// ряд выбора: подпись слева, справа все значения сразу
+/// ряд выбора: подпись слева, справа все значения сразу. Длинным подписям или широкому шрифту тесно —
+/// кнопки встают под подпись во всю ширину
 fn row(ui: &mut Ui, b: R, y: i32, label: &str, key: &'static str, all: &'static [(&'static str, &'static str)], cur: &str) -> i32 {
-    let lw = 150;
+    let lw = column(ui, LABELS);
     ui.note(label, "", R::new(b.x, y, lw - 8, 26));
     ui.text_in(PX, R::new(b.x, y, lw - 8, 26), label, ui.t.text_dim);
-    picks(ui, R::new(b.x + lw, y, b.w - lw, 26), key, all, cur);
-    y + 32
+    let need = needs(ui, all).iter().sum::<i32>() + (all.len() as i32 - 1) * GAP;
+    if need <= b.w - lw {
+        picks(ui, R::new(b.x + lw, y, b.w - lw, 26), key, all, cur);
+        return y + 32;
+    }
+    picks(ui, R::new(b.x, y + 26, b.w, 26), key, all, cur);
+    y + 60
 }
 
 /// вкладка «запись»
@@ -343,9 +358,10 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     y += 40;
     y = title(ui, b.x, y, b.w, "клавиши");
     let t = ui.t;
+    let kw = column(ui, &["shift+print", "в оверлее"]);
     for (k, v) in [("shift+print", "запись области, ещё раз — стоп"), ("в оверлее", "r — снимок или запись · enter — весь экран")] {
-        ui.text_in(PX, R::new(b.x, y, 130, 20), k, t.red);
-        ui.text_in(PX, R::new(b.x + 140, y, b.w - 140, 20), v, t.text_dim);
+        ui.text_in(PX, R::new(b.x, y, kw, 20), k, t.red);
+        ui.text_in(PX, R::new(b.x + kw, y, b.w - kw, 20), v, t.text_dim);
         y += 22;
     }
 }

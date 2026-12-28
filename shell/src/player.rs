@@ -59,13 +59,13 @@ pub fn track(ui: &mut Ui, st: &State, r: R, c: C) {
     match st.set.music.seek.as_str() {
         "line" => {
             let y = r.cy();
-            ui.cv.fill(R::new(r.x, y - 1, r.w, 2), rest);
-            ui.cv.fill(R::new(r.x, y - 1, x, 2), ramp[1]);
+            ui.cv.dot_mark(R::new(r.x, y - 1, r.w, 2), rest);
+            ui.cv.dot_mark(R::new(r.x, y - 1, x, 2), ramp[1]);
         }
         "dots" => {
             for i in 0..r.w / 6 {
                 let q = R::new(r.x + i * 6, r.cy() - 2, 4, 4);
-                ui.cv.fill(q, if i * 6 < x { ramp[(i * 6 * 3 / r.w.max(1)).clamp(0, 2) as usize] } else { rest });
+                ui.cv.dot_mark(q, if i * 6 < x { ramp[(i * 6 * 3 / r.w.max(1)).clamp(0, 2) as usize] } else { rest });
             }
         }
         _ => {
@@ -78,13 +78,13 @@ pub fn track(ui: &mut Ui, st: &State, r: R, c: C) {
                 let hh = ((v * r.h as f32) as i32).clamp(2, r.h);
                 let on = i * 3 < x;
                 let col = if on { ramp[1].lerp_rgb(ramp[2], i as f32 * 3.0 / r.w as f32) } else { rest };
-                ui.cv.fill(R::new(r.x + i * 3, r.cy() - hh / 2, 2, hh), col);
+                ui.cv.dot_mark(R::new(r.x + i * 3, r.cy() - hh / 2, 2, hh), col);
             }
         }
     }
     // бегунок
     let kh = if hov { r.h + 4 } else { r.h };
-    ui.cv.fill(R::new((r.x + x - 1).clamp(r.x, r.right() - 3), r.cy() - kh / 2, 3, kh), t.text_hi);
+    ui.cv.dot_mark(R::new((r.x + x - 1).clamp(r.x, r.right() - 3), r.cy() - kh / 2, 3, kh), t.text_hi);
     ui.zone(zr, Act::MediaSeek, Cur::Pointer);
 }
 
@@ -539,7 +539,7 @@ pub fn bar(ui: &mut Ui, st: &State, x: i32, h: i32, measure: bool) -> i32 {
     let r = R::new(x, 0, w, h - 1);
     let hov = ui.hover(r) || st.popup_is("media") || st.popup_is("peek");
     if hov {
-        ui.cv.fill(R::new(x - 4, 3, w + 8, h - 7), t.surface_hi.alpha(0.6));
+        ui.cv.plate(R::new(x - 4, 3, w + 8, h - 7), t.surface_hi.alpha(0.6));
     }
     let mut tx = x;
     if m.bar_cover {

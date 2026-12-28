@@ -295,7 +295,7 @@ fn progress(ui: &mut Ui, wz: &Welcome, r: R) {
         } else {
             t.border
         };
-        ui.cv.fill(R::new(x, r.y, cw, r.h), c);
+        ui.cv.dot_mark(R::new(x, r.y, cw, r.h), c);
         if i <= wz.seen {
             ui.zone(R::new(x - 1, r.y - 8, cw + gap, r.h + 16), Act::WStep(i), Cur::Pointer);
         }

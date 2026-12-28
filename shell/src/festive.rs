@@ -96,17 +96,36 @@ fn hash(x: i32) -> u32 {
     (h ^ (h >> 15)).wrapping_mul(0x85eb_ca77) >> 13
 }
 
-/// снежная шапка на верхнем крае плашки r: ровные бугры, местами свисает на клетку ниже
-pub fn cap(ui: &mut Ui, r: R) {
+/// снежная шапка на верхнем крае плашки r: ровные бугры, местами свисает на клетку ниже.
+/// `rad` — скругление плашки: снег лежит по нему, а не торчит из угла в воздух
+pub fn cap(ui: &mut Ui, r: R, rad: i32) {
     let c = white(&ui.t);
+    // насколько край плашки ниже её верха в столбце с серединой x
+    let drop = |x: f32| {
+        let d = rad as f32 - x.min(r.w as f32 - x);
+        if d <= 0.0 { 0.0 } else { rad as f32 - ((rad * rad) as f32 - d * d).max(0.0).sqrt() }
+    };
     if ui.cv.style.smooth {
         // гладкий вид: тот же сугроб плавной линией, край сглажен
-        for x in 2..r.w - 2 {
+        for x in 1..r.w - 1 {
             let f = x as f32 / (6 * CELL) as f32;
             let (a, b, k) = ((hash(f as i32) % 4) as f32, (hash(f as i32 + 1) % 4) as f32, f.fract());
-            let h = (a + (b - a) * k * k * (3.0 - 2.0 * k)) * CELL as f32;
-            ui.cv.fill(R::new(r.x + x, r.y, 1, h as i32), c);
-            ui.cv.fill(R::new(r.x + x, r.y + h as i32, 1, 1), c.fade(h.fract()));
+            // к углу сугроб сходит на нет
+            let edge = (x.min(r.w - 1 - x) as f32 / rad.max(4) as f32).min(1.0);
+            let low = drop(x as f32 + 0.5);
+            let h = low + (a + (b - a) * k * k * (3.0 - 2.0 * k)) * CELL as f32 * edge;
+            let mut col = |y: i32, n: i32, c: C| {
+                if low > 0.0 {
+                    // в углу верх столбца — по самой дуге, со сглаживанием
+                    ui.cv.push_clip(R::new(r.x + x, r.y + y, 1, n));
+                    ui.cv.rounded(r, rad, c);
+                    ui.cv.pop_clip();
+                } else {
+                    ui.cv.fill(R::new(r.x + x, r.y + y, 1, n), c);
+                }
+            };
+            col(0, h as i32, c);
+            col(h as i32, 1, c.fade(h.fract()));
         }
         return;
     }
@@ -116,7 +135,8 @@ pub fn cap(ui: &mut Ui, r: R) {
         let (a, b, k) = ((hash(i / 6) % 4) as i32, (hash(i / 6 + 1) % 4) as i32, i % 6);
         let h = (a * (6 - k) + b * k) / 6;
         if h > 0 {
-            ui.cv.fill(R::new(r.x + i * CELL, r.y, CELL, h * CELL), if hash(i) % 5 == 0 { c.lerp(ui.t.border, 0.25) } else { c });
+            let y = r.y + (drop((i * CELL + CELL / 2) as f32) / CELL as f32).round() as i32 * CELL;
+            ui.cv.fill(R::new(r.x + i * CELL, y, CELL, h * CELL), if hash(i) % 5 == 0 { c.lerp(ui.t.border, 0.25) } else { c });
         }
     }
 }

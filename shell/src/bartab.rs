@@ -393,7 +393,7 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R, [left, center, right]: &[Vec<Strin
         let w = chip_len(m);
         // та, что сейчас в руке
         if on {
-            ui.cv.fill(R::new(x, bar.y + 4, w, bar.h - 8), t.ember);
+            ui.cv.plate(R::new(x, bar.y + 4, w, bar.h - 8), t.ember);
             return w + if s.bar_islands { 8 } else { 4 };
         }
         if m == "sep" {
@@ -411,12 +411,12 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R, [left, center, right]: &[Vec<Strin
         };
         if m == "workspaces" {
             for i in 0..3 {
-                ui.cv.fill(R::new(mr.x + i * 11, mr.y + 4, 8, 8), if i == 0 { t.red } else { t.border });
+                ui.cv.dot_mark(R::new(mr.x + i * 11, mr.y + 4, 8, 8), if i == 0 { t.red } else { t.border });
             }
         } else if m == "clock" {
-            ui.cv.fill(R::new(mr.x + 2, mr.y + 5, mr.w - 4, 6), t.text_dim);
+            ui.cv.dot_mark(R::new(mr.x + 2, mr.y + 5, mr.w - 4, 6), t.text_dim);
         } else {
-            ui.cv.fill(R::new(mr.x + 2, mr.y + 4, mr.w - 4, 8), col);
+            ui.cv.dot_mark(R::new(mr.x + 2, mr.y + 4, mr.w - 4, 8), col);
         }
         w + if s.bar_islands { 8 } else { 4 }
     };
@@ -430,7 +430,8 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R, [left, center, right]: &[Vec<Strin
     }
     // справа
     let rtot: i32 = right.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
-    let mut rx = (bar.right() - 6 - rtot).max(lx + 10);
+    let rstart = (bar.right() - 6 - rtot).max(lx + 10);
+    let mut rx = rstart;
     for (i, m) in right.iter().enumerate() {
         if rx + chip_len(m) > bar.right() - 4 {
             break;
@@ -439,9 +440,10 @@ fn bar_preview(ui: &mut Ui, st: &State, r: R, [left, center, right]: &[Vec<Strin
     }
     // по центру
     let ctot: i32 = center.iter().map(|m| chip_len(m) + if s.bar_islands { 8 } else { 4 }).sum();
-    let mut cx = (bar.x + (bar.w - ctot) / 2).max(lx + 6);
+    // середина уступает место краям, как на настоящем баре
+    let mut cx = (bar.x + (bar.w - ctot) / 2).min(rstart - 6 - ctot).max(lx + 6);
     for (i, m) in center.iter().enumerate() {
-        if cx + chip_len(m) > rx - 6 {
+        if cx + chip_len(m) > rstart {
             break;
         }
         cx += draw_mod(ui, cx, m, lit == Some((1, i)));

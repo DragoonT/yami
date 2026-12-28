@@ -134,7 +134,7 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
         songtext::sample(ui, st, q);
     }
     y += 114;
-    opt_btn(ui, R::new(b.x, y, half, 26), "шрифт", &crate::dialfont::label(crate::dialfont::LYRICS, &m.lyr_font), Act::FPick(crate::dialfont::LYRICS));
+    opt_btn(ui, R::new(b.x, y, half, 26), "шрифт", &crate::dialfont::label(crate::dialfont::LYRICS, &m.lyr_font, false), Act::FPick(crate::dialfont::LYRICS));
     opt_btn(ui, R::new(x2, y, half, 26), "размер", &format!("{} px", m.lyr_size), Act::SCycle("mus_lyr_size"));
     y += 32;
     opt_btn(ui, R::new(b.x, y, half, 26), "подсветка", name_of(songtext::ANIMS, &m.lyr_anim), Act::SCycle("mus_lyr_anim"));

@@ -535,7 +535,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
                 let r = R::new(x - 4, 0, w + 8, H - 1);
                 let hov = ui.hover(r) || st.popup_is("cal");
                 if hov {
-                    ui.cv.fill(R::new(x - 4, H - 3, w + 8, 2), t.red);
+                    ui.cv.dot_mark(R::new(x - 4, H - 3, w + 8, 2), t.red);
                 }
                 ui.text_in(PX, R::new(x, 0, tw, H - 1), &time, if hov { t.text_hi } else { t.text });
                 if st.set.clock_date {
@@ -603,7 +603,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
                             let sx = x + 7 + (dx * dir * (0.4 + p * 1.4)).round() as i32;
                             let sy = cy + (dy * (0.4 + p * 1.2)).round() as i32;
                             let col = if i % 2 == 0 { t.ember } else { t.red }.fade(1.0 - p);
-                            ui.cv.fill(R::new(sx, sy, 2, 2), col);
+                            ui.cv.dot_mark(R::new(sx, sy, 2, 2), col);
                         }
                     }
                 }
@@ -887,7 +887,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
     let mark = |ui: &mut Ui, r: R| {
         if ui.hover(r) {
             let lx = if st.set.bar_pos == "right" { x0 } else { x0 + W - 2 };
-            ui.cv.fill(R::new(lx, r.y, 2, r.h), t.red);
+            ui.cv.dot_mark(R::new(lx, r.y, 2, r.h), t.red);
         }
     };
     match m {
@@ -1117,7 +1117,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
                 let hov = ui.hover(r) || st.popup_is("cal");
                 if hov {
                     let lx = if st.set.bar_pos == "right" { x0 } else { x0 + W - 2 };
-                    ui.cv.fill(R::new(lx, r.y, 2, r.h), t.red);
+                    ui.cv.dot_mark(R::new(lx, r.y, 2, r.h), t.red);
                 }
                 for (i, p) in parts.iter().enumerate() {
                     vtext(ui, st, y + i as i32 * 16, p, if hov { t.text_hi } else { t.text });

@@ -227,7 +227,7 @@ pub(crate) fn tab_widgets(ui: &mut Ui, st: &State, b: R) {
             row(ui, &mut y, "циферблат", name_of(CLOCK_STYLES, &w.clock_style), "clock_style");
             // у стрелок цифр нет
             if w.clock_style != "analog" {
-                opt_btn(ui, R::new(px, y, pw, 26), "шрифт", &crate::dialfont::label(id, &w.clock_font), Act::FPick(id));
+                opt_btn(ui, R::new(px, y, pw, 26), "шрифт", &crate::dialfont::label(id, &w.clock_font, false), Act::FPick(id));
                 y += 30;
             }
             row(ui, &mut y, "слой", if w.depth_behind { "за объектом" } else { "спереди" }, "depth_behind");

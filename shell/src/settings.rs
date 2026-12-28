@@ -429,7 +429,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             let on = here == Some(p.id);
             ui.tab_button(r, p.name, p.icon, on, Act::STab(first.id));
             if on {
-                ui.cv.fill(R::new(r.x - 8, r.y, 3, r.h), t.red);
+                ui.cv.dot_mark(R::new(r.x - 8, r.y, 3, r.h), t.red);
             }
             y += ROW_H;
         }
@@ -569,9 +569,11 @@ fn strip(ui: &mut Ui, st: &State, r: R, tabs: &[&'static Tab]) {
         } else {
             let fill = if hov { t.surface.lerp(t.surface_hi, 0.6) } else { t.surface };
             tab_shape(ui, f, fill);
-            // свет по верхней грани — клетка в толщину
-            let cut = 2 * PX2;
-            ui.cv.fill(R::new(f.x + cut, f.y, f.w - 2 * cut, 1), fill.lerp_rgb(C(0xffffffff), 0.12));
+            // свет по верхней грани — клетка в толщину; у гладких кнопок грани нет, и здесь тоже
+            if ui.cv.style.bevel {
+                let cut = 2 * PX2;
+                ui.cv.fill(R::new(f.x + cut, f.y, f.w - 2 * cut, 1), fill.lerp_rgb(C(0xffffffff), 0.12));
+            }
         }
         // подписи всех корешков — на одной строке, поднимается только сам корешок
         let cy = b.y + PX2 + b.h / 2 + 1;

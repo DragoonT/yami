@@ -234,7 +234,11 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
         ui.cv.pxbox(r, &BoxStyle::new(t.code_bg, if on { t.red } else if hov { t.text_dim } else { t.border }).shadow(if hov { 2 } else { 0 }));
         let inner = r.inset(3);
         match wl.thumbs.get(&i) {
-            Some(Some(img)) => ui.cv.image(img, inner.x, inner.y, 1.0),
+            Some(Some(img)) => {
+                ui.cv.image(img, inner.x, inner.y, 1.0);
+                let rad = ui.cv.corner(r, 2) - 3;
+                ui.cv.trim_corners(R::new(inner.x, inner.y, img.w, img.h), rad, t.code_bg);
+            }
             // не вышло (битая или огромная): значок, щёлкнуть всё равно можно
             Some(None) => ui.cv.icon_in("image", inner, 2, t.text_faint),
             None => ui.cv.icon_in("image", inner, 2, t.border),
@@ -246,7 +250,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             ui.text_in(PX, R::new(band.x + 6, band.y, band.w - 8, band.h), "из палитры", t.text);
         }
         if on {
-            ui.cv.fill(R::new(inner.right() - 17, inner.y + 2, 15, 15), t.red);
+            ui.cv.plate(R::new(inner.right() - 17, inner.y + 2, 15, 15), t.red);
             ui.cv.icon("check", inner.right() - 13, inner.y + 6, 1, t.on_accent);
         }
         if wl.cur == i {
@@ -264,10 +268,10 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let rows = wl.tiles.len().div_ceil(cols);
     if rows > vis {
         let tr = R::new(grid.right() + 9, GY, 4, grid.h);
-        ui.cv.fill(tr, t.border.fade(0.5));
+        ui.cv.dot_mark(tr, t.border.fade(0.5));
         let th = (tr.h * vis as i32 / rows as i32).max(12);
         let ty = tr.y + (tr.h - th) * wl.top as i32 / (rows - vis) as i32;
-        ui.cv.fill(R::new(tr.x, ty, 4, th), t.red);
+        ui.cv.dot_mark(R::new(tr.x, ty, 4, th), t.red);
     }
     // низ: имя картинки под курсором (или под клавиатурой), подсказка
     let fy = fr.bottom() - 34;

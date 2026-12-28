@@ -519,7 +519,7 @@ fn bat_color(ui: &Ui, b: PBat, c: C) -> C {
 fn signal(ui: &mut Ui, x: i32, y: i32, strength: i64, on: C, off: C) {
     for i in 0..4 {
         let h = 3 + i * 3;
-        ui.cv.fill(R::new(x + i * 4, y + 12 - h, 3, h), if (i as i64) < strength { on } else { off });
+        ui.cv.dot_mark(R::new(x + i * 4, y + 12 - h, 3, h), if (i as i64) < strength { on } else { off });
     }
 }
 
@@ -532,6 +532,25 @@ fn art(ui: &mut Ui, r: R, bat: Option<PBat>, online: bool, c: C) {
     let h = (r.h / cell).max(16) * cell;
     let x = r.x + (r.w - w) / 2;
     let y = r.y + (r.h - h) / 2;
+    if ui.cv.style.smooth {
+        // гладкий вид: круглый корпус, заряд — сплошная заливка экрана
+        let b = R::new(x, y, w, h);
+        let mut st = crate::gfx::BoxStyle::new(t.surface_hi.lerp(t.bg, 0.4), body);
+        st.stroke = 2;
+        ui.cv.pxbox(b, &st);
+        let scr = b.inset(4);
+        if let Some(p) = bat.filter(|_| online) {
+            let lh = (scr.h as f32 * p.charge.clamp(0, 100) as f32 / 100.0).round() as i32;
+            let col = bat_color(ui, p, c);
+            ui.cv.part(b, 2, 4, R::new(scr.x, scr.bottom() - lh, scr.w, lh), col.fade(0.85));
+        }
+        ui.cv.dot_mark(R::new(x + w / 2 - 5, y + 5, 10, 2), body);
+        let mark = if !online { Some(("close", t.text_faint)) } else { bat.filter(|p| p.charging).map(|_| ("bolt", t.text_hi)) };
+        if let Some((icon, col)) = mark {
+            ui.cv.icon(icon, x + (w - 14) / 2, y + (h - 14) / 2, 2, col);
+        }
+        return;
+    }
     // корпус: рамка в клетку со срезанными углами
     ui.cv.fill(R::new(x + cell, y, w - 2 * cell, cell), body);
     ui.cv.fill(R::new(x + cell, y + h - cell, w - 2 * cell, cell), body);
@@ -743,7 +762,7 @@ pub fn popup(ui: &mut Ui, st: &State, b: R) {
             Sec::Firewall => firewall(ui, st, r),
             Sec::Call => {
                 if let Some(c) = d.and_then(|d| d.call.as_ref()) {
-                    ui.cv.fill(R::new(r.x, r.y, r.w, 30), t.red.fade(0.18));
+                    ui.cv.plate(R::new(r.x, r.y, r.w, 30), t.red.fade(0.18));
                     ui.cv.icon("bell", r.x + 8, r.y + 8, 2, t.ember);
                     let what = if c.event == "ringing" { crate::tf!("звонит {}", "{} is calling", "{} está ligando", c.who) } else { crate::tf!("разговор: {}", "on a call: {}", "em chamada: {}", c.who) };
                     ui.cv.text_in(ui.f, PX, R::new(r.x + 30, r.y, r.w - 160, 30), &what, t.text_hi);
@@ -784,7 +803,7 @@ fn pairing(ui: &mut Ui, d: Option<&PDev>, r: R) {
     let line = if incoming { crate::tf!("{} просит сопряжения", "{} wants to pair", "{} quer parear", d.name) } else { crate::tf!("ждём ответа на {}", "waiting for {} to answer", "aguardando a resposta de {}", d.name) };
     ui.cv.text_in(ui.f, PX, R::new(r.x, r.y, r.w, 20), &line, t.text);
     let code = R::new(r.x, r.y + 26, r.w, 40);
-    ui.cv.fill(code, t.surface);
+    ui.cv.plate(code, t.surface);
     let spaced: String = d.code.chars().flat_map(|c| [c, ' ']).collect();
     let cw = ui.f.width(PX24, spaced.trim());
     ui.cv.text_in(ui.f, PX24, R::new(code.x + (code.w - cw) / 2, code.y + 4, cw + 4, 32), spaced.trim(), t.ember);
@@ -801,7 +820,7 @@ fn pairing(ui: &mut Ui, d: Option<&PDev>, r: R) {
 /// карточка устройства: телефон клетками, имя, связь, заряд, сигнал
 fn card(ui: &mut Ui, d: &PDev, r: R, c: C) {
     let t = ui.t;
-    ui.cv.fill(R::new(r.x, r.y, r.w, r.h - 8), t.surface);
+    ui.cv.plate(R::new(r.x, r.y, r.w, r.h - 8), t.surface);
     art(ui, R::new(r.x + 8, r.y + 6, 40, r.h - 20), d.battery, d.online, c);
     let x = r.x + 60;
     ui.cv.text_in(ui.f, PX24, R::new(x, r.y + 6, r.w - 70, 28), &d.name, if d.online { t.text_hi } else { t.text_dim });
@@ -841,7 +860,7 @@ fn actions(ui: &mut Ui, st: &State, d: &PDev, r: R) {
 /// что играет на телефоне и кнопки плеера
 fn media(ui: &mut Ui, st: &State, m: &PMedia, r: R) {
     let t = ui.t;
-    ui.cv.fill(R::new(r.x, r.y, r.w, r.h - 8), t.surface);
+    ui.cv.plate(R::new(r.x, r.y, r.w, r.h - 8), t.surface);
     ui.cv.icon("music", r.x + 8, r.y + 8, 2, if m.playing { t.red } else { t.text_dim });
     let title = if m.artist.is_empty() { m.title.clone() } else { format!("{} — {}", m.artist, m.title) };
     ui.cv.text_in(ui.f, PX, R::new(r.x + 30, r.y + 4, r.w - 150, 20), &title, t.text);
@@ -850,8 +869,8 @@ fn media(ui: &mut Ui, st: &State, m: &PMedia, r: R) {
         let el = if m.playing { st.phone.at.map(|a| a.elapsed().as_millis().min(i64::MAX as u128) as i64).unwrap_or(0) } else { 0 };
         let f = (m.pos.saturating_add(el) as f32 / m.length as f32).clamp(0.0, 1.0);
         let bar = R::new(r.x + 30, r.y + 46, r.w - 150, 3);
-        ui.cv.fill(bar, t.border);
-        ui.cv.fill(R::new(bar.x, bar.y, (bar.w as f32 * f) as i32, bar.h), t.red);
+        ui.cv.dot_mark(bar, t.border);
+        ui.cv.dot_mark(R::new(bar.x, bar.y, (bar.w as f32 * f) as i32, bar.h), t.red);
     }
     let bx = r.right() - 112;
     ui.ghost(R::new(bx, r.y + 12, 34, 28), "prev", Act::Phone("previous"));
@@ -890,9 +909,9 @@ fn xfers(ui: &mut Ui, st: &State, r: R) {
         let nw = r.w - 22 - rw - if cancel { 30 } else { 8 };
         ui.cv.text_in(ui.f, PX, R::new(r.x + 20, y, nw, 18), &x.name, t.text);
         let bar = R::new(r.x + 20, y + 20, nw, 3);
-        ui.cv.fill(bar, t.border);
+        ui.cv.dot_mark(bar, t.border);
         let f = if x.state == "done" { 1.0 } else if x.total > 0 { x.done as f32 / x.total as f32 } else { 0.0 };
-        ui.cv.fill(R::new(bar.x, bar.y, (bar.w as f32 * f.clamp(0.0, 1.0)) as i32, 3), if x.state == "failed" { t.warn } else { t.red });
+        ui.cv.dot_mark(R::new(bar.x, bar.y, (bar.w as f32 * f.clamp(0.0, 1.0)) as i32, 3), if x.state == "failed" { t.warn } else { t.red });
         ui.text_right(PX, R::new(r.x, y, r.w - if cancel { 30 } else { 0 }, 18), &right, if x.state == "failed" { t.warn } else { t.text_dim });
         if cancel {
             ui.ghost(R::new(r.right() - 24, y - 2, 24, 22), "close", Act::PhoneCancel(x.id));
@@ -934,7 +953,7 @@ fn firewall(ui: &mut Ui, st: &State, r: R) {
     let t = ui.t;
     let Some(cmd) = &st.phone.s.firewall else { return };
     ui.wrap(PX, R::new(r.x, r.y, r.w, 40), "файрвол закрывает порты 1714–1764: телефон не достучится", t.warn, 2);
-    ui.cv.fill(R::new(r.x, r.y + 44, r.w, 44), t.code_bg);
+    ui.cv.plate(R::new(r.x, r.y + 44, r.w, 44), t.code_bg);
     ui.wrap(PX, R::new(r.x + 6, r.y + 46, r.w - 12, 40), cmd, t.text, 2);
     ui.button(R::new(r.x, r.y + 92, 220, 24), "скопировать команду", "copy", Tone::Ghost, false, true, Act::Phone("copyfw"));
 }

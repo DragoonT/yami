@@ -188,14 +188,14 @@ pub fn draw(ui: &mut Ui, st: &State, _w: i32, _h: i32) {
         let r = R::new(x0, y, W, ch);
         let hov = ui.hover(r);
         ui.cv.pxbox(r, &BoxStyle::new(t.glass_panel(), if n.critical { t.ember } else if hov { t.red } else { t.border }).shadow(4));
-        ui.cv.fill(R::new(r.x + 2, r.y + 2, 3, r.h - 4), if n.critical { t.ember } else { t.red });
+        ui.cv.part(r, 2, 2, R::new(r.x + 2, r.y + 2, 3, r.h - 4), if n.critical { t.ember } else { t.red });
         if !n.critical && n.life > 0.0 {
             // остаток — по часам, а не по тику (100 мс): полоса идёт шагами по 2 px каждый кадр;
             // под курсором время стоит, и перерисовывать нечего
             let ticking = !st.notifs.hover;
             let left = n.left - if ticking { st.notifs.last.map(|l| l.elapsed().as_secs_f32()).unwrap_or(0.0) } else { 0.0 };
             let lw = (((r.w - 9) as f32 * (left / n.life).clamp(0.0, 1.0)) / 2.0).round() as i32 * 2;
-            ui.cv.fill(R::new(r.x + 5, r.bottom() - 4, lw, 2), t.red.fade(0.6));
+            ui.cv.part(r, 2, 2, R::new(r.x + 5, r.bottom() - 4, lw, 2), t.red.fade(0.6));
             if ticking {
                 ui.anim = true;
             }
@@ -315,7 +315,7 @@ pub fn draw_osd(ui: &mut Ui, st: &State, w: i32, h: i32) {
         let mut x = 66;
         for i in 0..st.niri.kb_names.len() {
             let on = i == st.niri.kb_idx;
-            ui.cv.fill(R::new(x, 35, if on { 16 } else { 8 }, 4), if on { t.red } else { t.border });
+            ui.cv.dot_mark(R::new(x, 35, if on { 16 } else { 8 }, 4), if on { t.red } else { t.border });
             x += if on { 20 } else { 12 };
         }
     }

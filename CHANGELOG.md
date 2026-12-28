@@ -20,7 +20,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - Five more pixel patterns for how panels appear and close: circle, doors, rain, diamonds and spiral. On niri the windows of programs can use any of the patterns too, with their own speed (settings → animations → apps).
 - **The settings window has the size you want**: drag its edge or corner, it remembers. Scroll bars can be dragged, in settings, the list of tabs and the keys. The width and rows of the programs window and the wallpaper picker are yours too (settings → style), and none of them is larger than a small screen.
 - `wallFxFps`: how many frames a second the wallpaper effect draws, 5 to 20.
-- `yami-shell shot --scale N` renders a panel as a screen with that scale shows it.
+- `yami-shell shot --scale N` renders a panel as a screen with that scale shows it, `--smooth` in the smooth style.
 - sway: settings → screens works there too: resolution, refresh rate, scale, rotation, position and VRR, with the same 15 seconds to change your mind. Your own sway config is not touched.
 
 ### Fixed
@@ -32,6 +32,12 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 - An update no longer spends twenty minutes on a yami-niri that has already failed to build here: it is tried again when the fork or the system library changes. The packaged niri works meanwhile.
 - Several screens: unplugging a monitor and plugging it back on a locked screen no longer ends the shell. Desktop widgets and icons keep to the leftmost screen instead of moving to a random one.
 - GNOME Keyring is installed only when the system has no password store yet: KWallet, KeePassXC, oo7 and others are left as they are, and the portal settings name the store that is there. On NixOS `services.gnome.gnome-keyring.enable = false` is enough to go without it.
+- A screen switched off in settings lights up again when no other screen is left: unplugging the external monitor of a laptop no longer leaves you in the dark, after a reboot too. Plug the monitor back in and the screen goes dark as you set it. niri and Hyprland, the login screen included (#93).
+- fastfetch: the logo is no taller than the text next to it, so the prompt no longer lands on the picture (#92).
+- The smooth style is smooth everywhere: the phone, the vinyl player, the wallpaper picker, the battery and system graphs, the start page, the screen map and the dock had pixel steps and square corners left in them. Icons of programs in lists are in colour instead of pale outlines that a light theme hid, and arrows no longer come from a pixel font.
+- Text on screens with a scale (125 %, 150 %): letters and spaces stand evenly, words no longer run together.
+- Settings → bar: in the small picture of a crowded bar the middle modules no longer cover the right ones.
+- The shell starts about twice as fast: it looks its fonts up all at once instead of one by one.
 
 ## 4.0.0
 

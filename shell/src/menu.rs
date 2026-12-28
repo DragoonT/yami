@@ -152,7 +152,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     let fr = R::new(0, 0, w - 4, h - 4);
     ui.cv.pxbox(fr, &BoxStyle::new(t.panel, t.border).shadow(4));
     // верхняя акцентная полоска, как у всплывашек шелла
-    ui.cv.fill(R::new(2, 0, fr.w - 4, 2), t.red);
+    ui.cv.part(R::new(0, 0, fr.w, fr.h), 2, 0, R::new(2, 0, fr.w - 4, 2), t.red);
     ui.zone(fr, Act::Block, Cur::Default);
     let mut y = 6;
     let title = &m.top().0;

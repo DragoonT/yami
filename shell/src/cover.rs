@@ -191,14 +191,22 @@ fn disc(cv: &mut Canvas, t: &Theme, photo: Option<&Rc<Photo>>, tone: C, (cx, cy,
     let groove = dark.lerp_rgb(t.text, 0.11);
     let shine = dark.lerp_rgb(t.text, 0.34);
     let rim = dark.lerp_rgb(tone, 0.55);
+    // гладкий вид: край диска и наклейки сглажен
+    let smooth = cv.style.smooth;
+    let cover = |edge: f32, d2: f32| if smooth { (edge - d2.sqrt() + 0.5).clamp(0.0, 1.0) } else { f32::from(d2 < edge * edge) };
     for y in -rad..rad {
         // отрезок строки внутри круга
         let (fy, r2) = (y as f32 + 0.5, (rad * rad) as f32);
-        let half = (r2 - fy * fy).max(0.0).sqrt() as i32;
+        let half = ((r2 - fy * fy).max(0.0).sqrt() as i32 + if smooth { 1 + rad / 8 } else { 0 }).min(rad);
         for x in -half..half {
             let fx = x as f32 + 0.5;
             let d2 = fx * fx + fy * fy;
-            let c = if d2 < (lr * lr) as f32 {
+            let edge = if smooth { cover(rad as f32, d2) } else { 1.0 };
+            if edge <= 0.0 {
+                continue;
+            }
+            let label = cover(lr as f32, d2);
+            let inner = || {
                 if d2 < (rad as f32 * 0.045).max(1.6).powi(2) {
                     dark
                 } else if let Some(p) = &pic {
@@ -209,13 +217,16 @@ fn disc(cv: &mut Canvas, t: &Theme, photo: Option<&Rc<Photo>>, tone: C, (cx, cy,
                     // наклейка без картинки: две половины
                     if fx * cos + fy * sin > 0.0 { tone } else { tone.lerp_rgb(dark, 0.35) }
                 }
+            };
+            let c = if label >= 1.0 {
+                inner()
             } else {
                 let d = d2.sqrt();
                 // свет слева сверху и напротив: клин, а не полоса
                 let lit = (fx * 0.8 + fy * 0.6).powi(2) > d2 * 0.955;
                 // метка на краю: видно, что крутится и без картинки
                 let mark = d > rad as f32 * 0.8 && d < rad as f32 * 0.9 && fx * cos + fy * sin > d * 0.985;
-                if d > rad as f32 - 1.6 {
+                let c = if d > rad as f32 - 1.6 {
                     rim
                 } else if mark {
                     tone
@@ -225,9 +236,10 @@ fn disc(cv: &mut Canvas, t: &Theme, photo: Option<&Rc<Photo>>, tone: C, (cx, cy,
                     shine.lerp_rgb(dark, 0.35)
                 } else {
                     dark
-                }
+                };
+                if label > 0.0 { c.lerp_rgb(inner(), label) } else { c }
             };
-            cv.fill(R::new(cx + x, cy + y, 1, 1), c);
+            cv.fill(R::new(cx + x, cy + y, 1, 1), if edge < 1.0 { c.fade(edge) } else { c });
         }
     }
 }

@@ -138,7 +138,7 @@ pub fn draw_of(ui: &mut Ui, st: &State, v: &Spectrum, r: R, style: &str, c: C) {
             let k = s.life.clamp(0.0, 1.0);
             let (x, y) = (body.x + (s.x * body.w as f32) as i32 / q * q, body.y + (s.y * body.h as f32) as i32 / q * q);
             let d = if k > 0.5 { q + 1 } else { q };
-            ui.cv.fill(R::new(x, y, d, d), g.ramp[3].fade(k.min(0.95)));
+            ui.cv.dot_mark(R::new(x, y, d, d), g.ramp[3].fade(k.min(0.95)));
         }
     }
     ui.cv.pop_clip();
@@ -150,7 +150,7 @@ fn idle(ui: &mut Ui, g: &G, style: &str) {
     let y = if matches!(style, "wave" | "scope") { r.y + r.h / 2 - g.q / 2 } else { r.bottom() - g.q.max(2) };
     let step = if r.h < 28 { 3 } else { 6 };
     for x in (0..r.w).step_by(step) {
-        ui.cv.fill(R::new(r.x + x, y, step as i32 / 2 + 1, g.q.max(2)), g.ramp[1].fade(0.45));
+        ui.cv.dot_mark(R::new(r.x + x, y, step as i32 / 2 + 1, g.q.max(2)), g.ramp[1].fade(0.45));
     }
 }
 
@@ -161,10 +161,11 @@ fn columns(r: R, want: i32, gap: i32) -> (i32, i32, i32) {
     (n, w, r.x + (r.w - n * (w + gap) + gap) / 2)
 }
 
-/// отражение: нижняя часть поля зеркалом, чем дальше от пола, тем реже клетки
+/// отражение: нижняя часть поля зеркалом, чем дальше от пола, тем реже клетки (в гладком виде — прозрачнее)
 fn reflect(ui: &mut Ui, to: R, from: R, q: i32) {
     let (ox, oy) = (ui.cv.ox, ui.cv.oy);
     let clip = ui.cv.clip_rect();
+    let smooth = ui.cv.style.smooth;
     for j in 0..to.h - 1 {
         let (dy, sy) = (to.y + 1 + j + oy, from.bottom() - 1 - j * 2 + oy);
         if dy < clip.y || dy >= clip.bottom() || sy < clip.y {
@@ -172,13 +173,35 @@ fn reflect(ui: &mut Ui, to: R, from: R, q: i32) {
         }
         let k = (1.0 - j as f32 / to.h as f32) * 0.62;
         for x in (to.x + ox).max(clip.x)..(to.right() + ox).min(clip.right()) {
-            if !dots(k, (x - to.x - ox) / q, j / q) {
+            if !smooth && !dots(k, (x - to.x - ox) / q, j / q) {
                 continue;
             }
             // пустой фон не копируем: зеркалится только то, что ярче пола
-            ui.cv.mirror(x, dy, sy, 0.5);
+            ui.cv.mirror(x, dy, sy, if smooth { k * 0.55 } else { 0.5 });
         }
     }
+}
+
+/// гладкий столбик: верх скруглён, цвет плавно меняется по высоте поля
+fn pill(ui: &mut Ui, g: &G, b: R) {
+    let rad = b.w / 2;
+    for y in b.y..b.bottom() {
+        let c = tone(&g.ramp, (g.r.bottom() - 1 - y) as f32 / g.r.h as f32 * 1.1, 0, 0, true);
+        let row = R::new(b.x, y, b.w, 1);
+        if y < b.y + rad {
+            ui.cv.push_clip(row);
+            ui.cv.rounded(R::new(b.x, b.y, b.w, b.h + rad), rad, c);
+            ui.cv.pop_clip();
+        } else {
+            ui.cv.fill(row, c);
+        }
+    }
+}
+
+/// точки гладкой кривой поля: y_at(0..1) — высота от верха, шаг — 2 px
+fn curve(r: R, y_at: impl Fn(f32) -> f32) -> Vec<(f32, f32)> {
+    let n = (r.w / 2).max(1);
+    (0..=n).map(|i| (r.x as f32 + r.w as f32 * i as f32 / n as f32, r.y as f32 + y_at(i as f32 / n as f32))).collect()
 }
 
 fn bars(ui: &mut Ui, g: &G) {
@@ -188,13 +211,22 @@ fn bars(ui: &mut Ui, g: &G) {
     for i in 0..n {
         let x = x0 + i * (w + gap);
         let v = g.v.col(i, n);
+        if g.smooth {
+            let h = ((v * r.h as f32) as i32).max(w.min(3));
+            pill(ui, g, R::new(x, r.bottom() - h, w, h));
+            if g.peaks {
+                let p = (g.v.peak((i as f32 + 0.5) / n as f32).max(v) * r.h as f32) as i32;
+                ui.cv.dot_mark(R::new(x, (r.bottom() - p - 4).max(r.y), w, 2), g.ramp[3]);
+            }
+            continue;
+        }
         let h = ((v * r.h as f32) as i32 / g.q * g.q).max(g.q);
         for j in 0..h / g.q {
             let y = r.bottom() - (j + 1) * g.q;
             // цвет — по высоте на поле, поэтому верхушки громких столбиков горят
             let k = j as f32 * g.q as f32 / r.h as f32 * 1.1;
-            if g.smooth || w <= g.q {
-                ui.cv.fill(R::new(x, y, w, g.q), tone(&g.ramp, k, i, j, g.smooth));
+            if w <= g.q {
+                ui.cv.fill(R::new(x, y, w, g.q), tone(&g.ramp, k, i, j, false));
                 continue;
             }
             for (c, dx) in (0..w).step_by(g.q as usize).enumerate() {
@@ -202,7 +234,7 @@ fn bars(ui: &mut Ui, g: &G) {
             }
         }
         // светлая грань слева, тёмная справа: столбик объёмный
-        if w >= 4 && !g.smooth {
+        if w >= 4 {
             ui.cv.fill(R::new(x, r.bottom() - h, 1, h), g.t.text_hi.alpha(0.22));
             ui.cv.fill(R::new(x + w - 1, r.bottom() - h, 1, h), C(0xff00_0000).alpha(0.26));
         }
@@ -235,7 +267,8 @@ fn blocks(ui: &mut Ui, g: &G) {
                 // погасшие клетки табло чуть видны
                 g.t.border.fade(0.28)
             };
-            ui.cv.fill(R::new(x0 + i * (w + 1), r.bottom() - (j + 1) * ch + 1, w, ch - 1), c);
+            let b = R::new(x0 + i * (w + 1), r.bottom() - (j + 1) * ch + 1, w, ch - 1);
+            if g.smooth && !tiny { ui.cv.rounded(b, 1, c) } else { ui.cv.fill(b, c) }
         }
     }
 }
@@ -246,6 +279,29 @@ fn wave(ui: &mut Ui, g: &G) {
     let mid = r.y + r.h / 2;
     let n = r.w / g.q;
     let half = r.h as f32 / 2.0;
+    if g.smooth {
+        // тело волны — столбики в 2 px со сглаженным краем, след прошлого мига позади — той же формы
+        let shape = |ago: usize, k: f32| {
+            curve(r, |u| {
+                let s = (u * 2.0 - 1.0).abs();
+                let v = if ago == 0 { g.v.at(s * 0.9) * (1.0 + 0.16 * (u * 26.0 - g.v.t * 5.0).sin()) } else { g.v.past(s * 0.9, ago) };
+                half - (v * (1.0 - s.powi(4) * 0.7) * half).clamp(1.0, half) * k
+            })
+        };
+        for (ago, c, w) in [(9, g.ramp[0].fade(0.6), 1.2), (0, g.ramp[2], 1.6)] {
+            let top = shape(ago, 1.0);
+            let low: Vec<(f32, f32)> = top.iter().map(|p| (p.0, 2.0 * (r.y as f32 + half) - p.1)).collect();
+            if ago == 0 {
+                for p in &top {
+                    let h = (r.y as f32 + half - p.1).round() as i32;
+                    ui.cv.fill(R::new(p.0 as i32 - 1, mid - h, 2, 2 * h), g.ramp[1].fade(0.55));
+                }
+            }
+            ui.cv.stroke(&top, w, c);
+            ui.cv.stroke(&low, w, c);
+        }
+        return;
+    }
     for i in 0..n {
         let u = i as f32 / n as f32;
         // басы — в середине, к краям выше частоты: фигура симметрична
@@ -299,6 +355,16 @@ fn trace(ui: &mut Ui, g: &G, thick: i32, col: impl Fn(i32, i32) -> C, y_at: impl
 fn line(ui: &mut Ui, g: &G) {
     let r = g.r;
     let h = (r.h - g.q * 2) as f32;
+    if g.smooth {
+        if r.h >= 28 {
+            for (ago, k) in [(18, 0.2), (12, 0.32), (6, 0.5)] {
+                ui.cv.stroke(&curve(r, |u| 1.0 + h * (1.0 - g.v.past(u, ago))), 1.2, g.ramp[0].fade(k));
+            }
+        }
+        let p = curve(r, |u| 1.0 + h * (1.0 - g.v.at(u)));
+        ui.cv.area(&p, r.bottom() as f32, g.ramp[1].fade(0.5));
+        return ui.cv.stroke(&p, if r.h < 28 { 1.4 } else { 2.0 }, g.ramp[2]);
+    }
     if r.h >= 28 {
         // три следа позади — чем старше, тем тусклее
         for (ago, k) in [(18, 0.2), (12, 0.32), (6, 0.5)] {
@@ -329,11 +395,11 @@ fn dotted(ui: &mut Ui, g: &G) {
         let x = x0 + i * (w + d) + (w - d) / 2;
         let y = r.bottom() - d - (v * (r.h - d) as f32) as i32;
         for (k, py) in (y + d * 2..r.bottom()).step_by(d as usize * 2).enumerate() {
-            ui.cv.fill(R::new(x + d / 2 - d / 4, py, (d / 2).max(1), (d / 2).max(1)), g.ramp[0].fade((0.9 - k as f32 * 0.07).max(0.25)));
+            ui.cv.dot_mark(R::new(x + d / 2 - d / 4, py, (d / 2).max(1), (d / 2).max(1)), g.ramp[0].fade((0.9 - k as f32 * 0.07).max(0.25)));
         }
         let c = tone(&g.ramp, v * 1.1, i, 0, true);
-        ui.cv.fill(R::new(x, y, d, d), c);
-        if d >= 4 {
+        ui.cv.dot_mark(R::new(x, y, d, d), c);
+        if d >= 4 && !g.smooth {
             ui.cv.fill(R::new(x + 1, y - 1, d - 2, d + 2), c);
             ui.cv.fill(R::new(x - 1, y + 1, d + 2, d - 2), c);
             ui.cv.fill(R::new(x, y, d / 2, d / 2), g.ramp[3]);
@@ -341,7 +407,7 @@ fn dotted(ui: &mut Ui, g: &G) {
         if g.peaks {
             let p = r.bottom() - d - (g.v.peak(u).max(v) * (r.h - d) as f32) as i32;
             if p < y - d {
-                ui.cv.fill(R::new(x, p, d, g.q), g.ramp[3].fade(0.8));
+                ui.cv.dot_mark(R::new(x, p, d, g.q), g.ramp[3].fade(0.8));
             }
         }
     }
@@ -355,6 +421,15 @@ fn scope(ui: &mut Ui, g: &G) {
         let i = (p as usize).min(WAVE - 2);
         g.v.f.wave[i] + (g.v.f.wave[i + 1] - g.v.f.wave[i]) * (p - i as f32)
     };
+    if g.smooth {
+        let p = curve(r, |u| mid - at(u) * mid * 0.86);
+        if r.h >= 28 {
+            ui.cv.fill(R::new(r.x, r.y + r.h / 2, r.w, 1), g.t.border.fade(0.6));
+            // свечение луча
+            ui.cv.stroke(&p, 6.0, g.ramp[0].fade(0.35));
+        }
+        return ui.cv.stroke(&p, if r.h < 28 { 1.2 } else { 1.8 }, g.ramp[2]);
+    }
     if r.h >= 28 {
         // сетка экрана прибора
         for x in (0..r.w).step_by(16) {
@@ -399,11 +474,14 @@ fn flame(ui: &mut Ui, g: &G) {
             }
             let sway = noise(i as f32 * scale, j as f32 * scale * 0.8 - t);
             let heat = (v - y) / v.max(0.05) + (sway - 0.5) * (0.5 + y * 1.4);
-            if heat <= 0.0 || (heat < 0.24 && !dots(heat / 0.24, i, j)) {
+            if heat <= 0.0 || (!g.smooth && heat < 0.24 && !dots(heat / 0.24, i, j)) {
                 continue;
             }
             // у корня светлее всего
-            ui.cv.fill(R::new(r.x + i * q, r.bottom() - (j + 1) * q, q, q), tone(&g.ramp, heat * 1.05 - 0.12, i, j, g.smooth));
+            let c = tone(&g.ramp, heat * 1.05 - 0.12, i, j, g.smooth);
+            // край языка: клетки редеют, в гладком виде — тают
+            let c = if g.smooth && heat < 0.24 { c.fade(heat / 0.24) } else { c };
+            ui.cv.fill(R::new(r.x + i * q, r.bottom() - (j + 1) * q, q, q), c);
         }
     }
 }
@@ -418,10 +496,11 @@ fn fall(ui: &mut Ui, g: &G) {
         let age = 1.0 - j as f32 / rows as f32;
         for i in 0..n {
             let v = g.v.past((i as f32 + 0.5) / n as f32, ago);
-            if v < 0.1 || !dots(v * 1.5 * (0.35 + age * 0.75), i, j) {
+            let k = v * 1.5 * (0.35 + age * 0.75);
+            if v < 0.1 || (!g.smooth && !dots(k, i, j)) {
                 continue;
             }
-            ui.cv.fill(R::new(r.x + i * q, r.y + j * q, q, q), tone(&g.ramp, v * v * 1.15, i, j, g.smooth).fade(0.4 + age * 0.6));
+            ui.cv.fill(R::new(r.x + i * q, r.y + j * q, q, q), tone(&g.ramp, v * v * 1.15, i, j, g.smooth).fade((0.4 + age * 0.6) * if g.smooth { k.min(1.0) } else { 1.0 }));
         }
     }
 }
@@ -440,7 +519,15 @@ fn ring(ui: &mut Ui, st: &State, g: &G) {
         let (s, c) = (u * TAU + g.v.t * 0.12 + TAU / 4.0).sin_cos();
         let len = 2.0 + v * (top - base);
         let steps = (len / g.q as f32) as i32 + 1;
-        for j in 0..steps {
+        if g.smooth {
+            // луч — сплошная сглаженная черта, к концу светлее
+            let at = |d: f32| (cx as f32 + c * d, cy as f32 + s * d);
+            let w = (g.q as f32).max(1.6);
+            for (a, b, k) in [(0.0, 0.5, 0.35), (0.5, 1.0, 0.75)] {
+                ui.cv.stroke(&[at(base + len * a), at(base + len * b)], w, tone(&g.ramp, len / (top - base) * k * 1.1, i, 0, true));
+            }
+        }
+        for j in 0..if g.smooth { 0 } else { steps } {
             let d = base + j as f32 * g.q as f32;
             ui.cv.fill(R::new(cx + (c * d) as i32 - g.q / 2, cy + (s * d) as i32 - g.q / 2, g.q, g.q), tone(&g.ramp, (d - base) / (top - base) * 1.1, i, j, g.smooth));
         }
@@ -541,7 +628,7 @@ fn rain(ui: &mut Ui, g: &G) {
                     continue;
                 }
                 let k = (1.0 - j as f32 / len) * (0.3 + v * 0.9);
-                if j > 0 && !dots(k + 0.12, i, y) {
+                if j > 0 && !g.smooth && !dots(k + 0.12, i, y) {
                     continue;
                 }
                 let c = if j == 0 { g.ramp[3].fade(0.45 + v * 0.55) } else { tone(&g.ramp, k, i, y, g.smooth).fade(0.35 + k * 0.65) };

@@ -79,13 +79,13 @@ pub fn draw(ui: &mut Ui, st: &State, r: R, what: Pick) -> i32 {
     // рамка монитора с подставкой: схема читается как экран, а не как ещё одна кнопка
     ui.cv.pxbox(R::new(scr.x - 4, scr.y - 4, scr.w + 8, scr.h + 8), &BoxStyle::new(t.code_bg, t.border));
     ui.cv.fill(R::new(scr.x + scr.w / 2 - 10, scr.bottom() + 4, 20, 4), t.border);
-    ui.cv.fill(R::new(scr.x + scr.w / 2 - 22, scr.bottom() + 8, 44, 2), t.border);
+    ui.cv.dot_mark(R::new(scr.x + scr.w / 2 - 22, scr.bottom() + 8, 44, 2), t.border);
     ui.cv.fill(scr, t.bg);
     // обои — клеточки палитры, как в предпросмотрах мастера
     for (i, y) in (scr.y + 2..scr.bottom() - 2).step_by(6).enumerate() {
         for (j, x) in (scr.x + 2..scr.right() - 2).step_by(6).enumerate() {
             if (i * 7 + j * 3) % 11 == 0 {
-                ui.cv.fill(R::new(x, y, 2, 2), t.border.fade(0.5));
+                ui.cv.dot_mark(R::new(x, y, 2, 2), t.border.fade(0.5));
             }
         }
     }
@@ -111,7 +111,7 @@ pub fn draw(ui: &mut Ui, st: &State, r: R, what: Pick) -> i32 {
                     _ => R::new(er.x, er.y - 2, er.w, er.h + 10),
                 };
                 if !cur && ui.hover(hit) {
-                    ui.cv.fill(er, t.red.fade(0.45));
+                    ui.cv.plate(er, t.red.fade(0.45));
                     ui.cv.outline(er, t.red, 1);
                 } else if !cur {
                     // свободный край — пунктиром: сюда можно
@@ -146,7 +146,7 @@ pub fn draw(ui: &mut Ui, st: &State, r: R, what: Pick) -> i32 {
                     for i in 0..3 {
                         let rr = R::new(sp.x, sp.y + i * (ch + 2), sp.w, ch);
                         let fill = if on { if i == 0 { t.red } else { t.red.fade(0.6 - i as f32 * 0.15) } } else if hov { t.surface_hi } else { t.surface.fade(0.8) };
-                        ui.cv.fill(rr, fill);
+                        ui.cv.plate(rr, fill);
                         if !on {
                             ui.cv.outline(rr, if hov { t.red } else { t.border.fade(0.7) }, 1);
                         }
@@ -155,7 +155,7 @@ pub fn draw(ui: &mut Ui, st: &State, r: R, what: Pick) -> i32 {
                     ui.cv.pxbox(sp, &BoxStyle::new(if on { t.red } else if hov { t.surface_hi } else { t.surface.fade(0.8) }, if on { t.ember } else if hov { t.red } else { t.border.fade(0.7) }));
                     // полоска громкости внутри
                     let gw = (sp.w - 8) * 3 / 5;
-                    ui.cv.fill(R::new(sp.x + 4, sp.cy(), gw, 2), if on { t.on_accent } else { t.text_faint });
+                    ui.cv.dot_mark(R::new(sp.x + 4, sp.cy(), gw, 2), if on { t.on_accent } else { t.text_faint });
                 }
                 if !on {
                     ui.zone(sp, Act::SPlace(key, k), Cur::Pointer);
@@ -171,7 +171,7 @@ pub fn draw(ui: &mut Ui, st: &State, r: R, what: Pick) -> i32 {
 fn bar_shape(ui: &mut Ui, st: &State, bar: R) {
     let t = ui.t;
     if crate::bar::strip(&st.set) {
-        ui.cv.fill(bar, t.surface);
+        ui.cv.plate(bar, t.surface);
         ui.cv.outline(bar, t.border, 1);
     } else {
         ui.cv.pxbox(bar, &BoxStyle::new(t.surface, t.border).shadow(1));
@@ -182,7 +182,7 @@ fn bar_shape(ui: &mut Ui, st: &State, bar: R) {
     let along = |ui: &mut Ui, at: i32, n: i32, col: crate::gfx::C| {
         let off = (th - c) / 2;
         let r = if bar.w >= bar.h { R::new(bar.x + at, bar.y + off, n, c) } else { R::new(bar.x + off, bar.y + at, c, n) };
-        ui.cv.fill(r, col);
+        ui.cv.dot_mark(r, col);
     };
     for i in 0..3 {
         along(ui, 3 + i * (c + 2), c, if i == 0 { t.red } else { t.dim });

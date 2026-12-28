@@ -20,7 +20,7 @@ fn pick(ui: &mut Ui, r: R, name: &str, desc: &str, on: bool, act: Act, art: impl
     let pv = R::new(r.x + 10, r.y + 10, r.w - 20, r.h - 18 - text_h);
     art(ui, pv);
     let ty = pv.bottom() + 6;
-    ui.cv.fill(R::new(r.x + 12, ty + 6, 8, 8), if on { t.red } else { t.border });
+    ui.cv.dot_mark(R::new(r.x + 12, ty + 6, 8, 8), if on { t.red } else { t.border });
     ui.text_in(PX, R::new(r.x + 28, ty, r.w - 38, 20), name, if on { t.text_hi } else { t.text });
     if !desc.is_empty() {
         ui.text_in(PX, R::new(r.x + 12, ty + 20, r.w - 24, 20), desc, t.text_faint);
@@ -46,11 +46,11 @@ fn art_style(ui: &mut Ui, r: R, style: Style) {
     ui.cv.style = style;
     ui.cv.fill(r, t.bg);
     ui.cv.fill(R::new(r.x, r.y, r.w, 12), t.panel);
-    ui.cv.fill(R::new(r.x + 6, r.y + 4, 16, 4), t.red);
-    ui.cv.fill(R::new(r.right() - 26, r.y + 4, 20, 4), t.text_dim);
+    ui.cv.dot_mark(R::new(r.x + 6, r.y + 4, 16, 4), t.red);
+    ui.cv.dot_mark(R::new(r.right() - 26, r.y + 4, 20, 4), t.text_dim);
     let w = R::new(r.x + r.w / 8, r.y + 20, r.w * 3 / 4, r.h - 28);
     ui.cv.pxbox(w, &BoxStyle::new(t.surface, if !style.smooth { t.red.alpha(0.8) } else { t.border }).bevel(!style.smooth).shadow(3));
-    ui.cv.fill(R::new(w.x + 10, w.y + 9, w.w / 2, 4), t.red);
+    ui.cv.dot_mark(R::new(w.x + 10, w.y + 9, w.w / 2, 4), t.red);
     if !style.smooth {
         // пиксельная диаграмма для наглядного отличия пиксельного пресета
         for (i, h) in [12, 22, 16, 28, 20, 32, 18].into_iter().enumerate() {
@@ -61,7 +61,7 @@ fn art_style(ui: &mut Ui, r: R, style: Style) {
         }
     } else {
         for i in 0..3 {
-            ui.cv.fill(R::new(w.x + 10, w.y + 22 + i * 11, (w.w - 20 - i * 24).max(16), 4), t.text_faint);
+            ui.cv.dot_mark(R::new(w.x + 10, w.y + 22 + i * 11, (w.w - 20 - i * 24).max(16), 4), t.text_faint);
         }
     }
     ui.cv.style = was;
@@ -85,13 +85,13 @@ fn art_bar(ui: &mut Ui, r: R, shape: u8, edge: &str) {
         "right" => R::new(r.right() - off - 10, r.y + from, 10, along),
         _ => R::new(r.x + from, r.y + off, along, 10),
     };
-    ui.cv.fill(bar, t.surface_hi);
+    if shape == 0 { ui.cv.fill(bar, t.surface_hi) } else { ui.cv.plate(bar, t.surface_hi) }
     if vert {
-        ui.cv.fill(R::new(bar.x + 3, bar.y + 4, 4, 12), t.red);
-        ui.cv.fill(R::new(bar.x + 3, bar.bottom() - 16, 4, 12), t.text_faint);
+        ui.cv.dot_mark(R::new(bar.x + 3, bar.y + 4, 4, 12), t.red);
+        ui.cv.dot_mark(R::new(bar.x + 3, bar.bottom() - 16, 4, 12), t.text_faint);
     } else {
-        ui.cv.fill(R::new(bar.x + 4, bar.y + 3, 12, 4), t.red);
-        ui.cv.fill(R::new(bar.right() - 16, bar.y + 3, 12, 4), t.text_faint);
+        ui.cv.dot_mark(R::new(bar.x + 4, bar.y + 3, 12, 4), t.red);
+        ui.cv.dot_mark(R::new(bar.right() - 16, bar.y + 3, 12, 4), t.text_faint);
     }
     // окно — посередине свободного места
     let (top, bot) = match edge {
@@ -104,17 +104,17 @@ fn art_bar(ui: &mut Ui, r: R, shape: u8, edge: &str) {
         "right" => r.x + (r.w - 18) / 2,
         _ => r.x + r.w / 2,
     };
-    ui.cv.fill(R::new(cx - 22, top, 44, bot - top), t.surface);
+    ui.cv.plate(R::new(cx - 22, top, 44, bot - top), t.surface);
 }
 
 /// сколько всего на баре: фишки разной ширины
 fn art_mods(ui: &mut Ui, r: R, n: i32) {
     let t = ui.t;
-    ui.cv.fill(r, t.surface_hi);
+    ui.cv.plate(r, t.surface_hi);
     let w = ((r.w - 8) / 14).max(4);
     for i in 0..n {
         let x = if i < n / 2 { r.x + 4 + i * (w + 3) } else { r.right() - 4 - (n - i) * (w + 3) };
-        ui.cv.fill(R::new(x, r.y + r.h / 2 - 3, w, 6), if i == 0 { t.red } else { t.text_faint });
+        ui.cv.dot_mark(R::new(x, r.y + r.h / 2 - 3, w, 6), if i == 0 { t.red } else { t.text_faint });
     }
 }
 
@@ -176,7 +176,7 @@ pub fn style(ui: &mut Ui, st: &State, b: R) {
         let fg = if is_light { crate::gfx::C::hex(0x1e1a1b) } else { crate::gfx::C::hex(0xe8e2e2) };
         ui.cv.pxbox(sw, &BoxStyle::new(bg, t.border));
         ui.cv.icon(icon, sw.x + 12, sw.y + 8, 2, t.red);
-        ui.cv.fill(R::new(sw.x + 8, sw.bottom() - 9, 22, 3), fg);
+        ui.cv.dot_mark(R::new(sw.x + 8, sw.bottom() - 9, 22, 3), fg);
         ui.text_in(PX, R::new(r.x + 58, r.y + 10, r.w - 68, 20), name, if on { t.text_hi } else { t.text });
         ui.text_in(PX, R::new(r.x + 58, r.y + 30, r.w - 68, 18), desc, t.text_faint);
         ui.zone(r, act, Cur::Pointer);
@@ -429,8 +429,18 @@ fn install_row(ui: &mut Ui, st: &State, w: &Welcome, b: R, mut y: i32, half: i32
         let cells = 24;
         let cw = (b.w - (cells - 1) * 3) / cells;
         let lit = (k as i32 * cells) / (n.max(1) as i32);
-        for i in 0..cells {
-            ui.cv.fill(R::new(b.x + i * (cw + 3), y, cw, 10), if i < lit { t.red } else { t.border });
+        if ui.cv.style.smooth {
+            // гладкий вид: сплошная полоса, а не клетки
+            let bar = R::new(b.x, y + 2, b.w, 6);
+            ui.cv.dot_mark(bar, t.border);
+            if k > 0 {
+                let done = (b.w as i64 * k as i64 / n.max(1) as i64).clamp(6, b.w as i64) as i32;
+                ui.cv.dot_mark(R::new(bar.x, bar.y, done, bar.h), t.red);
+            }
+        } else {
+            for i in 0..cells {
+                ui.cv.fill(R::new(b.x + i * (cw + 3), y, cw, 10), if i < lit { t.red } else { t.border });
+            }
         }
         y += 18;
         ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 20), &format!("[{k}/{n}] {text}"), t.text);

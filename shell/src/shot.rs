@@ -248,6 +248,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut fit = false;
     let mut mode: Option<bool> = None;
     let mut font = String::new();
+    let mut plain = false;
     let mut targets: Vec<String> = vec![];
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -258,11 +259,12 @@ pub fn run(args: &[String]) -> i32 {
             "--fit" => fit = true,
             "--theme" => mode = it.next().map(|m| m == "light"),
             "--font" => font = it.next().cloned().unwrap_or_default(),
+            "--smooth" => plain = true,
             "--transparent" => CLEAR.store(true, std::sync::atomic::Ordering::Relaxed),
             "--scale" => SCALE.store((it.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.5, 4.0) * 120.0).round() as u32, std::sync::atomic::Ordering::Relaxed),
             "--dry" => DRY.store(true, std::sync::atomic::Ordering::Relaxed),
             "-h" | "--help" | "list" => {
-                println!("yami-shell shot [TARGET…] [--lang CODE] [--font FAMILY] [--defaults] [--fit] [--scale N] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
+                println!("yami-shell shot [TARGET…] [--lang CODE] [--font FAMILY] [--smooth] [--defaults] [--fit] [--scale N] [--dry] [--transparent] [-o DIR]\ntargets: {} (and settings:TAB-end: a tab scrolled to its bottom)", TARGETS.join(" "));
                 return 0;
             }
             t if TARGETS.contains(&t) => targets.push(t.to_string()),
@@ -286,6 +288,9 @@ pub fn run(args: &[String]) -> i32 {
     let mut set = if defaults { Settings::default() } else { Settings::load() };
     if !lang.is_empty() {
         set.lang = lang;
+    }
+    if plain {
+        set.set_plain(true);
     }
     // вёрстка со своим шрифтом шелла (#85)
     if !font.is_empty() {
@@ -916,7 +921,7 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
         "pxicons" => {
             let n = yami_px::gfx::ICONS7.len() as i32;
             let rows = (n + 9) / 10;
-            (760, 28 + rows * 78)
+            (840, 28 + rows * 78)
         }
         "fx" => {
             st.set.wall_fx = arg.into();
@@ -1118,7 +1123,7 @@ fn pxicons_grid(ui: &mut Ui) {
     let t = ui.t;
     ui.cv.clear(t.bg);
     let cols = 10;
-    let cw = 72;
+    let cw = 80;
     let ch = 78;
     for (i, name) in yami_px::gfx::icon7_names().enumerate() {
         let c = i as i32 % cols;

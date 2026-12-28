@@ -170,6 +170,12 @@ if [[ -x $BIN ]]; then
     pids+=("$!")
     tags+=("$lang")
   done
+  # the smooth style has fonts and boxes of its own: the longest languages are enough
+  for lang in ru de; do
+    "$BIN" shot --defaults --smooth --fit --dry --lang "$lang" >"$TMP/fit-smooth-$lang.log" 2>&1 &
+    pids+=("$!")
+    tags+=("smooth-$lang")
+  done
   # Compositor UI checks (Hyprland, sway, wlroots)
   env -u NIRI_SOCKET -u SWAYSOCK -u I3SOCK HYPRLAND_INSTANCE_SIGNATURE=qa "$BIN" shot --defaults --fit --dry --lang en >"$TMP/fit-hypr.log" 2>&1 &
   pids+=("$!")

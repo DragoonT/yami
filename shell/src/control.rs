@@ -8,7 +8,7 @@
 use crate::app::{App, SKind, State};
 use crate::clock::{local_now, RU_DAY_FULL, RU_MON};
 use crate::font::{self, PX};
-use crate::gfx::{BoxStyle, R};
+use crate::gfx::{BoxStyle, C, R};
 use crate::ui::{Act, Cur, Tone, Ui};
 
 /// вкладки вертикальной рейки панели управления: вид всплывашки, значок, подпись
@@ -197,7 +197,7 @@ fn hslider(ui: &mut Ui, r: R, icon: &str, range: (f32, f32), off: bool, act: Act
     let over = !off && v > 1.005;
     let fw = if off { 0 } else { (HSLIDER_ICON_W + ((inner.w - HSLIDER_ICON_W) as f32 * frac).round() as i32).min(inner.w) };
     if fw > 0 {
-        ui.cv.fill(R::new(inner.x, inner.y, fw, inner.h), if over { t.ember } else { t.red });
+        ui.cv.part(r, 2, 2, R::new(inner.x, inner.y, fw, inner.h), if over { t.ember } else { t.red });
     }
     let lit = fw >= HSLIDER_ICON_W;
     let icon_col = if off { t.text_faint } else if lit { t.on_accent } else { t.red };
@@ -230,13 +230,17 @@ pub fn draw(ui: &mut Ui, st: &State, b: R) {
     }
     ui.cv.fill(inner, yami_px::face::veil(&t, Some(0.45)));
     ui.cv.pop_clip();
+    let rad = ui.cv.corner(card, 2);
+    if rad > 2 {
+        ui.cv.trim_corners(inner, rad - 2, t.code_bg);
+    }
     let gear = R::new(card.right() - 36, card.y + 8, 28, 28);
     let cof_lbl = "кофеин";
     let cof_w = (ui.w(PX, cof_lbl) + 34).max(94);
     let coffee = R::new(card.right() - cof_w - 8, card.bottom() - 34, cof_w, 26);
     let on_btn = ui.hover(gear) || ui.hover(coffee);
     if ui.hover(card) && !on_btn {
-        ui.cv.outline(card, t.red, 1);
+        ui.cv.pxbox(card, &BoxStyle::new(C(0), t.red));
     }
     ui.zone(card, Act::SWall("browse"), Cur::Pointer);
     let tm = local_now();
@@ -300,7 +304,7 @@ pub fn draw(ui: &mut Ui, st: &State, b: R) {
         if let Some(pg) = page_of(k) {
             let c = R::new(rr.right() - 14, rr.bottom() - 14, 12, 12);
             let ch = ui.hover(c);
-            ui.cv.fill(c, if ch { t.ember } else if on { t.ember.fade(0.5) } else { t.surface_hi.lerp(t.border, 0.5) });
+            ui.cv.plate(c, if ch { t.ember } else if on { t.ember.fade(0.5) } else { t.surface_hi.lerp(t.border, 0.5) });
             ui.cv.icon("right", c.x + 3, c.y + 2, 1, if on || ch { t.on_accent } else { t.text });
             ui.zone(c, Act::CtlPage(pg), Cur::Pointer);
         }

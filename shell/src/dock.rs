@@ -566,7 +566,9 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32, owner: bool, painted: &[Zon
     };
     panel_bg(&mut ui.cv, &t, s, p, &s.dock_shape, s.dock_radius);
     if crate::festive::on(st) && s.dock_bg != "none" {
-        crate::festive::cap(ui, p);
+        // «квадратная» — без скругления, у остальных снег начинается там, где кончается угол
+        let rad = if look(&s.dock_shape).0 == "square" { 0 } else { s.dock_radius.clamp(0, p.w.min(p.h) / 2) };
+        crate::festive::cap(ui, p, rad);
     }
     ui.zone(p, Act::DockBg, Cur::Default);
 
@@ -936,7 +938,7 @@ pub fn marks(cv: &mut Canvas, t: &Theme, s: &Settings, p: R, mid: i32, n: i32, f
     let edge = ((s.dock_pad - 4) / 2 - 1).clamp(2, 6);
     let grow = |a: i32, b: i32| (a as f32 + (b - a) as f32 * f).round() as i32;
     let bar = |cv: &mut Canvas, from: i32, len: i32, th: i32, c: C| {
-        cv.fill(
+        cv.dot_mark(
             match s.dock_side.as_str() {
                 "top" => R::new(from, p.y + edge, len, th),
                 "left" => R::new(p.x + edge, from, th, len),
@@ -959,6 +961,10 @@ pub fn marks(cv: &mut Canvas, t: &Theme, s: &Settings, p: R, mid: i32, n: i32, f
         _ => {
             // квадратики съезжаются к середине и сливаются в черту
             let (total, len) = (n * 4 + (n - 1) * 3, 14);
+            // круглые точки, съехавшись, остались бы цепочкой: в гладком виде итог — одна черта
+            if cv.style.smooth && f >= 1.0 {
+                return bar(cv, mid - len / 2, len, 4, col);
+            }
             for i in 0..n {
                 let (a, w) = (mid - total / 2 + i * 7, 4);
                 let (b, bw) = (mid - len / 2 + i * len / n, (i + 1) * len / n - i * len / n);

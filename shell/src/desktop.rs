@@ -517,7 +517,7 @@ fn name_field(ui: &mut Ui, st: &State, cx: i32, y: i32, w: i32, f: &Field, key: 
     let bad = name.is_empty() || name.contains('/') || name == "." || name == ".." || (name != key && d.item(name).is_some());
     let edge = if bad { t.warn } else { t.red };
     ui.cv.pxbox(r, &BoxStyle::new(t.code_bg, edge).shadow(3));
-    ui.cv.fill(R::new(r.x + 2, r.bottom() - 3, r.w - 4, 2), edge);
+    ui.cv.part(r, 2, 1, R::new(r.x + 2, r.bottom() - 3, r.w - 4, 2), edge);
     let inner = R::new(r.x + pad - 2, r.y, r.w - 2 * pad + 6, r.h);
     let at = ui.f.width(PX, &f.text[..byte(f.cur)]);
     // текст короче поля — по центру, длиннее — прокручен к курсору
@@ -706,7 +706,7 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     }
     if let Some(b) = &d.band {
         let r = band_rect(b);
-        ui.cv.fill(r, t.selection.alpha(0.28));
+        ui.cv.plate(r, t.selection.alpha(0.28));
         ui.cv.ants(r, t.red, 4, 0);
     }
     // без протокола перетаскивания (или в нём только «Дом» и «Корзина») значки под курсором рисуем сами

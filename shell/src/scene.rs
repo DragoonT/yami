@@ -237,14 +237,19 @@ fn turntable(ui: &mut Ui, st: &State, w: &Widget, b: R, c: C) {
     let n = len as i32;
     let q = (b.h / 60).clamp(2, 4);
     for (dx, col) in [(q, C(0xff00_0000).alpha(0.35)), (0, t.text_dim)] {
+        if ui.cv.style.smooth {
+            let at = |p: (i32, i32)| (p.0 as f32 + dx as f32 + q as f32 / 2.0, p.1 as f32 + dx as f32 + q as f32 / 2.0);
+            ui.cv.stroke(&[at((px, py)), at(tip)], q as f32, col);
+            continue;
+        }
         for i in 0..=n {
             let f = i as f32 / n as f32;
             ui.cv.fill(R::new(px + ((tip.0 - px) as f32 * f) as i32 + dx, py + ((tip.1 - py) as f32 * f) as i32 + dx, q, q), col);
         }
     }
-    ui.cv.fill(R::new(tip.0 - q, tip.1 - q, q * 3, q * 4), c);
+    ui.cv.dot_mark(R::new(tip.0 - q, tip.1 - q, q * 3, q * 4), c);
     ui.cv.pxbox(R::new(px - q * 3, py - q * 3, q * 7, q * 7), &crate::gfx::BoxStyle::new(t.surface_hi.alpha(1.0), t.text_faint));
-    ui.cv.fill(R::new(px - q / 2, py - q / 2, q * 2, q * 2), t.ember);
+    ui.cv.dot_mark(R::new(px - q / 2, py - q / 2, q * 2, q * 2), t.ember);
     ui.zone(deck, Act::MediaPlay, Cur::Pointer);
     let x = deck.right() + 18;
     let col = R::new(x, b.y, b.right() - x, b.h);

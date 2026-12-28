@@ -272,16 +272,19 @@ pub fn leave(s: &mut crate::config::Settings, family: &str) -> bool {
 }
 
 /// первые карточки: значения, которых нет в списке шрифтов
-fn presets(target: u32) -> &'static [&'static str] {
+fn presets(target: u32, plain: bool) -> &'static [&'static str] {
     match target {
+        // у гладкого вида свой шрифт шелла и так системный: одной карточки хватает
+        SHELL if plain => &[""],
         SHELL | FILES | VIEW | UI => &["", "sans"],
         _ => &[""],
     }
 }
 
 /// подпись значения у места: пустое у каждого значит своё
-pub fn label(target: u32, name: &str) -> String {
+pub fn label(target: u32, name: &str, plain: bool) -> String {
     match (target, name) {
+        (SHELL, "") if plain => crate::i18n::tr("системный").to_string(),
         (UI | SHELL, "") => crate::i18n::tr("Tiny5 (пиксельный)").to_string(),
         (MONO, "") => crate::i18n::tr(if crate::fonttab::has("Monocraft") { "Monocraft (пиксельный)" } else { "Terminess (пиксельный)" }).to_string(),
         (UI | SHELL | FILES | VIEW, "sans") => crate::i18n::tr("системный").to_string(),
@@ -292,11 +295,12 @@ pub fn label(target: u32, name: &str) -> String {
 /// чем рисовать образец: пустое и «sans» — тем, что за ними стоит; "" — шрифтом шелла
 fn real(st: &State, target: u32, name: &str) -> String {
     match (target, name) {
+        (SHELL, "") if st.set.preset == "plain" => "sans".into(),
         (SHELL | UI, "") => "Tiny5".into(),
         (MONO, "") => if crate::fonttab::has("Monocraft") { "Monocraft" } else { "Terminess Nerd Font Mono" }.into(),
         _ => match name {
             "" if words(target) && !st.set.font_shell.is_empty() => st.set.font_shell.clone(),
-            "" if words(target) => "Tiny5".into(),
+            "" if words(target) => if st.set.preset == "plain" { "sans" } else { "Tiny5" }.into(),
             n => n.into(),
         },
     }
@@ -385,7 +389,7 @@ pub fn draw(ui: &mut Ui, st: &State, p: &Pick, b: R) {
     }
     drop(d);
     let mine = p.list.iter().flatten().find(|f| f.name == family);
-    let name = ui.f.elide(PX, &label(p.target, family), iw);
+    let name = ui.f.elide(PX, &label(p.target, family, st.set.preset == "plain"), iw);
     ui.text_in(PX, R::new(x, r.y + 8, iw, 20), &name, t.text);
     let (note, c) = if broken {
         (if words(p.target) { "не открылся" } else { "не открылся: часы рисует шрифт шелла" }, t.warn)
@@ -433,7 +437,7 @@ pub fn draw(ui: &mut Ui, st: &State, p: &Pick, b: R) {
     }
     let cols = 3;
     let (cw, ch, gap) = ((b.w - 2 * 10) / cols, 66, 10);
-    let first: &[&str] = if q.is_empty() { presets(p.target) } else { &[] };
+    let first: &[&str] = if q.is_empty() { presets(p.target, st.set.preset == "plain") } else { &[] };
     let clip = ui.cv.clip_rect();
     let mut seen: Vec<String> = vec![];
     let start = Instant::now();
@@ -459,7 +463,7 @@ pub fn draw(ui: &mut Ui, st: &State, p: &Pick, b: R) {
         let hov = ui.hover(c);
         ui.cv.pxbox(c, &BoxStyle::new(if on { t.selection } else if hov { t.surface_hi } else { t.surface }, if on || hov { t.red } else { t.border }).bevel(true));
         // имена шрифтов бывают любой длины: длинное — с многоточием
-        let text = if f.is_none() { label(p.target, name) } else { name.to_string() };
+        let text = if f.is_none() { label(p.target, name, st.set.preset == "plain") } else { name.to_string() };
         let text = ui.f.elide(PX, &text, c.w - 20);
         ui.text_in(PX, R::new(c.x + 10, c.bottom() - 23, c.w - 20, 18), &text, if on || hov { t.text_hi } else { t.text_dim });
         ui.zone(c, Act::FSet(name.to_string()), Cur::Pointer);

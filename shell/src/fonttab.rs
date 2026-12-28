@@ -70,16 +70,16 @@ pub fn tab(ui: &mut Ui, st: &State, b: R) {
     let rows = [(SHELL, "шелл", &s.font_shell, true), (LOCK, "часы на блокировке", &s.font_lock, true), (FILES, "файлы", &s.font_files, here.files), (VIEW, "просмотр картинок", &s.font_view, here.view)];
     let mut n = 0;
     for (id, name, cur, _) in rows.into_iter().filter(|r| r.3) {
-        opt_btn(ui, R::new(if n % 2 == 0 { b.x } else { x2 }, y + n / 2 * 32, half, 26), name, &label(id, cur), Act::FPick(id));
+        opt_btn(ui, R::new(if n % 2 == 0 { b.x } else { x2 }, y + n / 2 * 32, half, 26), name, &label(id, cur, s.preset == "plain"), Act::FPick(id));
         n += 1;
     }
     y += (n + 1) / 2 * 32 + 8;
     y = title(ui, b.x, y, b.w, "программы");
-    opt_btn(ui, R::new(b.x, y, half, 26), "GTK, Qt", &label(UI, &s.font_ui), Act::FPick(UI));
+    opt_btn(ui, R::new(b.x, y, half, 26), "GTK, Qt", &label(UI, &s.font_ui, false), Act::FPick(UI));
     num_text(ui, R::new(x2, y, half, 26), "размер", &size_text(s, UI), Act::SNum("font_ui_size", -1), Act::SNum("font_ui_size", 1));
     y += 40;
     y = title(ui, b.x, y, b.w, "терминал");
-    opt_btn(ui, R::new(b.x, y, half, 26), "шрифт", &label(MONO, &s.font_mono), Act::FPick(MONO));
+    opt_btn(ui, R::new(b.x, y, half, 26), "шрифт", &label(MONO, &s.font_mono, false), Act::FPick(MONO));
     num_text(ui, R::new(x2, y, half, 26), "размер", &size_text(s, MONO), Act::SNum("font_mono_size", -1), Act::SNum("font_mono_size", 1));
     y += 32;
     if !(s.theme_enabled("kitty") && s.kitty_pixel) {
@@ -121,7 +121,7 @@ pub fn terminal_panel(ui: &mut Ui, st: &State, b: R) -> i32 {
     };
     row(ui, y + 8, "вид kitty", [("свой", "kitty_own", !kitty), ("палитра", "kitty_palette", kitty && !s.kitty_pixel), ("yami", "kitty_pixel", kitty && s.kitty_pixel)]);
     row(ui, y + 66, "вид fastfetch", [("свой", "fetch_own", !fetch), ("короткий", "fetch_mini", fetch && !s.fetch_full), ("полный", "fetch_full", fetch && s.fetch_full)]);
-    opt_btn(ui, R::new(x, y + 124, lw, 26), "шрифт", &label(MONO, &s.font_mono), Act::FPick(MONO));
+    opt_btn(ui, R::new(x, y + 124, lw, 26), "шрифт", &label(MONO, &s.font_mono, false), Act::FPick(MONO));
     // крутящийся логотип — только у kitty: у других терминалов он и так стоит
     ui.toggle(R::new(x, y + 156, lw, 40), "логотип крутится", "в kitty; выключить — будет стоять", s.fetch_spin, Act::SCycle("fetch_spin"));
     let has = crate::proc::have("fastfetch");

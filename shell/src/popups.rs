@@ -118,7 +118,7 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
     ui.frame(fr, true);
     // «язычок» к модулю бара
     let t = ui.t;
-    ui.cv.fill(R::new(2, 0, fr.w - 4, 2), t.red);
+    ui.cv.part(R::new(0, 0, fr.w, fr.h), 2, 0, R::new(2, 0, fr.w - 4, 2), t.red);
     let has_rail = p.kind == "control" || p.back.is_some();
     let body = if has_rail {
         let rr = R::new(10, 12, crate::control::RAIL - 10, fr.h - 24);
@@ -668,7 +668,7 @@ fn draw_bat_graph(ui: &mut Ui, st: &State, r: R) {
     ui.button(hrs_r, hrs_lbl, "", Tone::Ghost, false, true, Act::BatGraph("hours"));
     ui.button(style_r, "", if st.bat_hist.bars { "chart" } else { "grid" }, Tone::Ghost, st.bat_hist.bars, true, Act::BatGraph("style"));
 
-    let axis_w = 40;
+    let axis_w = (ui.w(PX, "100%") + 8).max(40);
     let plot = R::new(r.x + axis_w, r.y + 24, r.w - axis_w, 80);
     ui.cv.pxbox(plot, &BoxStyle::new(t.code_bg, t.border.fade(0.75)));
     // горизонтальные направляющие 100%, 50%, 0%
@@ -677,7 +677,8 @@ fn draw_bat_graph(ui: &mut Ui, st: &State, r: R) {
         if frac > 0.0 && frac < 1.0 {
             ui.cv.fill(R::new(plot.x + 1, gy, plot.w - 2, 1), t.border.fade(0.45));
         }
-        ui.text_right(PX, R::new(r.x, gy - 7, axis_w - 6, 14), lbl, t.text_faint);
+        // крайние подписи — вровень с рамкой: верхняя не лезет на заголовок, нижняя — на ось времени
+        ui.text_right(PX, R::new(r.x, (gy - 7).clamp(plot.y - 2, plot.bottom() - 12), axis_w - 6, 14), lbl, t.text_faint);
     }
 
     let inner = plot.inset(2);
@@ -704,10 +705,37 @@ fn draw_bat_graph(ui: &mut Ui, st: &State, r: R) {
             let h = ((pct / 100.0).clamp(0.0, 1.0) * inner.h as f32).round() as i32;
             if h > 0 {
                 let c = col_of(state);
-                ui.cv.fill(R::new(x, inner.bottom() - h, bw, h), c.fade(0.8));
-                ui.cv.fill(R::new(x, inner.bottom() - h, bw, 2.min(h)), c);
+                if ui.cv.style.smooth {
+                    ui.cv.rounded(R::new(x, inner.bottom() - h, bw, h + 4), 2, c.fade(0.9));
+                } else {
+                    ui.cv.fill(R::new(x, inner.bottom() - h, bw, h), c.fade(0.8));
+                    ui.cv.fill(R::new(x, inner.bottom() - h, bw, 2.min(h)), c);
+                }
             }
         }
+    } else if ui.cv.style.smooth {
+        // куски одного состояния — своей ломаной; следующий начинается с последней точки прежнего
+        let mut run: Vec<(f32, f32)> = vec![];
+        let mut kind = BatState::Pause;
+        let mut flush = |run: &mut Vec<(f32, f32)>, kind: BatState| {
+            ui.cv.area(run, inner.bottom() as f32, col_of(kind).fade(0.35));
+            ui.cv.stroke(run, 2.0, col_of(kind));
+            run.drain(..run.len().saturating_sub(1));
+        };
+        for (i, slot) in pts.iter().enumerate() {
+            let Some((pct, state)) = *slot else {
+                flush(&mut run, kind);
+                run.clear();
+                continue;
+            };
+            if state != kind && run.len() > 1 {
+                flush(&mut run, kind);
+            }
+            kind = state;
+            let x = inner.x as f32 + 1.0 + i as f32 / bins.saturating_sub(1).max(1) as f32 * (inner.w - 2) as f32;
+            run.push((x, inner.bottom() as f32 - 1.0 - (pct / 100.0).clamp(0.0, 1.0) * (inner.h - 2) as f32));
+        }
+        flush(&mut run, kind);
     } else {
         let mut prev: Option<(i32, i32)> = None;
         for (i, slot) in pts.iter().enumerate() {
@@ -747,7 +775,7 @@ fn draw_bat_graph(ui: &mut Ui, st: &State, r: R) {
     let items: [(crate::gfx::C, &str); 4] = [(t.ok, "заряд"), (t.red, "разряд"), (t.text_dim, "пауза"), (t.warn, "смеш.")];
     let mut lx = plot.x;
     for (c, lbl) in items {
-        ui.cv.fill(R::new(lx, ly + 6, 6, 3), c);
+        ui.cv.dot_mark(R::new(lx, ly + 6, 6, 3), c);
         let tw = ui.text_in(PX, R::new(lx + 9, ly, 80, 16), lbl, t.text_dim);
         lx += 9 + tw + 10;
     }

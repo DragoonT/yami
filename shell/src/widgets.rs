@@ -491,6 +491,9 @@ fn script(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
 /// график по точкам 0..1 (старые слева). phase 0..1 — доля секунды до следующей точки.
 #[allow(clippy::too_many_arguments)]
 pub fn graph(ui: &mut Ui, r: R, data: &[f32], style: &str, anim: &str, phase: f32, c: C, mirror_c: Option<(&[f32], C)>) {
+    if ui.cv.style.smooth {
+        return graph_smooth(ui, r, data, style, anim, phase, c, mirror_c);
+    }
     let t = ui.t;
     let col = match style {
         "line" | "dots" => 3,
@@ -601,6 +604,74 @@ pub fn graph(ui: &mut Ui, r: R, data: &[f32], style: &str, anim: &str, phase: f3
     ui.cv.fill(R::new(r.x, r.bottom(), r.w, 1), t.border);
 }
 
+/// тот же график гладкого вида: линия без ступенек с тающей заливкой, скруглённые столбики, сдвиг без шага
+#[allow(clippy::too_many_arguments)]
+fn graph_smooth(ui: &mut Ui, r: R, data: &[f32], style: &str, anim: &str, phase: f32, c: C, mirror_c: Option<(&[f32], C)>) {
+    let t = ui.t;
+    let col = match style {
+        // вся история — во всю ширину: на широком графике слева не остаётся пустого места
+        "line" => (r.w as f32 / (crate::sys::HIST - 2) as f32).max(3.0),
+        "blocks" => 7.0,
+        _ => 5.0,
+    };
+    let n = (r.w as f32 / col) as usize + 3;
+    let shift = if anim == "scroll" { phase * col } else { 0.0 };
+    let tail = |d: &[f32]| -> Vec<f32> { d[d.len().saturating_sub(n)..].iter().map(|v| v.clamp(0.0, 1.0)).collect() };
+    let mut pts = tail(data);
+    let cnt = pts.len();
+    if anim == "rise" && cnt > 1 {
+        pts[cnt - 1] = pts[cnt - 2] + (pts[cnt - 1] - pts[cnt - 2]) * phase.min(1.0);
+    }
+    let blink = anim == "flicker" && (phase * 6.0) as i32 % 2 == 0;
+    ui.cv.push_clip(r);
+    for q in 1..4 {
+        ui.cv.fill(R::new(r.x, r.y + r.h * q / 4, r.w, 1), t.border.fade(0.35));
+    }
+    // линия целиком внутри рамки: половина толщины сверху и снизу
+    let line = |d: &[f32]| -> Vec<(f32, f32)> {
+        let len = d.len();
+        d.iter().enumerate().map(|(i, v)| (r.right() as f32 - (len - 1 - i) as f32 * col - shift + col, r.bottom() as f32 - 1.0 - v * (r.h - 2) as f32)).collect()
+    };
+    if style == "line" {
+        let p = line(&pts);
+        ui.cv.area(&p, r.bottom() as f32, c.fade(0.4));
+        ui.cv.stroke(&p, 1.6, if blink { t.ember } else { c });
+    } else {
+        for (i, v) in pts.iter().enumerate() {
+            let x = (r.right() as f32 - (cnt - i) as f32 * col - shift + col).round() as i32;
+            let w = col as i32 - if style == "dots" { 2 } else { 1 };
+            let h = (v * r.h as f32).round() as i32;
+            let age = (cnt - i) as f32 / cnt as f32;
+            let cc = match anim {
+                "flicker" if blink && i + 1 == cnt => t.ember,
+                "flicker" => c.lerp(t.bg, age * 0.55),
+                _ => c,
+            };
+            match style {
+                "dots" => ui.cv.dot_mark(R::new(x, r.bottom() - h.max(w), w, w), cc),
+                "blocks" => {
+                    let cells = (h / 5).max(i32::from(*v > 0.01));
+                    for k in 0..cells {
+                        ui.cv.rounded(R::new(x, r.bottom() - (k + 1) * 5 + 1, w, 4), 1, if k + 1 == cells { cc } else { cc.fade(0.75) });
+                    }
+                }
+                "wave" => {
+                    let hh = (h / 2).max(1);
+                    ui.cv.rounded(R::new(x, r.y + r.h / 2 - hh, w, hh * 2), 2, cc.fade(0.9));
+                }
+                // низ столбика уходит под обрезку: скруглён только верх
+                _ if h > 0 => ui.cv.rounded(R::new(x, r.bottom() - h, w, h + 4), 2, cc.fade(0.9)),
+                _ => {}
+            }
+        }
+    }
+    if let Some((d2, c2)) = mirror_c {
+        ui.cv.stroke(&line(&tail(d2)), 1.4, c2);
+    }
+    ui.cv.pop_clip();
+    ui.cv.fill(R::new(r.x, r.bottom(), r.w, 1), t.border);
+}
+
 fn panel(ui: &mut Ui, w: &Widget, r: R, c: C) {
     let t = ui.t;
     if !w.frame {
@@ -619,19 +690,31 @@ fn panel(ui: &mut Ui, w: &Widget, r: R, c: C) {
         _ => 4,
     };
     let mut style = BoxStyle::new(bg, border).shadow(sh);
-    style.notch = match w.plate_shape.as_str() {
-        "round" => 3,
-        "square" | "line" => 0,
-        _ => 2,
-    };
+    style.notch = plate_notch(w, ui.cv.style.smooth);
     ui.cv.pxbox(r, &style);
     if w.plate_shape == "line" {
-        ui.cv.fill(R::new(r.x + 2, r.y + 4, 3, (r.h - 8).max(4)), c);
+        ui.cv.dot_mark(R::new(r.x + 2, r.y + 4, 3, (r.h - 8).max(4)), c);
     }
 }
 
-/// пиксельная линия толщиной 2 px (для стрелок аналоговых часов)
-fn px_line(ui: &mut Ui, x0: i32, y0: i32, x1: i32, y1: i32, thick: i32, col: C) {
+/// срез углов подложки виджета. В гладком виде и у прямой углы чуть скруглены: рядом с остальными
+/// круглыми панелями острый угол — как чужой
+fn plate_notch(w: &Widget, smooth: bool) -> i32 {
+    match w.plate_shape.as_str() {
+        "round" => 3,
+        "square" | "line" => i32::from(smooth),
+        _ => 2,
+    }
+}
+
+/// линия циферблата под углом ang, от r0 до r1 от середины: в пиксельном виде — квадратиками
+fn hand(ui: &mut Ui, (cx, cy): (i32, i32), ang: f32, (r0, r1): (f32, f32), thick: i32, col: C) {
+    if ui.cv.style.smooth {
+        let at = |r: f32| (cx as f32 + ang.cos() * r, cy as f32 + ang.sin() * r);
+        return ui.cv.stroke(&[at(r0), at(r1)], thick as f32 * 0.8, col);
+    }
+    let at = |r: f32| (cx + (ang.cos() * r).round() as i32, cy + (ang.sin() * r).round() as i32);
+    let ((x0, y0), (x1, y1)) = (at(r0), at(r1));
     let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
     for i in 0..=steps {
         let f = i as f32 / steps as f32;
@@ -681,20 +764,18 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
                 let major = i % 3 == 0;
                 let r1 = rad as f32;
                 let r0 = (rad - if major { 7 } else { 4 }) as f32;
-                let (x0, y0) = (cx + (ang.cos() * r0).round() as i32, cy + (ang.sin() * r0).round() as i32);
-                let (x1, y1) = (cx + (ang.cos() * r1).round() as i32, cy + (ang.sin() * r1).round() as i32);
-                px_line(ui, x0, y0, x1, y1, if major { 3 } else { 2 }, if major { c } else { t.text_dim });
+                hand(ui, (cx, cy), ang, (r0, r1), if major { 3 } else { 2 }, if major { c } else { t.text_dim });
             }
             // часовая стрелка
             let ha = (((tm.hour % 12) as f32 + tm.min as f32 / 60.0) * 30.0 - 90.0).to_radians();
-            px_line(ui, cx, cy, cx + (ha.cos() * rad as f32 * 0.52).round() as i32, cy + (ha.sin() * rad as f32 * 0.52).round() as i32, 4, t.text_hi);
+            hand(ui, (cx, cy), ha, (0.0, rad as f32 * 0.52), 4, t.text_hi);
             // минутная стрелка
             let ma = ((tm.min as f32 + tm.sec as f32 / 60.0) * 6.0 - 90.0).to_radians();
-            px_line(ui, cx, cy, cx + (ma.cos() * rad as f32 * 0.78).round() as i32, cy + (ma.sin() * rad as f32 * 0.78).round() as i32, 3, digit_col);
+            hand(ui, (cx, cy), ma, (0.0, rad as f32 * 0.78), 3, digit_col);
             // секундная стрелка
             if w.seconds {
                 let sa = (tm.sec as f32 * 6.0 - 90.0).to_radians();
-                px_line(ui, cx, cy, cx + (sa.cos() * rad as f32 * 0.85).round() as i32, cy + (sa.sin() * rad as f32 * 0.85).round() as i32, 2, t.ember);
+                hand(ui, (cx, cy), sa, (0.0, rad as f32 * 0.85), 2, t.ember);
             }
             ui.cv.dot_mark(R::new(cx - 3, cy - 3, 6, 6), c);
             if w.date && inner.w > side + 64 {
@@ -831,7 +912,7 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
         for i in 0..cells {
             let col = if i <= active { c } else { t.border.fade(0.65) };
             let hh = if i % 6 == 0 { 6 } else { 4 };
-            ui.cv.fill(R::new(sx + i * (cw + 2), yy + (6 - hh) / 2, cw, hh), col);
+            ui.cv.dot_mark(R::new(sx + i * (cw + 2), yy + (6 - hh) / 2, cw, hh), col);
         }
     } else if w.seconds {
         let cw = (inner.w / 12 - 2).clamp(6, 24);
@@ -843,7 +924,7 @@ fn draw_clock(ui: &mut Ui, st: &State, w: &Widget, r: R, c: C) {
         };
         for i in 0..12 {
             let on = i < (tm.sec / 5) as i32 + 1;
-            ui.cv.fill(R::new(sx + i * (cw + 2), yy, cw, 4), if on { c } else { t.border.fade(0.7) });
+            ui.cv.dot_mark(R::new(sx + i * (cw + 2), yy, cw, 4), if on { c } else { t.border.fade(0.7) });
         }
     }
 }
@@ -909,7 +990,8 @@ fn draw_widget(ui: &mut Ui, st: &State, w: &Widget, sw: i32, sh: i32) {
     }
     panel(ui, w, r, c);
     if w.frame && crate::festive::on(st) {
-        crate::festive::cap(ui, r);
+        let notch = plate_notch(w, ui.cv.style.smooth);
+        crate::festive::cap(ui, r, ui.cv.corner(r, notch));
     }
     ui.cv.push_clip(r);
     match w.kind.as_str() {

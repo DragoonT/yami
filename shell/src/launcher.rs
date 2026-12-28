@@ -1020,7 +1020,9 @@ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
             ui.cv.pxbox(R::new(r.x, r.y, r.w, r.h - 2), &BoxStyle::new(if cur { t.selection } else { t.surface_hi }, if cur { t.red } else { t.border }).bevel(cur));
         }
         if cur {
-            ui.cv.fill(R::new(r.x, r.y + 2, 2, r.h - 6), t.ember);
+            // у скруглённой строки полоска во всю высоту торчала бы из углов: короткая чёрточка внутри
+            let mark = if ui.cv.style.smooth { R::new(r.x + 3, r.y + (r.h - 2) / 2 - 7, 3, 14) } else { R::new(r.x, r.y + 2, 2, r.h - 6) };
+            ui.cv.dot_mark(mark, t.ember);
         }
         ui.zone(r, Act::LRun(vi), Cur::Pointer);
         let mut x = r.x + 10;

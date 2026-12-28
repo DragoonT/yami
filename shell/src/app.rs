@@ -543,6 +543,9 @@ pub struct State {
     /// настройки yami-shot (вкладка «скриншоты»)
     pub shot_cfg: crate::shotcfg::ShotCfg,
     pub shot_field: Field,
+    /// папка записей и идущая запись экрана (recmod.rs)
+    pub rec_field: Field,
+    pub rec: Option<crate::recmod::Rec>,
     pub float_field: Field,
     pub cast_field: Field,
     pub solid_field: Field,
@@ -879,6 +882,8 @@ impl State {
             geo_field: Field::default(),
             shot_cfg: crate::shotcfg::ShotCfg::load(),
             shot_field: Field::default(),
+            rec_field: Field::default(),
+            rec: None,
             float_field: Field::default(),
             cast_field: Field::default(),
             solid_field: Field::default(),
@@ -1091,6 +1096,8 @@ pub fn run() {
         });
     }
     crate::ipc::serve(tx.clone());
+    // шелл перезапустили посреди записи
+    app.st.rec = crate::recmod::now();
     dbus::spawn(tx.clone(), app.st.set.agent_notif, app.st.set.agent_tray);
     // первый вход после установки: первая настройка в окне настроек (welcome_tick откроет её, как
     // только есть экран; закрытие снимает метку)

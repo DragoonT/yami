@@ -154,10 +154,11 @@ pub const GROUPS: &[(&str, &[Page])] = &[
             },
             Page {
                 id: "shots",
-                name: "скриншоты",
+                name: "съёмка экрана",
                 icon: "camera",
                 tabs: &[
                     tab("shots", "скриншоты", "camera", "скриншоты снимок лупа screenshot loupe captura capturas tela imagem lupa", tab_shots), // i18n-ok
+                    tab("record", "запись", "rec", "запись экрана видео гифка звук микрофон отсчёт кадры screen recording record video gif mp4 webm sound countdown fps gravação gravar tela vídeo som contagem", crate::recmod::tab), // i18n-ok
                 ],
             },
             Page {
@@ -809,6 +810,8 @@ impl App {
                         self.settings_click(&Act::SCycle("win_hex_apply"));
                     } else if f == "shot_dir" {
                         self.settings_click(&Act::SCycle("shot_dir_apply"));
+                    } else if f == "rec_dir" {
+                        self.settings_click(&Act::SCycle("rec_dir_apply"));
                     } else if f == "game_apps" {
                         self.settings_click(&Act::SCycle("game_apply"));
                     } else if f == "night_geo" {
@@ -866,6 +869,7 @@ impl App {
                         "flow" => &mut self.st.flow_field,
                         "hex" => &mut self.st.hex,
                         "shot_dir" => &mut self.st.shot_field,
+                        "rec_dir" => &mut self.st.rec_field,
                         "float_apps" => &mut self.st.float_field,
                         "cast_hide" => &mut self.st.cast_field,
                         "solid_apps" => &mut self.st.solid_field,

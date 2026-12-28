@@ -38,6 +38,7 @@ mod bttab;
 mod sleep;
 mod camera;
 mod privacy;
+mod recmod;
 mod catalog;
 mod bundle;
 mod calc;

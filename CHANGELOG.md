@@ -11,6 +11,7 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ### New
 
+- **Screen recording** (`Shift+Print`, settings → screen capture → recording): select an area, a window or a screen and it records to mp4, webm or a GIF; the same key stops it, and the file is ready and in the clipboard. Sound of the system and the microphone, pause, countdown, quality, frames a second, a time limit, the cursor. While it records the bar shows a dot and the time: click stops, right click pauses. `yami msg record`, a tile of the control center, a line in the launcher. Needs ffmpeg.
 - **One log for everything** (settings → updates → log, `yami log`): what the shell, its services, the modules, niri, the portals and the updates wrote, in one list by time, with crashes in it. Search, filter by source and by severity, open a line to read it whole, copy the shown lines without passwords and names. «Detailed log» writes down every step while you repeat a problem.
 - The log page: the last hour or day, a pause while new lines are counted, repeats in one line with their number, copying one line, saving to a file. Clearing hides the older lines of the system journal too, so the page is really empty. `yami log -f` follows niri, the portals and the sound as well; `--since`, `--grep`, `--copy` and `-o` were added. A changed setting is written with its old and new value (names only where the value may be personal).
 - `yami report` carries that log too, so an issue comes with what led to it, earlier logins included.

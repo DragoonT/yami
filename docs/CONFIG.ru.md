@@ -290,6 +290,7 @@ text-color={{text}}
 | `batHideFull` | `false` | модуль `bat` прячется, пока ноутбук от сети и не заряжается: батарея полная или держит порог заряда (#21) |
 | `controlTiles` | `["wifi", "bt", "dnd", "night", "mic", "theme"]` | плитки центра управления (`Mod+A`, модуль бара `control`, ПКМ по пустому месту бара, `yami msg control`) по порядку, до 6: `wifi` `bt` `dnd` `night` `mic` `mute` `theme` `curtain` `settings` `lock` `power`. Стрелка в углу `wifi`, `bt`, `mic` и `mute` и низ обоих ползунков открывают на его месте всплывашки сети, Bluetooth, звука и яркости (стрелка или `Esc` — обратно). Ещё в нём — часы на обоях (щелчок — выбор обоев), стоячие ползунки громкости и яркости, что играет (назад, играть, дальше) и строка бара: край экрана одним щелчком и «настроить бар» |
 | `workspaces` | `{}` | кубики `workspaces`, свой набор у каждого композитора (ключи `niri`, `hyprland`, `sway`, `wlr`; настройки → бар → столы): `show` (`busy` — активный, с окнами и именованные; `all` — все, что сообщает композитор, только niri; `fixed` — всегда `count` кубиков, 1–20), `label` (`number` `name` `roman` `kanji` `custom` с `labels` по номерам, `none`), `icons` (значки окон стола в его кубике), `style` (`box` `flat` `dot` `line`), `color` активного (`accent` `ember` `text`), `size` (14–32), `gap` (0–16), `outputs` (`own` — столы этого монитора, `all` — всех мониторов), `scroll` (колесо листает столы), `clickActive` (щелчок по активному: `none`, `back` — на прошлый стол, `overview` — только niri), `rmbMove` (ПКМ переносит туда окно в фокусе), `blink` (срочный стол мигает). Чего нет — по умолчанию: кубики как до 3.1 |
+| `recBar` | `true` | пока экран записывается, в баре огонёк и время: щелчок — стоп, правой — пауза |
 | `privacyMic`, `privacyCam`, `privacyScreen` | `true` | за чем следит модуль `privacy`: микрофон (записи PulseAudio/PipeWire не с вывода звука), камера (кто держит `/dev/video*`), показ экрана (трансляции niri; свои снимки шелла не в счёт); следит, только пока модуль в баре |
 | `mediaViz` | `"bars"` | визуализатор модуля `media` и всплывашек музыки: `bars` `blocks` `wave` `line` `dots` `scope` `flame` `fall` `ring` `stars` `city` `rain` или `off` (без визуализатора и без захвата звука для него) |
 | `mediaView` | `"cover"` | что показывает окно музыки (кнопка в его шапке переключает): `cover` (обложка, кнопки, визуализатор), `both` (обложка и текст), `lyrics` (текст), `minimal` (название и кнопки) |
@@ -569,7 +570,7 @@ printf '{"text":"%s","icon":"temp","color":"accent","click":"xdg-open https://wt
 
 ## yami-shot
 
-`~/.config/yami/shot.json`, его же правит настройки → скриншоты.
+`~/.config/yami/shot.json`, его же правят настройки → скриншоты и → запись.
 
 | Ключ | По умолчанию | Значение |
 |---|---|---|
@@ -580,6 +581,18 @@ printf '{"text":"%s","icon":"temp","color":"accent","click":"xdg-open https://wt
 | `prefix` | `yami` | начало имени файла |
 | `hide` | `[]` | чего нет на панели под выделением: `pen`, `rect`, `arrow`, `marker`, `mosaic`, `count`, `pick`, `colors`, `sizes`, `undo`, `ocr`, `qr`, `copy`, `save`, `saveas`, `close` |
 | `colors` | `[]` | свои быстрые цвета по местам, `#rrggbb`; пустая строка — обычный цвет |
+| `recFormat` | `mp4` | запись: `mp4`, `webm`, `gif` |
+| `recFps`, `gifFps` | `30`, `15` | кадров в секунду у видео (5–60) и у гифки |
+| `recQuality` | `normal` | `small`, `normal`, `high` |
+| `recSound` | `off` | `off`, `system`, `mic`, `both`; у гифки звука нет |
+| `recCursor`, `recFrame` | `true` | курсор в записи; рамка вокруг области, пока она пишется (сама рамка в запись не попадает) |
+| `recCount` | `3` | отсчёт, секунды; `0` — сразу |
+| `recNow` | `false` | запись начинается, как только область выделена, без панели |
+| `recEncoder` | `auto` | `auto` — видеокарта, если умеет; `gpu`, `cpu` |
+| `recLimit` | `0` | остановить через столько минут; `0` — никогда |
+| `gifWidth` | `800` | гифка шире этого уменьшается; `0` — как на экране |
+| `gifDither` | `pixel` | полутона гифки: `pixel`, `soft`, `off` |
+| `recDir` | `""` | папка записей; пусто — Videos/Recordings |
 
 ## yami-agents
 

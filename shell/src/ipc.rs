@@ -124,7 +124,7 @@ impl crate::app::App {
         // менять настройки, обои, яркость или вызывать reload до разблокировки
         // в журнал — только имя команды: дальше может быть набранный текст или путь
         let head = cmd.split_whitespace().next().unwrap_or("");
-        if self.st.locked && !matches!(cmd, "ping" | "lock") {
+        if self.st.locked && !matches!(cmd, "ping" | "lock" | "recording") {
             log_info!("ignored while locked: {head}");
             return;
         }
@@ -271,6 +271,10 @@ impl crate::app::App {
                     let _ = tx.send(Msg::ShotDone);
                 });
             }
+            // запись экрана: второй вызов её останавливает (yami-shot)
+            c if c == "record" || c.starts_with("record ") => self.rec_cmd(c),
+            // говорит сам yami-shot: запись началась, встала или кончилась
+            "recording" => self.rec_changed(),
             // следующий профиль питания (для хоткея)
             "profile" => self.prof_step(1),
             // яркость (клавиши XF86MonBrightness*): подсветка ноутбука или мониторы по DDC/CI (#38)

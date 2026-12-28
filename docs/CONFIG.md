@@ -290,6 +290,7 @@ Settings → colours → apps → terminal offers three Kitty profiles and two Y
 | `batHideFull` | `false` | the `bat` module hides while the laptop is on power and not charging: full, or held at a charge limit (#21) |
 | `controlTiles` | `["wifi", "bt", "dnd", "night", "mic", "theme"]` | the tiles of the control center (`Mod+A`, the `control` bar module, a right click on an empty spot of the bar, `yami msg control`), in order, up to 6: `wifi` `bt` `dnd` `night` `mic` `mute` `theme` `curtain` `settings` `lock` `power`. The arrow in the corner of `wifi`, `bt`, `mic` and `mute`, and the bottom of the two sliders, open the network, Bluetooth, sound and brightness popups in its place (an arrow or `Esc` goes back). It also has the clock on the wallpaper (click: the wallpaper picker), upright volume and brightness sliders, what is playing (with back, play and next) and a bar row: the screen edge in one click and «bar settings» |
 | `workspaces` | `{}` | the `workspaces` cubes, a set for each compositor (keys `niri`, `hyprland`, `sway`, `wlr`; settings → bar → workspaces): `show` (`busy`: the active one, those with windows and named ones; `all`: every one the compositor reports, niri only; `fixed`: always `count` cubes, 1–20), `label` (`number` `name` `roman` `kanji` `custom` with `labels` by number, `none`), `icons` (the icons of a workspace's windows in its cube), `style` (`box` `flat` `dot` `line`), `color` of the active one (`accent` `ember` `text`), `size` (14–32), `gap` (0–16), `outputs` (`own`: this monitor's workspaces, `all`: every monitor's), `scroll` (the wheel switches workspaces), `clickActive` (a click on the active one: `none`, `back` to the previous workspace, `overview`, niri only), `rmbMove` (right click moves the focused window there), `blink` (an urgent workspace blinks). Missing keys keep their defaults: the look of the cubes before 3.1 |
+| `recBar` | `true` | while the screen is being recorded the bar shows a dot and the time: click stops, right click pauses |
 | `privacyMic`, `privacyCam`, `privacyScreen` | `true` | what the `privacy` module watches: the microphone (PulseAudio/PipeWire recordings that are not of a sound output), the camera (who holds `/dev/video*`), screen sharing (niri's casts; the shell's own screenshots do not count); watched only while the module is on the bar |
 | `mediaViz` | `"bars"` | the visualizer of the `media` module and the music popups: `bars` `blocks` `wave` `line` `dots` `scope` `flame` `fall` `ring` `stars` `city` `rain`, or `off` (no visualizer, and no audio capture for it) |
 | `mediaView` | `"cover"` | what the music window shows (the button in its header switches it): `cover` (cover, buttons, visualizer), `both` (cover and lyrics), `lyrics`, `minimal` (title and buttons) |
@@ -567,7 +568,7 @@ passes extra mpv options. The look (palette, language, font) is the viewer's (`f
 
 ## yami-shot
 
-`~/.config/yami/shot.json`, also edited by settings → screenshots.
+`~/.config/yami/shot.json`, also edited by settings → screenshots and → recording.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -578,6 +579,18 @@ passes extra mpv options. The look (palette, language, font) is the viewer's (`f
 | `prefix` | `yami` | the start of the file name |
 | `hide` | `[]` | items off the panel under the selection: `pen`, `rect`, `arrow`, `marker`, `mosaic`, `count`, `pick`, `colors`, `sizes`, `undo`, `ocr`, `qr`, `copy`, `save`, `saveas`, `close` |
 | `colors` | `[]` | your quick colours by place, `#rrggbb`; an empty string keeps the usual one |
+| `recFormat` | `mp4` | recording: `mp4`, `webm`, `gif` |
+| `recFps`, `gifFps` | `30`, `15` | frames a second of a video (5 to 60) and of a GIF |
+| `recQuality` | `normal` | `small`, `normal`, `high` |
+| `recSound` | `off` | `off`, `system`, `mic`, `both`; a GIF has no sound |
+| `recCursor`, `recFrame` | `true` | the cursor in the recording; a frame around the area while it records (the frame itself is never recorded) |
+| `recCount` | `3` | countdown, seconds; `0`: at once |
+| `recNow` | `false` | the recording starts as soon as the area is selected, without the panel |
+| `recEncoder` | `auto` | `auto`: the graphics card when it can, `gpu`, `cpu` |
+| `recLimit` | `0` | stop after so many minutes; `0`: never |
+| `gifWidth` | `800` | a wider GIF is scaled down to this; `0`: as on the screen |
+| `gifDither` | `pixel` | halftones of a GIF: `pixel`, `soft`, `off` |
+| `recDir` | `""` | folder of the recordings; empty: Videos/Recordings |
 
 ## yami-agents
 

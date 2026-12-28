@@ -199,6 +199,7 @@ const SYS: &[(&str, &str, &str)] = &[
     ("desk-icons", "значки рабочего стола", "desk"),
     ("weather", "погода", "cloudsun"),
     ("pick-color", "пипетка", "dropper"),
+    ("record", "запись экрана", "rec"),
 ];
 
 fn clip_dir() -> std::path::PathBuf {
@@ -794,6 +795,7 @@ impl App {
             "desk-icons" => self.ipc("desk-icons"),
             "weather" => self.ipc("popup weather"),
             "pick-color" => self.dropper(),
+            "record" => self.rec_cmd("record"),
             _ => {}
         }
     }

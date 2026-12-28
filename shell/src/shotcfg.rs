@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 /// пункты панели оверлея: ключ, значок, имя (те же, что в yami-shot: panel.rs)
-pub const ITEMS: [(&str, &str, &str); 16] = [
+pub const ITEMS: [(&str, &str, &str); 17] = [
     ("pen", "pen", "перо"),
     ("rect", "rect", "рамка"),
     ("arrow", "arrow", "стрелка"),
@@ -22,6 +22,7 @@ pub const ITEMS: [(&str, &str, &str); 16] = [
     ("copy", "copy", "в буфер"),
     ("save", "download", "сохранить"),
     ("saveas", "folder", "сохранить как"),
+    ("record", "rec", "запись"),
     ("close", "close", "закрыть"),
 ];
 
@@ -39,6 +40,21 @@ pub struct ShotCfg {
     /// чего нет на панели оверлея (ITEMS) и свои быстрые цвета, #rrggbb по местам
     pub hide: Vec<String>,
     pub colors: Vec<String>,
+    // запись экрана: те же поля, что в yami-shot (cfg.rs), смысл — там
+    pub rec_format: String,
+    pub rec_fps: u32,
+    pub gif_fps: u32,
+    pub rec_quality: String,
+    pub rec_sound: String,
+    pub rec_cursor: bool,
+    pub rec_count: u32,
+    pub rec_now: bool,
+    pub rec_frame: bool,
+    pub rec_encoder: String,
+    pub rec_limit: u32,
+    pub gif_width: u32,
+    pub gif_dither: String,
+    pub rec_dir: String,
     /// когда файл прочитан: yami-shot правит его и сам (кнопка таймера), шелл перечитывает перед правкой
     #[serde(skip)]
     mtime: Option<std::time::SystemTime>,
@@ -46,7 +62,7 @@ pub struct ShotCfg {
 
 impl Default for ShotCfg {
     fn default() -> ShotCfg {
-        ShotCfg { dir: String::new(), copy: true, save: true, loupe: true, notify: true, delay: 3, confirm: "space".into(), prefix: "yami".into(), hide: vec![], colors: vec![], mtime: None }
+        ShotCfg { dir: String::new(), copy: true, save: true, loupe: true, notify: true, delay: 3, confirm: "space".into(), prefix: "yami".into(), hide: vec![], colors: vec![], rec_format: "mp4".into(), rec_fps: 30, gif_fps: 15, rec_quality: "normal".into(), rec_sound: "off".into(), rec_cursor: true, rec_count: 3, rec_now: false, rec_frame: true, rec_encoder: "auto".into(), rec_limit: 0, gif_width: 800, gif_dither: "pixel".into(), rec_dir: String::new(), mtime: None }
     }
 }
 
@@ -79,10 +95,7 @@ impl ShotCfg {
             notify: b("shotNotify", d.notify),
             delay: old.get("shotDelay").and_then(Value::as_u64).map_or(d.delay, |v| v as u32),
             confirm: if old.get("shotConfirm").and_then(Value::as_str) == Some("instant") { "instant".into() } else { d.confirm.clone() },
-            prefix: d.prefix,
-            hide: vec![],
-            colors: vec![],
-            mtime: None,
+            ..d
         };
         c.save();
         c
@@ -100,6 +113,16 @@ impl ShotCfg {
     pub fn save(&mut self) {
         let _ = crate::config::write_atomic(&path(), &(serde_json::to_string_pretty(self).unwrap_or_default() + "\n"));
         self.mtime = mtime();
+    }
+
+    /// куда лягут записи: для подсказки в поле
+    pub fn rec_folder(&self) -> PathBuf {
+        let d = self.rec_dir.trim();
+        if d.is_empty() {
+            yami_px::paths::xdg_dir("VIDEOS").unwrap_or_else(|| crate::config::home().join("Videos")).join("Recordings")
+        } else {
+            yami_px::paths::expand(d)
+        }
     }
 
     /// куда лягут снимки: для подсказки в поле

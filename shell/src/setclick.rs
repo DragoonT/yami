@@ -137,6 +137,7 @@ impl App {
                 crate::agents::keys_forget(app);
                 self.dirty(&SKind::Modal);
             }
+            Act::SBool(k @ ("rec_cursor" | "rec_now" | "rec_frame")) => self.rec_bool(k),
             Act::SBool(k) if k.starts_with("shot_") => {
                 // настройки скриншотов — файл yami-shot, а не настройки шелла
                 self.st.shot_cfg.fresh();
@@ -256,6 +257,7 @@ impl App {
                     "bat_hide_full" => s.bat_hide_full = !s.bat_hide_full,
                     "privacy_mic" => s.privacy_mic = !s.privacy_mic,
                     "privacy_cam" => s.privacy_cam = !s.privacy_cam,
+                    "rec_bar" => s.rec_bar = !s.rec_bar,
                     "privacy_screen" => s.privacy_screen = !s.privacy_screen,
                     "clock_date" => s.clock_date = !s.clock_date,
                     "dnd" => s.dnd = !s.dnd,
@@ -706,6 +708,7 @@ impl App {
                     self.settings_changed();
                 }
                 k if self.win_look_cycle(k) => {}
+                k if (k.starts_with("rec_") || k.starts_with("gif_")) && self.rec_cycle(k) => {}
                 "cast_apply" => {
                     let p = self.st.cast_field.text.trim().to_string();
                     self.st.set.cast_hide = p;
@@ -910,6 +913,10 @@ impl App {
                 if *k == "shot_dir" && self.st.shot_field.text.is_empty() {
                     let p = self.st.shot_cfg.dir.clone();
                     self.st.shot_field.set(&p);
+                }
+                if *k == "rec_dir" && self.st.rec_field.text.is_empty() {
+                    let p = self.st.shot_cfg.rec_dir.clone();
+                    self.st.rec_field.set(&p);
                 }
                 if *k == "wall" && self.st.wall_field.text.is_empty() {
                     let p = self.st.set.wallpaper.clone();

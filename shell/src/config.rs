@@ -543,6 +543,8 @@ pub struct Settings {
     pub privacy_mic: bool,
     pub privacy_cam: bool,
     pub privacy_screen: bool,
+    /// огонёк и время записи экрана в баре (recmod.rs)
+    pub rec_bar: bool,
     /// чужие программы, которые recolor красит по палитре (THEME_APPS; настройки → цвет → программы,
     /// установщик); выключенную yami не трогает. До 2.7 — appThemes: foot, cava, starship сверх остальных
     pub theme_apps: Vec<String>,
@@ -1114,6 +1116,7 @@ impl Default for Settings {
             privacy_mic: true,
             privacy_cam: true,
             privacy_screen: true,
+            rec_bar: true,
             theme_apps: Vec::new(),
             clock_seconds: false,
             clock_date: true,

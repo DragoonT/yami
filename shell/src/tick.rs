@@ -133,6 +133,7 @@ impl App {
             } else if self.bar_has_live_sensors() {
                 self.dirty(&SKind::Bar);
             }
+            self.rec_tick();
             self.check_settings_file();
             self.need_tick();
             self.win_drag_tick();

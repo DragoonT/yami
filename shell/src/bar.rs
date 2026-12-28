@@ -114,7 +114,12 @@ pub fn draw(ui: &mut Ui, st: &State, out: &str, w: i32, h: i32) {
     let (pad_l, pad_r) = if set.bar_islands { (0, 0) } else if split { (spad, spad) } else { (set.num("bar_pad_l"), set.num("bar_pad_r")) };
     let vl = group_visible(&set.bar_left, set.bar_drawer_closed, true);
     let vc = group_visible(&set.bar_center, set.bar_drawer_closed, false);
-    let vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
+    let mut vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
+    // идёт запись экрана: огонёк и время — у внутреннего края правой группы
+    let rec = crate::recmod::MODULE.to_string();
+    if st.rec.is_some() && set.rec_bar {
+        vr.insert(0, &rec);
+    }
     // окна стола (#28) — модуль как все, в любой группе: своя ширина по числу окон, а когда места
     // не хватает, сжимается он один (кнопки уже, заголовки короче). Достаётся первой группе с ним
     let has = |l: &[&String]| l.iter().any(|m| m.as_str() == "tasks");
@@ -362,6 +367,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
             }
             w
         }
+        crate::recmod::MODULE => crate::recmod::bar(ui, st, x, H, measure),
         "privacy" => crate::privacy::bar(ui, st, x, H, measure),
         "bt" => {
             if !st.bt.present {
@@ -739,7 +745,12 @@ fn draw_v(ui: &mut Ui, st: &State, out: &str, h: i32) {
     let (pad_t, pad_b) = if set.bar_islands { (0, 0) } else { (set.num("bar_pad_l"), set.num("bar_pad_r")) };
     let vl = group_visible(&set.bar_left, set.bar_drawer_closed, true);
     let vc = group_visible(&set.bar_center, set.bar_drawer_closed, false);
-    let vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
+    let mut vr = group_visible(&set.bar_right, set.bar_drawer_closed, false);
+    // идёт запись экрана: огонёк и время — у внутреннего края правой группы
+    let rec = crate::recmod::MODULE.to_string();
+    if st.rec.is_some() && set.rec_bar {
+        vr.insert(0, &rec);
+    }
     // окна стола сжимаются, как у верхнего бара: сначала все группы без них, остаток — им
     let has = |l: &[&String]| l.iter().any(|m| m.as_str() == "tasks");
     let at = if has(&vl) { 0 } else if has(&vc) { 1 } else if has(&vr) { 2 } else { 3 };
@@ -963,6 +974,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
             }
             30
         }
+        crate::recmod::MODULE => crate::recmod::vbar(ui, st, x0, W, y, measure),
         "privacy" => crate::privacy::vbar(ui, st, x0, W, y, measure),
         "bt" => {
             if !st.bt.present {

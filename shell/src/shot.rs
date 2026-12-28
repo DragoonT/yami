@@ -21,6 +21,9 @@ use std::time::Instant;
 const TARGETS: &[&str] = &[
     "bar",
     "bar:pill",
+    "bar:rec",
+    "bar:rec-pause",
+    "bar:rec-left",
     "bar:float",
     "bar:islands",
     "bar:compact",
@@ -159,6 +162,7 @@ const TARGETS: &[&str] = &[
     "osd:bright",
     "osd:layout",
     "settings:shots",
+    "settings:record",
     "settings:windows",
     "settings:input",
     "settings:dock",
@@ -417,6 +421,13 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) -> bool {
             st.set.bar_right = v(&["tray", "net", "vol", "caffeine", "drawer", "clock", "settings", "power"]);
             st.caffeine = true;
             st.media.title = "Midnight City".into();
+        } else if arg.starts_with("rec") {
+            // идёт запись экрана; -pause — на паузе, -left — боковой бар
+            st.set.bar_width_pc = 100;
+            if arg.ends_with("left") {
+                st.set.bar_pos = "left".into();
+            }
+            st.rec = Some(crate::recmod::mock(arg.ends_with("pause")));
         } else if arg == "privacy" {
             // индикатор приватности: микрофон, камера и показ экрана заняты разом
             st.set.bar_width_pc = 100;

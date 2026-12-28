@@ -98,6 +98,7 @@ pub const TILES: &[(&str, &str, &str)] = &[
     ("mute", "звук", "speaker"),
     ("theme", "светлая тема", "sun"),
     ("curtain", "шторка", "eye"),
+    ("record", "запись экрана", "rec"),
     ("settings", "настройки", "gear"),
     ("lock", "заблокировать", "lock"),
     ("power", "питание", "power"),
@@ -129,6 +130,7 @@ fn lit(st: &State, k: &str) -> bool {
         "mute" => !st.audio.muted,
         "theme" => st.set.light,
         "curtain" => st.curtain.is_some(),
+        "record" => st.rec.is_some(),
         _ => false,
     }
 }
@@ -146,6 +148,7 @@ fn act_of(st: &State, k: &str) -> Act {
         "mute" => Act::VolMute,
         "theme" => Act::SCycle(if st.set.light { "theme_dark" } else { "theme_light" }),
         "curtain" => Act::Curtain,
+        "record" => Act::Rec(if st.rec.is_some() { "stop" } else { "go" }),
         "settings" => Act::Settings,
         "lock" => Act::LockNow,
         "power" => Act::Power,

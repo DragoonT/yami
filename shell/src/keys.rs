@@ -321,6 +321,7 @@ pub const BINDS: &[Bind] = &[
     b("shot-2", "shots", "Mod+Shift+S", NR, r#"spawn "yami-shell" "msg" "screenshot";"#, "скриншот (второе)", "Screenshot (second)", false),
     b("shot-screen", "shots", "Ctrl+Print", NR, r#"spawn "yami-shell" "msg" "screenshot" "screen";"#, "скриншот монитора", "Screenshot: monitor", true),
     b("shot-window", "shots", "Alt+Print", NR, r#"spawn "yami-shell" "msg" "screenshot" "window";"#, "скриншот окна", "Screenshot: window", true),
+    b("record", "shots", "Shift+Print", NR, r#"spawn "yami-shell" "msg" "record";"#, "запись экрана: начать, остановить", "Screen recording: start, stop", true),
 
     b("vol-up", "media", "XF86AudioRaiseVolume", LK, r#"spawn-sh "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+";"#, "громче", "Volume up", false),
     b("vol-down", "media", "XF86AudioLowerVolume", LK, r#"spawn-sh "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-";"#, "тише", "Volume down", false),

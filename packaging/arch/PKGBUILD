@@ -49,7 +49,7 @@ package_yami-play-bin() {
 package_yami-shot-bin() {
   pkgdesc='yami-shot: screenshots, marks, text and QR'
   depends=(grim libxkbcommon gcc-libs glibc)
-  optdepends=('tesseract: text from screenshots' 'zbar: QR codes')
+  optdepends=('tesseract: text from screenshots' 'zbar: QR codes' 'ffmpeg: screen recording')
   provides=(yami-shot) conflicts=(yami-shot)
   _put yami-shot
 }

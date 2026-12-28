@@ -103,6 +103,9 @@ https://github.com/user-attachments/assets/e7c01a41-5232-4f42-9911-38327eb6297a
   лупа, перо, рамка, стрелка, маркер, мозаика, номерки, пипетка (hex в буфер),
   распознавание текста на восьми языках (tesseract) и QR-кодов (zbarimg) с выделения; в буфер и/или в папку,
   уведомление с миниатюрой и кнопками «открыть» / «в папке».
+- **Запись экрана.** `Shift+Print`, выделить область — и она пишется в mp4, webm или гифку; ещё раз — файл готов и уже
+  в буфере. Звук системы и микрофон, пауза, отсчёт, время в баре. Сжимает видеокарта, если умеет, а неподвижный
+  экран не стоит ничего.
 - **yami-files.** Файловый менеджер в тех же пикселях: вкладки, две панели, значки и список,
   места в своём порядке (перетащить, скрыть, свернуть), устройства, которые подключаются сами, как
   только их вставили (диски и карты через udisks2, зашифрованные — по паролю, телефоны и камеры по MTP/PTP, iPhone), сеть (smb, sftp,
@@ -360,7 +363,7 @@ install -Dm755 target/release/yami-shell ~/.local/bin/yami-shell
 | [yami-files](https://github.com/Trendorin/yami-files) | файловый менеджер, диалог файлов для всех программ, «показать в папке» | любой композитор Wayland |
 | [yami-view](https://github.com/Trendorin/yami-view) | просмотр и быстрая правка картинок | любой композитор Wayland |
 | [yami-play](https://github.com/Trendorin/yami-play) | плеер видео и музыки | libmpv |
-| [yami-shot](https://github.com/Trendorin/yami-shot) | скриншоты: заморозить, выделить, разметить, прочитать текст и QR | layer-shell, grim |
+| [yami-shot](https://github.com/Trendorin/yami-shot) | скриншоты: заморозить, выделить, разметить, прочитать текст и QR; запись в видео и гифку | layer-shell, grim, ffmpeg (запись) |
 | [yami-connect](https://github.com/Trendorin/yami-connect) | телефон: файлы, уведомления, буфер, музыка (протокол KDE Connect) | OpenSSL 3, приложение KDE Connect на телефоне |
 | [yami-greet](https://github.com/Trendorin/yami-greet) | экран входа | greetd, niri |
 | [yami-niri](https://github.com/Trendorin/yami-niri) | niri с tearing для игр и realtime-потоком | сборка из исходников |
@@ -413,6 +416,7 @@ install -Dm755 target/release/yami-shell ~/.local/bin/yami-shell
 | `Mod+1…9`, `Mod+Shift+1…9` | рабочий стол, перенести колонку туда |
 | `Mod+стрелки`, `Mod+HJKL` | фокус; с `Ctrl` — переместить |
 | `Print`, `Mod+Shift+S` | скриншот (оверлей); `Ctrl+Print` — монитор, `Alt+Print` — окно |
+| `Shift+Print` | записать область экрана; ещё раз — стоп |
 | `Mod+E` | yami-files |
 | `Mod+Escape` | блокировка |
 | `Mod+Shift+E`, `Ctrl+Alt+Del` | меню питания |
@@ -517,7 +521,7 @@ yami-shell binds list                  # клавиши: id, сочетание,
   [docs/CONFIG.ru.md](docs/CONFIG.ru.md#hyprland-sway-и-другие-композиторы).
 - **IPC**: `yami-shell msg <команда>`, где команда — `launcher`, `launcher ТЕКСТ` (с уже набранным текстом; `?`, `/` и `>` тоже), `clipboard`, `power`, `settings`,
   `lock`, `bar`, `stacking`, `minimize`, `restore`, `edit`, `reload`, `restart`, `quit`, `settings ВКЛАДКА`, `profile`
-  (следующий профиль питания), `popup cal|sound|media|net|bt|sys|profile|tray|phone|bright|control`, `control` (центр управления), `bright up|down|+N|-N|N` (экран ноутбука, иначе монитор с фокусом по DDC/CI), `screenshot [area|window|screen]`,
+  (следующий профиль питания), `popup cal|sound|media|net|bt|sys|profile|tray|phone|bright|control`, `control` (центр управления), `bright up|down|+N|-N|N` (экран ноутбука, иначе монитор с фокусом по DDC/CI), `screenshot [area|window|screen]`, `record [area|window|screen] [mp4|webm|gif]` (ещё раз — стоп), `record stop|pause|cancel`,
   `walls` (выбор обоев), `wallpaper [ПУТЬ]` (без пути — пиксельные обои из палитры), `curtain [on|off]` (шторка для трансляций), `cast-hide` (щелчок по окну: его программа чёрная в трансляциях или снова видна), `night` (ночной свет вкл/выкл),
   `media play-pause|next|previous|player` (плееру, что показан в баре; `player` переключает на следующий, как клик по его имени в окне музыки).
 - **yami-files**: `~/.config/yami/files.json` (или ≡ → настройки). `yami-files --pick open|save|dir …`

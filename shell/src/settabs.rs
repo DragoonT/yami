@@ -748,7 +748,7 @@ pub(crate) fn tab_shots(ui: &mut Ui, st: &State, b: R) {
         let on = !c.hide.iter().any(|h| h == key);
         ui.button(r, name, if on { icon } else { "eye_off" }, if on { Tone::Plain } else { Tone::Ghost }, false, true, Act::ShotItem(key));
     }
-    y += 4 * 32 + 6;
+    y += (crate::shotcfg::ITEMS.len() as i32 + 3) / 4 * 32 + 6;
     if c.colors.iter().any(|x| !x.is_empty()) {
         // свои быстрые цвета: выбирают их в оверлее, здесь видно, какие, и можно вернуть обычные
         let mut x = b.x + ui.text_in(PX, R::new(b.x, y, b.w - 200, 28), "свои цвета", ui.t.text_dim) + 12;

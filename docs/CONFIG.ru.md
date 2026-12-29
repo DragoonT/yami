@@ -100,13 +100,14 @@ yami hypr status | connect [--replace] | disconnect | write    # то же дл�
 | niri | его IPC | `~/.config/yami/niri` | да |
 | Hyprland | его сокеты (`hyprctl`); свёрнутые окна ждут на спрятанном столе `special:yami` | `~/.config/yami/hypr`, одна строка в `hyprland.lua` | да |
 | sway | его IPC; свёрнутые окна уходят в scratchpad | твой конфиг sway | нет |
-| прочие на wlroots (labwc, Wayfire, river…) | протокол `wlr-foreign-toplevel`: по столу на экран, сворачивание по-настоящему | твой конфиг | нет |
+| прочие на wlroots (labwc, Wayfire, river, umbriel…) | протокол `wlr-foreign-toplevel`: по столу на экран, сворачивание по-настоящему | твой конфиг | нет |
 
 Под Hyprland части из настроек → система включаются теми же переключателями (`niriLook`, `niriKeys`,
 `niriRules`, `niriColors`, `niriScreens`) и та же таблица клавиш, что для niri: чему у Hyprland нет пары
 (обзор столов, колонки niri), того нет. Часть, которую Hyprland не принял, видна в его уведомлении, а
-остальной твой конфиг работает. Hyprland 0.55 и новее читает `hyprland.lua`; старый — `hyprland.conf`,
-и для него yami тоже пишет каждую часть. Окно «что показать», шторка над замороженным экраном и
+остальной твой конфиг работает. Hyprland 0.55 и новее читает `hyprland.lua`; 0.54 и старше —
+`hyprland.conf`, и для него yami тоже пишет каждую часть; 0.57 его уже не читает, и там yami подключается к
+`hyprland.lua`, даже если старый `hyprland.conf` остался. Окно «что показать», шторка над замороженным экраном и
 заголовки окон в режиме «стол» требуют niri; под Hyprland шторка вместо этого прячет из трансляции все
 окна (`no_screen_share`), а экран показывает xdg-desktop-portal-hyprland.
 
@@ -123,6 +124,21 @@ yami hypr status | connect [--replace] | disconnect | write    # то же дл�
 Установщик подключается к Hyprland, если запущен в нём, или из консоли, если Hyprland стоит, а niri нет:
 ставит портал Hyprland вместо niri, пропускает yami-niri и добавляет одну строку в `hyprland.lua`. Экран
 входа по-прежнему работает в своём niri.
+
+**umbriel** держит свои клавиши и вид; показ экрана идёт через его собственный портал. Начальный конфиг зовёт
+другой шелл, поэтому запуск и клавиши yami впиши в `~/.config/umbriel/config.toml` (вместо строк с теми же
+клавишами; файл проверяет `umbriel config validate`):
+
+```toml
+[general]
+autostart = ["yami-shell"]
+
+[keybinds]
+"Mod+Space" = { action = "spawn yami-shell msg launcher", repeat = false }
+"Mod+Comma" = { action = "spawn yami-shell msg settings", repeat = false }
+"Mod+Escape" = { action = "spawn yami-shell msg power", repeat = false }
+"Mod+Ctrl+L" = { action = "spawn yami-shell msg lock", repeat = false }
+```
 
 ## Вид всех модулей
 

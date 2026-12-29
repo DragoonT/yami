@@ -76,6 +76,17 @@ fn desktop() -> Option<String> {
     (!n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))).then_some(n)
 }
 
+/// где лежат описания порталов
+fn portal_dirs() -> Vec<PathBuf> {
+    let data = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    data.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("xdg-desktop-portal/portals")).collect()
+}
+
+/// портал экрана стола `d`: свой, если он у него есть (umbriel), иначе общий для wlroots
+fn own_portal(d: &str, have: impl Fn(&str) -> bool) -> String {
+    if have(d) { d.into() } else { "wlr".into() }
+}
+
 /// файл, который решает в этом сеансе
 fn active() -> PathBuf {
     let name = match crate::comp::running() {
@@ -109,23 +120,24 @@ pub fn write(s: &Settings) -> bool {
     if !s.manage_portals {
         return remove_ours();
     }
-    let mut files = vec![("niri".to_string(), None)];
+    let mut files: Vec<(String, Option<String>)> = vec![("niri".to_string(), None)];
     if crate::hyprcfg::wanted() {
-        files.push(("hyprland".into(), Some("hyprland")));
+        files.push(("hyprland".into(), Some("hyprland".into())));
     }
     if crate::comp::running() == Comp::Sway || crate::comp::installed("sway") {
-        files.push(("sway".into(), Some("wlr")));
+        files.push(("sway".into(), Some("wlr".into())));
     }
     // labwc, wayfire, river и прочие на wlroots
     if let (Comp::Other, Some(d)) = (crate::comp::running(), desktop()) {
         if !files.iter().any(|f| f.0 == d) {
-            files.push((d, Some("wlr")));
+            let own = own_portal(&d, |n| portal_dirs().iter().any(|p| p.join(format!("{n}.portal")).is_file()));
+            files.push((d.clone(), Some(own)));
         }
     }
     let mut changed = false;
     for (name, own) in files {
         let p = dir().join(format!("{name}-portals.conf"));
-        let text = conf(s, own);
+        let text = conf(s, own.as_deref());
         // без наших бэкендов новый файл не заводим; тот же текст не переписываем (сюда приходит каждая настройка)
         let mine = match std::fs::read_to_string(&p) {
             Ok(t) => t.starts_with("# yami:") && t != text,
@@ -314,6 +326,12 @@ mod tests {
         assert_eq!(v(&[]), "gnome-keyring");
         assert_eq!(v(&["kwallet", "gnome-keyring"]), "gnome-keyring");
         assert_eq!(v(&["oo7-portal", "bad;name"]), "oo7-portal");
+    }
+
+    #[test]
+    fn a_compositor_with_a_portal_of_its_own_keeps_it() {
+        let have = |n: &str| n == "umbriel";
+        assert_eq!((own_portal("umbriel", have).as_str(), own_portal("labwc", have).as_str()), ("umbriel", "wlr"));
     }
 
     #[test]

@@ -29,6 +29,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 ### Fixed
 
 - **Hyprland: updating to 4.0.0 or installing it stopped at «palette» and rolled back** (#98). Two touchpad settings had names Hyprland does not know; they are the right ones now, in both config formats.
+- Hyprland 0.57 and newer no longer read `hyprland.conf`: yami joined that file when an old one was left, and nothing came of it. It joins `hyprland.lua` there now.
+- umbriel: screen sharing goes through its own portal, not the one for wlroots; the lines for its config are in docs/CONFIG.md.
 - zbus is updated: a malformed message could cut the shell off from D-Bus (RUSTSEC-2026-0724).
 - When a built yami-niri does not accept your niri config, the installer shows which line it is instead of only refusing (#99).
 - yami-files shows small pictures of webp, gif, avif, jxl, heic, bmp and tiff files too, not only of png and jpeg.

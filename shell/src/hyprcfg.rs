@@ -38,21 +38,43 @@ fn hypr_dir() -> PathBuf {
     yami_px::paths::config_dir().join("hypr")
 }
 
+/// версия установленного Hyprland (раз за процесс); нет его или не ответил — None
+fn version() -> Option<(u32, u32)> {
+    static V: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        let o = std::process::Command::new(hyprland_exe()?).arg("--version").output().ok()?;
+        version_of(&String::from_utf8_lossy(&o.stdout))
+    })
+}
+
+/// «Hyprland 0.57.2 built from…» → (0, 57)
+fn version_of(text: &str) -> Option<(u32, u32)> {
+    let mut n = text.split_whitespace().skip_while(|w| *w != "Hyprland").nth(1)?.trim_start_matches('v').split('.');
+    Some((n.next()?.parse().ok()?, n.next()?.parse().ok()?))
+}
+
+/// читает ли эта версия hyprland.conf (hyprlang убран в 0.57)
+fn reads_conf(v: (u32, u32)) -> bool {
+    v < (0, 57)
+}
+
 /// какой конфиг Hyprland прочтёт по файлам (без IPC)
 pub(crate) fn file_dialect() -> Dialect {
     let d = hypr_dir();
     if d.join("hyprland.lua").exists() {
         return Dialect::Lua;
     }
+    // с 0.57 старый формат Hyprland не читает вовсе: рядом с забытым hyprland.conf он заводит hyprland.lua
+    let old = || version().is_none_or(reads_conf);
     if d.join("hyprland.conf").exists() {
-        return Dialect::Legacy;
+        return if old() { Dialect::Legacy } else { Dialect::Lua };
     }
     let data = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     let roots: Vec<PathBuf> = data.split(':').filter(|s| !s.is_empty()).map(|s| PathBuf::from(s).join("hypr")).collect();
     if roots.iter().any(|r| r.join("hyprland.lua").exists()) {
         return Dialect::Lua;
     }
-    if roots.iter().any(|r| r.join("hyprland.conf").exists()) {
+    if roots.iter().any(|r| r.join("hyprland.conf").exists()) && old() {
         return Dialect::Legacy;
     }
     Dialect::Lua
@@ -977,6 +999,14 @@ pub fn cli(y: &crate::cmd::Sty, args: &[&str]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hyprland_conf_is_read_before_0_57_only() {
+        let v = |s| version_of(s).unwrap();
+        assert!(!reads_conf(v("Hyprland 0.57.2 built from branch v0.57.2 at commit 11cbc6c")));
+        assert!(reads_conf(v("Hyprland 0.56.2 built from branch")) && reads_conf(v("Hyprland v0.54.0 built")));
+        assert_eq!(version_of("no such thing"), None);
+    }
 
     /// имена настроек тачпада — как в самом Hyprland (ConfigValues.cpp): незнакомое имя не проходит
     /// `--verify-config`, и обновление откатывается целиком (#98). В Lua вместо «-» — «_»

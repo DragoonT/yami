@@ -99,13 +99,13 @@ compositor it runs in.
 | niri | its IPC | `~/.config/yami/niri` | yes |
 | Hyprland | its sockets (`hyprctl`); minimized windows wait on the hidden workspace `special:yami` | `~/.config/yami/hypr`, one line in `hyprland.lua` | yes |
 | sway | its IPC; minimized windows go to the scratchpad | your sway config | no |
-| others on wlroots (labwc, Wayfire, river…) | the `wlr-foreign-toplevel` protocol: one workspace per screen, real minimizing | your config | no |
+| others on wlroots (labwc, Wayfire, river, umbriel…) | the `wlr-foreign-toplevel` protocol: one workspace per screen, real minimizing | your config | no |
 
 Under Hyprland the parts of settings → system follow the same switches (`niriLook`, `niriKeys`,
 `niriRules`, `niriColors`, `niriScreens`) and the same key table as niri: what Hyprland has no
 counterpart for (the overview, niri's columns) is left out. A part that Hyprland rejects shows in its
 notification and leaves the rest of your config running. Hyprland 0.55 and newer read `hyprland.lua`;
-an older one reads `hyprland.conf`, and yami writes every part for it too. The screen share picker,
+0.54 and older read `hyprland.conf`, and yami writes every part for it too; 0.57 no longer reads it at all, so yami joins `hyprland.lua` there even when an old `hyprland.conf` is left. The screen share picker,
 the privacy curtain over a frozen screen and desk-mode title bars need niri; under Hyprland the curtain
 hides every window from the stream instead (`no_screen_share`), and screen sharing goes through
 xdg-desktop-portal-hyprland.
@@ -123,6 +123,21 @@ takes the lock back, as under niri, instead of Hyprland's «lockscreen app died�
 The installer joins Hyprland when it runs inside it, or from a console when Hyprland is installed and
 niri is not: it puts in the Hyprland portal instead of niri, skips yami-niri, and adds the one line to
 `hyprland.lua`. The login screen still runs inside niri of its own.
+
+**umbriel** keeps its own keys and look; screen sharing goes through its own portal. The starting config calls
+another shell, so give yami its start and keys in `~/.config/umbriel/config.toml` (replace the lines with the
+same keys; `umbriel config validate` checks the file):
+
+```toml
+[general]
+autostart = ["yami-shell"]
+
+[keybinds]
+"Mod+Space" = { action = "spawn yami-shell msg launcher", repeat = false }
+"Mod+Comma" = { action = "spawn yami-shell msg settings", repeat = false }
+"Mod+Escape" = { action = "spawn yami-shell msg power", repeat = false }
+"Mod+Ctrl+L" = { action = "spawn yami-shell msg lock", repeat = false }
+```
 
 ## The look of every module
 

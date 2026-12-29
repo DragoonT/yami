@@ -50,10 +50,10 @@ pub fn name(c: Comp) -> String {
     }
 }
 
-/// чей это сеанс: сокет niri, подпись Hyprland, сокет sway; у других пусто. Новый запуск композитора —
+/// чей это сеанс: сокет niri, подпись Hyprland, сокет sway или umbriel; у других пусто. Новый запуск композитора —
 /// новый ключ: метки прошлого сеанса (замок, восстановление) по нему не в счёт
 pub fn session_key() -> String {
-    ["NIRI_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "I3SOCK"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
+    ["NIRI_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "I3SOCK", "UMBRIEL_SOCKET"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
 }
 
 /// шелл — под niri (его форк, «стол», шторка для трансляций, обзор столов есть только там)
@@ -86,6 +86,7 @@ pub fn spawn_sh(cmd: &str) {
         Comp::Niri => Command::new("niri").args(["msg", "action", "spawn-sh", "--", cmd]).stdin(Stdio::null()).stdout(Stdio::null()).status().is_ok_and(|s| s.success()),
         Comp::Hyprland => crate::hypr::exec(cmd),
         Comp::Sway => crate::sway::run(&format!("exec {}", crate::sway::quote(cmd))),
+        Comp::Other if std::env::var_os("UMBRIEL_SOCKET").is_some() => Command::new("umbriel").args(["msg", "spawn", cmd]).stdin(Stdio::null()).stdout(Stdio::null()).status().is_ok_and(|s| s.success()),
         Comp::Other => false,
     };
     if !done {

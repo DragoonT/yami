@@ -9,6 +9,10 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ## Unreleased
 
+### Fixed
+
+- Settings → updates: «the login screen changed» goes away once it is installed. On systems without SDDM the installer reported a failure after a good install, and the line stayed.
+
 ## 4.0.1
 
 ### New

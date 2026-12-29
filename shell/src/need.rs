@@ -70,7 +70,29 @@ pub fn load() -> Option<Need> {
             std::fs::read_dir("/var/lib/pacman/local").into_iter().flatten().flatten().filter_map(|e| pacman_name(e.file_name().to_str()?)).collect();
         n.pkgs.retain(|p| !have.contains(p));
     }
+    if n.login.as_deref().is_some_and(login_done) {
+        n.login = None;
+        // больше сравнивать нечего
+        if n.pkgs.is_empty() {
+            let _ = std::fs::remove_file(path());
+        }
+    }
     (!n.pkgs.is_empty() || n.login.is_some()).then_some(n)
+}
+
+/// экран входа из этой папки уже стоит: бинарь (готовый рядом со скриптом или собранный в кеше) и
+/// greet-session те же. Установщик мог поставить всё и выйти с ошибкой — верим файлам, а не ему
+fn login_done(script: &std::path::Path) -> bool {
+    let Some(d) = script.parent() else { return false };
+    let own = d.join("yami-greet");
+    let bin = if own.is_file() { own } else { yami_px::paths::cache_dir().join("yami/target/release/yami-greet") };
+    same(&bin, "/usr/local/bin/yami-greet".as_ref()) && same(&d.join("greet-session"), "/usr/local/lib/yami/greet-session".as_ref())
+}
+
+/// те же байты; нет любого из файлов — нет
+fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let len = |p: &std::path::Path| std::fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
+    len(a).is_some() && len(a) == len(b) && matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
 }
 
 /// «gvfs-smb-1.62.0-3» → «gvfs-smb»: папка в базе pacman — имя, версия и сборка через дефис
@@ -189,6 +211,17 @@ mod tests {
         assert_eq!(super::pacman_name("gvfs-smb-1.62.0-3").as_deref(), Some("gvfs-smb"));
         assert_eq!(super::pacman_name("cliphist-1:0.7.0-2.1").as_deref(), Some("cliphist"));
         assert_eq!(super::pacman_name("ALPM_DB_VERSION"), None);
+    }
+    #[test]
+    fn same_files_only() {
+        let d = std::env::temp_dir().join(format!("yami-same-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        for (n, t) in [("a", "one"), ("b", "one"), ("c", "two")] {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        assert!(super::same(&d.join("a"), &d.join("b")));
+        assert!(!super::same(&d.join("a"), &d.join("c")) && !super::same(&d.join("a"), &d.join("none")) && !super::same(&d.join("none"), &d.join("none")));
+        let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
     fn only_safe_names() {

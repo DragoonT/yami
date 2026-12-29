@@ -851,7 +851,9 @@ impl App {
         self.shelf_run += 1;
         (l.id, l.empty) = (self.shelf_run, empty);
         let (id, at) = (l.id, l.at);
-        let sid = self.mk(SKind::Shelf, out, Layer::Top, "yami-shelf", Anchor::TOP | Anchor::LEFT, l.size, (at.1, 0, 0, at.0), -1, KeyboardInteractivity::OnDemand);
+        // пока файл несут, клавиатуру не просим: umbriel отдаёт её новой поверхности сразу и этим обрывает груз
+        let kb = if self.dnd.offer.is_some() { KeyboardInteractivity::None } else { KeyboardInteractivity::OnDemand };
+        let sid = self.mk(SKind::Shelf, out, Layer::Top, "yami-shelf", Anchor::TOP | Anchor::LEFT, l.size, (at.1, 0, 0, at.0), -1, kb);
         if let Some(s) = self.surfs.get_mut(&sid) {
             (s.margin, s.applied) = (at, at);
         }
@@ -1009,6 +1011,11 @@ impl App {
         }
         if let Some(l) = self.st.liquid.as_mut() {
             (l.over, l.quiet) = (false, 0);
+        }
+        // груз на месте: теперь полке нужны клавиши
+        for s in self.surfs.values().filter(|s| s.kind == SKind::Shelf && !s.closing) {
+            s.layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+            s.layer.commit();
         }
         if self.st.shelf.as_ref().is_none_or(|e| e.stage == Stage::Done) {
             self.shelf_new();

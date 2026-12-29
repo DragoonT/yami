@@ -263,7 +263,10 @@ impl DataDeviceHandler for App {
             return offer.accept_mime_type(offer.serial, None);
         }
         self.dnd.offer = Some(offer);
-        self.dnd_at(s, x, y);
+        // Hyprland при входе называет середину поверхности, а где курсор — следом, движением
+        if !crate::comp::hyprland() {
+            self.dnd_at(s, x, y);
+        }
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
@@ -295,8 +298,9 @@ impl DataDeviceHandler for App {
         let Some(offer) = dev.data::<DataDeviceData>().and_then(|d| d.drag_offer()) else { return };
         let own = self.dnd.src.is_some();
         let kind = self.surf_of(&offer.surface).and_then(|sid| Some((sid, self.surf_kind(sid)?)));
-        // finish() без выбранного действия — ошибка протокола, за неё шелл отключат
-        let chosen = offer.inner().version() < 3 || !offer.selected_action.is_empty();
+        // finish() без выбранного действия — ошибка протокола, за неё шелл отключат. Hyprland называет действие
+        // один раз, ещё до входа груза на поверхность: в offer оно не попадает, а за finish() он не ругает
+        let chosen = offer.inner().version() < 3 || !offer.selected_action.is_empty() || crate::comp::hyprland();
         let at = match kind {
             _ if !chosen => None,
             Some((_, SKind::Desktop)) if own && !self.dnd.shelf => {

@@ -36,19 +36,24 @@ pic "$HOME/Desktop/desk.png"; ipc stacking; sleep 1.4; shot shelf-desk
 
 move 56 262; sleep 0.2; down; sleep 0.1; glide 58 262 640 12; sleep 0.5; shot shelf-over
 up; sleep 1; shot shelf-drop
-click 400 143; check "a click on a drop makes that format" wait_file "$HOME/Desktop/desk.jpg"
+# under Hyprland the drops hang a little further to the right
+DX=400; [[ $COMP == hyprland ]] && DX=436
+click $DX 143; check "a click on a drop makes that format" wait_file "$HOME/Desktop/desk.jpg"
 sleep 1; key esc; sleep 0.6
 
 # ── a file of another program ──
 mkdir -p "$P/win"; cp "$P/two.png" "$P/win/"
 yami-files "$P/win" >/dev/null 2>&1 & FM=$!
 # sway opens the window wider and further to the left
-FX=652 TX=300; [[ $COMP == sway ]] && FX=377 TX=50
-sleep 2; move $FX 145; sleep 0.2; down; sleep 0.1; glide $((FX + 2)) 147 640 12; sleep 0.5; shot shelf-over2
+FX=652 TX=300; case $COMP in sway | umbriel) FX=377 TX=50 ;; hyprland) FX=267 ;; esac
+FY=145; [[ $COMP == hyprland ]] && FY=115
+sleep 2; move $FX $FY; sleep 0.2; down; sleep 0.1; glide $((FX + 2)) $((FY + 2)) 640 12; sleep 0.5; shot shelf-over2
 up; sleep 1; shot shelf-drop2
 # out of the shelf, onto the desktop
 click 372 143; check "webp of the file from yami-files" wait_file "$P/win/two.webp"
 sleep 1; shot shelf-done2
+# its tiled window covers the whole desktop
+[[ $COMP == hyprland ]] && { wm dispatch 'hl.dsp.focus({workspace = "2"})' >/dev/null; sleep 0.8; }
 move 522 84; sleep 0.2; down; sleep 0.1; glide 524 90 $TX 500; sleep 0.4; shot shelf-out
 up; sleep 0.8
 check "a file dragged out of the shelf lands on the desktop" test -s "$HOME/Desktop/two.webp"

@@ -272,12 +272,12 @@ fn look(set: &Settings, d: Dialect) -> String {
     let mut t = head(d, "its look of Hyprland: input, gaps, borders, animations, blur");
     match d {
         Dialect::Lua => t.push_str(&format!(
-            "hl.config({{\n    input = {{ repeat_delay = 250, repeat_rate = 45, numlock_by_default = true, accel_profile = \"flat\", follow_mouse = {follow},\n        touchpad = {{ tap_to_click = {tap}, natural_scroll = {nat}, disable_while_typing = {dwt}, tap_and_drag = {drag}, middle_emulation = {middle}, clickfinger_behavior = {clickfinger} }} }},\n    general = {{ gaps_in = {gi}, gaps_out = {{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}, border_size = {border}, allow_tearing = {tear} }},\n    decoration = {{ rounding = {radius}, blur = {{ enabled = {blur}, size = 4, passes = 3, noise = 0.03, vibrancy = 0.2 }} }},\n    animations = {{ enabled = {anim} }},\n    misc = {{ disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 }},\n    xwayland = {{ force_zero_scaling = true }},\n}})\n",
+            "hl.config({{\n    input = {{ repeat_delay = 250, repeat_rate = 45, numlock_by_default = true, accel_profile = \"flat\", follow_mouse = {follow},\n        touchpad = {{ tap_to_click = {tap}, natural_scroll = {nat}, disable_while_typing = {dwt}, tap_and_drag = {drag}, middle_button_emulation = {middle}, clickfinger_behavior = {clickfinger} }} }},\n    general = {{ gaps_in = {gi}, gaps_out = {{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}, border_size = {border}, allow_tearing = {tear} }},\n    decoration = {{ rounding = {radius}, blur = {{ enabled = {blur}, size = 4, passes = 3, noise = 0.03, vibrancy = 0.2 }} }},\n    animations = {{ enabled = {anim} }},\n    misc = {{ disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 }},\n    xwayland = {{ force_zero_scaling = true }},\n}})\n",
             gi = (g / 2).max(0),
             tear = set.game_tearing,
         )),
         Dialect::Legacy => t.push_str(&format!(
-            "input {{\n    repeat_delay = 250\n    repeat_rate = 45\n    numlock_by_default = true\n    accel_profile = flat\n    follow_mouse = {follow}\n    touchpad {{\n        tap-to-click = {tap}\n        natural_scroll = {nat}\n        disable_while_typing = {dwt}\n        tap_and_drag = {drag}\n        middle_emulation = {middle}\n        clickfinger_behavior = {clickfinger}\n    }}\n}}\ngeneral {{\n    gaps_in = {gi}\n    gaps_out = {top},{right},{bottom},{left}\n    border_size = {border}\n    allow_tearing = {tear}\n}}\ndecoration {{\n    rounding = {radius}\n    blur {{\n        enabled = {blur}\n        size = 4\n        passes = 3\n        noise = 0.03\n        vibrancy = 0.2\n    }}\n}}\nanimations {{\n    enabled = {anim}\n}}\nmisc {{\n    disable_hyprland_logo = true\n    disable_splash_rendering = true\n    force_default_wallpaper = 0\n}}\nxwayland {{\n    force_zero_scaling = true\n}}\n",
+            "input {{\n    repeat_delay = 250\n    repeat_rate = 45\n    numlock_by_default = true\n    accel_profile = flat\n    follow_mouse = {follow}\n    touchpad {{\n        tap-to-click = {tap}\n        natural_scroll = {nat}\n        disable_while_typing = {dwt}\n        tap-and-drag = {drag}\n        middle_button_emulation = {middle}\n        clickfinger_behavior = {clickfinger}\n    }}\n}}\ngeneral {{\n    gaps_in = {gi}\n    gaps_out = {top},{right},{bottom},{left}\n    border_size = {border}\n    allow_tearing = {tear}\n}}\ndecoration {{\n    rounding = {radius}\n    blur {{\n        enabled = {blur}\n        size = 4\n        passes = 3\n        noise = 0.03\n        vibrancy = 0.2\n    }}\n}}\nanimations {{\n    enabled = {anim}\n}}\nmisc {{\n    disable_hyprland_logo = true\n    disable_splash_rendering = true\n    force_default_wallpaper = 0\n}}\nxwayland {{\n    force_zero_scaling = true\n}}\n",
             gi = (g / 2).max(0),
             tear = set.game_tearing,
         )),
@@ -977,6 +977,22 @@ pub fn cli(y: &crate::cmd::Sty, args: &[&str]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// имена настроек тачпада — как в самом Hyprland (ConfigValues.cpp): незнакомое имя не проходит
+    /// `--verify-config`, и обновление откатывается целиком (#98). В Lua вместо «-» — «_»
+    #[test]
+    fn touchpad_keys_are_hyprlands_own() {
+        const KNOWN: [&str; 6] = ["tap-to-click", "natural_scroll", "disable_while_typing", "tap-and-drag", "middle_button_emulation", "clickfinger_behavior"];
+        let s = Settings::default();
+        let lua = look(&s, Dialect::Lua);
+        let body = lua.split("touchpad = {").nth(1).unwrap().split('}').next().unwrap();
+        let keys: Vec<&str> = body.split(',').map(|p| p.split('=').next().unwrap().trim()).collect();
+        assert_eq!(keys, KNOWN.map(|k| k.replace('-', "_")));
+        let old = look(&s, Dialect::Legacy);
+        let body = old.split("touchpad {").nth(1).unwrap().split('}').next().unwrap();
+        let keys: Vec<&str> = body.lines().filter_map(|l| l.split_once('=')).map(|(k, _)| k.trim()).collect();
+        assert_eq!(keys, KNOWN);
+    }
 
     #[test]
     fn every_part_is_written_for_both_configs() {

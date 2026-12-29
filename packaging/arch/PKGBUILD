@@ -2,7 +2,7 @@
 # Updates and modules are the package manager's: stage.sh --managed leaves the mark the shell looks for.
 pkgbase=yami-bin
 pkgname=(yami-shell-bin yami-files-bin yami-view-bin yami-play-bin yami-shot-bin yami-connect-bin yami-greet-bin)
-pkgver=4.0.0
+pkgver=4.0.1
 pkgrel=1
 pkgdesc='Lightweight pixel-art desktop shell for Wayland (niri, Hyprland, sway)'
 arch=(x86_64)
@@ -10,7 +10,7 @@ url='https://github.com/Trendorin/yami'
 license=(MIT)
 options=(!strip !debug)
 source=("https://github.com/Trendorin/yami/releases/download/v$pkgver/yami-$pkgver-x86_64-linux.tar.gz")
-sha256sums=('ddf32fe31b29ba7b02f18bdbc14e4e54b6aee9ca264c34edbd6fdf1e195d5f97') # tools/release.sh writes it
+sha256sums=('e61b7ed948060474f30982a0d967e979bfac6b60dcdd7dd13b15335344aa7038') # tools/release.sh writes it
 
 _put() { cd "yami-$pkgver-x86_64-linux" && ./stage.sh --prefix /usr --destdir "$pkgdir" --managed --only "$1"; }
 

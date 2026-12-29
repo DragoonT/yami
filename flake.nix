@@ -6,23 +6,23 @@
     # the modules live in their own repositories; the versions are those of modules.lock (the shell's
     # services, yami-agents, and the drawing library yami-px are part of this repository)
     yami-files = {
-      url = "github:Trendorin/yami-files/v4.0.0";
+      url = "github:Trendorin/yami-files/v4.0.1";
       flake = false;
     };
     yami-view = {
-      url = "github:Trendorin/yami-view/v4.0.0";
+      url = "github:Trendorin/yami-view/v4.0.1";
       flake = false;
     };
     yami-play = {
-      url = "github:Trendorin/yami-play/v4.0.0";
+      url = "github:Trendorin/yami-play/v4.0.1";
       flake = false;
     };
     yami-shot = {
-      url = "github:Trendorin/yami-shot/v4.0.0";
+      url = "github:Trendorin/yami-shot/v4.0.1";
       flake = false;
     };
     yami-greet = {
-      url = "github:Trendorin/yami-greet/v4.0.0";
+      url = "github:Trendorin/yami-greet/v4.0.1";
       flake = false;
     };
   };

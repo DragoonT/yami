@@ -9,6 +9,8 @@ has its Russian line in CHANGELOG.ru.md: `tools/check.sh` checks that.
 
 ## Unreleased
 
+## 4.0.1
+
 ### New
 
 - The dock can stay on one screen: settings → screens → «dock on this screen» (`dockOutput`); while that screen is unplugged it follows the focus as before (#91).

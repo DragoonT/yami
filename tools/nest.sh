@@ -2,7 +2,7 @@
 # Run the shell in a real compositor nobody sees: a headless sway, with niri nested inside it when asked,
 # a throwaway HOME, runtime dir and D-Bus. The live session is never touched, so it is safe at any time.
 # Usage:
-#   tools/nest.sh [--sway] [--gpu] [--size WxH] [--scale N] [--outputs LIST] [--set JSON] [--bin PATH] [--keep DIR] [--prep FILE] SCRIPT
+#   tools/nest.sh [--sway | --hyprland | --umbriel] [--gpu] [--size WxH] [--scale N] [--outputs LIST] [--set JSON] [--bin PATH] [--keep DIR] [--prep FILE] SCRIPT
 # --prep: a bash file sourced before the compositor and the shell start (stand-ins in $NEST_DIR/bin, the environment).
 # --outputs 3840x2160@2,1920x1080@1: several screens side by side with their scales (sway only: a nested niri
 # has one). Coordinates of the mouse and of shot are those of the whole layout, in logical pixels.
@@ -14,7 +14,7 @@
 #   move X Y | click X Y [left|right|middle] | down | up | drag X1 Y1 X2 Y2 | wheel N
 #   key [ctrl+shift+…]NAME… | text STR    a virtual keyboard: enter, esc, tab, f2, arrows, letters
 #   keydown MOD | keyup MOD   hold a modifier while the mouse moves (alt is Mod in the nested niri)
-#   ipc ARGS…            yami-shell msg …     wm ARGS…   niri msg … or swaymsg …
+#   ipc ARGS…            yami-shell msg …     wm ARGS…   niri msg … or swaymsg … (hyprctl …, umbriel …)
 #   check NAME CMD…      print ✓ or ✗ and remember the failure for the exit code
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +22,9 @@ COMP=niri SIZE=1280x720 SCALE=1 GPU=0 SET='' BIN="" KEEP="" PREP="" OUTS=""
 while (($#)); do
   case $1 in
     --sway) COMP=sway ;;
+    # they draw on the graphics card only, so the sway around them does too
+    --hyprland) COMP=hyprland GPU=1 ;;
+    --umbriel) COMP=umbriel GPU=1 ;;
     --gpu) GPU=1 ;;
     --size) SIZE=$2; shift ;;
     --scale) SCALE=$2; shift ;;
@@ -42,7 +45,8 @@ SCRIPT="$(realpath "$SCRIPT")"
 [[ -n $SET ]] || SET="$(sed -n 's/^# set: //p' "$SCRIPT" | head -1)"
 [[ -n $SET ]] || SET="{}"
 for c in sway swaymsg grim dbus-run-session; do command -v $c >/dev/null || { echo "nest: no $c" >&2; exit 2; }; done
-[[ $COMP == niri ]] && ! command -v niri >/dev/null && { echo "nest: no niri" >&2; exit 2; }
+case $COMP in hyprland) NEED=Hyprland ;; *) NEED=$COMP ;; esac
+command -v "$NEED" >/dev/null || { echo "nest: no $NEED" >&2; exit 2; }
 if [[ -z $BIN ]]; then
   BIN="$ROOT/shell/target/debug/yami-shell"
   [[ -x $BIN && $BIN -nt $ROOT/shell/target/release/yami-shell ]] || BIN="$ROOT/shell/target/release/yami-shell"
@@ -117,11 +121,11 @@ P
   echo "seat seat0 fallback true"
   echo "seat seat0 hide_cursor 0"
   [[ $COMP == sway ]] && echo "bindsym Mod4+F12 nop"
-  [[ $COMP == niri ]] && echo "seat seat0 xcursor_theme nest-none 24"
+  [[ $COMP != sway ]] && echo "seat seat0 xcursor_theme nest-none 24"
   true
 } >"$NEST_DIR/sway.conf"
-if [[ $COMP == niri ]]; then
-  # niri draws the pointer itself: the one of the outer sway is a single clear pixel, or a video shows two
+if [[ $COMP != sway ]]; then
+  # niri (and the others inside) draws the pointer itself: the one of the outer sway is a single clear pixel, or a video shows two
   mkdir -p "$HOME/.icons/nest-none/cursors"
   printf 'Xcur\x10\0\0\0\0\0\x01\0\x01\0\0\0\x02\0\xfd\xff\x18\0\0\0\x1c\0\0\0\x24\0\0\0\x02\0\xfd\xff\x18\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' \
     >"$HOME/.icons/nest-none/cursors/default"
@@ -131,7 +135,7 @@ sway -c "$NEST_DIR/sway.conf" >"$OUT/sway.log" 2>&1 &
 pids+=($!)
 wait_for 'compgen -G "$NEST_DIR/run/sway-ipc.*.sock" >/dev/null && compgen -G "$NEST_DIR/run/wayland-*" >/dev/null' || { cat "$OUT/sway.log"; echo "nest: sway did not start" >&2; exit 1; }
 HOST_SOCK="$(compgen -G "$NEST_DIR/run/sway-ipc.*.sock" | head -1)"
-HOST_WL="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -v lock | head -1)")"
+HOST_WL="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -vE 'lock|restricted' | head -1)")"
 
 if [[ $COMP == niri ]]; then
   [[ -f $HOME/.config/niri/config.kdl ]] || cat >"$HOME/.config/niri/config.kdl" <<'K'
@@ -145,8 +149,38 @@ K
   pids+=($!)
   wait_for 'compgen -G "$NEST_DIR/run/niri.*.sock" >/dev/null' 160 || { tail -20 "$OUT/niri.log"; echo "nest: niri did not start" >&2; exit 1; }
   export NIRI_SOCKET="$(compgen -G "$NEST_DIR/run/niri.*.sock" | head -1)" XDG_CURRENT_DESKTOP=niri
-  WAYLAND_DISPLAY="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -v lock | grep -vx "$NEST_DIR/run/$HOST_WL" | head -1)")"
+  WAYLAND_DISPLAY="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -vE 'lock|restricted' | grep -vx "$NEST_DIR/run/$HOST_WL" | head -1)")"
   wm() { niri msg "$@"; }
+elif [[ $COMP == hyprland ]]; then
+  mkdir -p "$HOME/.config/hypr"
+  [[ -f $HOME/.config/hypr/hyprland.lua ]] || printf 'hl.monitor({ output = "", mode = "preferred", position = "0x0", scale = %s })\n' "$SCALE" >"$HOME/.config/hypr/hyprland.lua"
+  yami-shell hypr connect >"$OUT/connect.log" 2>&1 || { cat "$OUT/connect.log"; echo "nest: hypr connect failed" >&2; exit 1; }
+  # it asks for a newer xdg_wm_base than sway has: a niri without keys of its own stands between them
+  printf '%s\n' 'hotkey-overlay { skip-at-startup; }' 'prefer-no-csd' 'cursor { xcursor-theme "nest-none"; }' 'animations { off; }' 'binds { }' \
+    'window-rule { open-fullscreen true; }' >"$NEST_DIR/middle.kdl"
+  WAYLAND_DISPLAY="$HOST_WL" niri -c "$NEST_DIR/middle.kdl" >"$OUT/niri.log" 2>&1 &
+  pids+=($!)
+  wait_for '(($(compgen -G "$NEST_DIR/run/wayland-*" | grep -vcE "lock|restricted") > 1))' 160 || { tail -20 "$OUT/niri.log"; echo "nest: niri did not start" >&2; exit 1; }
+  MID_WL="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -vE 'lock|restricted' | grep -vx "$NEST_DIR/run/$HOST_WL" | head -1)")"
+  WAYLAND_DISPLAY="$MID_WL" XDG_CURRENT_DESKTOP=Hyprland Hyprland >"$OUT/hyprland.log" 2>&1 &
+  pids+=($!)
+  wait_for 'compgen -G "$NEST_DIR/run/hypr/*/.socket.sock" >/dev/null && (($(compgen -G "$NEST_DIR/run/wayland-*" | grep -vcE "lock|restricted") > 2))' 200 || { tail -20 "$OUT/hyprland.log"; echo "nest: Hyprland did not start" >&2; exit 1; }
+  HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$(compgen -G "$NEST_DIR/run/hypr/*/.socket.sock" | head -1)")")"
+  export HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP=Hyprland
+  WAYLAND_DISPLAY="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -vE 'lock|restricted' | grep -vxF -e "$NEST_DIR/run/$HOST_WL" -e "$NEST_DIR/run/$MID_WL" | head -1)")"
+  wm() { hyprctl "$@"; }
+elif [[ $COMP == umbriel ]]; then
+  mkdir -p "$HOME/.config/umbriel"
+  [[ -f $HOME/.config/umbriel/config.toml ]] || : >"$HOME/.config/umbriel/config.toml"
+  WLR_BACKENDS=wayland WLR_WL_OUTPUTS=1 WAYLAND_DISPLAY="$HOST_WL" umbriel >"$OUT/umbriel.log" 2>&1 &
+  UMB_PID=$!
+  pids+=("$UMB_PID")
+  wait_for '(($(compgen -G "$NEST_DIR/run/wayland-*" | grep -vcE "lock|restricted") > 1))' 200 || { tail -20 "$OUT/umbriel.log"; echo "nest: umbriel did not start" >&2; exit 1; }
+  WAYLAND_DISPLAY="$(basename "$(compgen -G "$NEST_DIR/run/wayland-*" | grep -vE 'lock|restricted' | grep -vx "$NEST_DIR/run/$HOST_WL" | head -1)")"
+  export XDG_CURRENT_DESKTOP=Umbriel
+  UMBRIEL_SOCKET="$(find "$NEST_DIR/run" -type s -name '*umbriel*' | head -1)"
+  export UMBRIEL_SOCKET
+  wm() { umbriel "$@"; }
 else
   export SWAYSOCK="$HOST_SOCK"
   WAYLAND_DISPLAY="$HOST_WL"
@@ -198,11 +232,18 @@ app() {
 FAILS=0
 check() { local n=$1; shift; if "$@"; then printf '✓ %s\n' "$n"; else printf '✗ %s\n' "$n"; FAILS=$((FAILS + 1)); fi; }
 
-yami-shell >"$OUT/shell.log" 2>&1 &
-SHELL_PID=$!
-pids+=("$SHELL_PID")
+if [[ $COMP == hyprland ]]; then
+  # yami's part of its config has started the shell already
+  wait_for 'SHELL_PID="$(pgrep -u "$UID" -x yami-shell | while read -r p; do grep -qzxF "XDG_RUNTIME_DIR=$NEST_DIR/run" "/proc/$p/environ" 2>/dev/null && echo "$p" && break; done)"; [[ -n $SHELL_PID ]]' 100
+else
+  yami-shell >"$OUT/shell.log" 2>&1 &
+  SHELL_PID=$!
+  pids+=("$SHELL_PID")
+fi
 wait_for 'ipc ping >/dev/null 2>&1' 200 || { tail -20 "$OUT/shell.log"; echo "nest: the shell did not start" >&2; exit 1; }
 sleep 0.6
+# its first-run hint lies over the screen and takes the first key or click
+[[ $COMP == umbriel ]] && { key esc; sleep 0.3; }
 # shellcheck source=/dev/null
 . "$SCRIPT"
 exit $((FAILS > 0))

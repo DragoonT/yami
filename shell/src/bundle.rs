@@ -28,8 +28,8 @@ pub fn is_look(k: &str) -> bool {
         "curtainStyle", "curtainCell", "cpuStyle", "tempStyle", "trayMode", "clockDate", "clockSeconds", "taskWidth", "widgets", "widgetContrast", "titlebars", "fetchFull", "fetchSpin", "winGap", "winLeft", "winRight", "winTop", "winBottom", "winBorder", "winRadius",
         "mediaViz", "mediaView", "music", "workspaces", "festive",
     ];
-    // barOutputs, dockPins, wallDir, wallSkwd — имена экранов, программы, папки и демон этой машины
-    EXACT.contains(&k) || ((k.starts_with("bar") || k.starts_with("wall") || k.starts_with("font") || k.starts_with("dock")) && !matches!(k, "dockPins" | "wallpaper" | "wallCols" | "wallRows" | "wallOutputs" | "wallDir" | "wallSkwd" | "barOutputs"))
+    // barOutputs, dockOutput, dockPins, wallDir, wallSkwd — имена экранов, программы, папки и демон этой машины
+    EXACT.contains(&k) || ((k.starts_with("bar") || k.starts_with("wall") || k.starts_with("font") || k.starts_with("dock")) && !matches!(k, "dockPins" | "dockOutput" | "wallpaper" | "wallCols" | "wallRows" | "wallOutputs" | "wallDir" | "wallSkwd" | "barOutputs"))
 }
 
 /// ключи, которые никуда не переносятся: откуда обновления и проверяются ли они
@@ -791,7 +791,7 @@ mod tests {
     #[test]
     fn keys() {
         assert!(super::is_look("barLeft") && super::is_look("light") && super::is_look("fontShell"));
-        assert!(!super::is_look("customBinds") && !super::is_look("updateRepo") && !super::is_look("dockPins"));
+        assert!(!super::is_look("customBinds") && !super::is_look("updateRepo") && !super::is_look("dockPins") && !super::is_look("dockOutput"));
         // папка выбора обоев — путь этой машины, в тему не идёт; вид трея и температуры — идёт
         assert!(!super::is_look("wallDir") && !super::is_look("wallpaper") && super::is_look("trayMode") && super::is_look("tempStyle"));
         // экраны с баром — этой машины; эквалайзер — вид

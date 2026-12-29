@@ -353,6 +353,7 @@ const ES: &[(&str, &str)] = &[
     ("bar gradient", "degradado de la barra"),
     ("bar modules", "módulos de la barra"),
     ("bar on this screen", "barra en esta pantalla"),
+    ("dock on this screen", "dock en esta pantalla"),
     ("bar popups", "ventanas de la barra"),
     ("bar, dock, windows", "barra, dock, ventanas"),
     ("bars", "barras"),

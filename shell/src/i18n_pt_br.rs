@@ -377,6 +377,7 @@ const PT_BR: &[(&str, &str)] = &[
     ("bar gradient", "gradiente das barras"),
     ("bar modules", "módulos da barra"),
     ("bar on this screen", "barra nesta tela"),
+    ("dock on this screen", "dock nesta tela"),
     ("bar popups", "painéis da barra"),
     ("bars", "barras"),
     ("battery", "bateria"),

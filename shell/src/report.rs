@@ -170,7 +170,7 @@ pub fn run(y: &Sty, args: &[&str]) -> i32 {
 /// ключи JSON-настроек, что говорят о человеке, а не о поломке: где он живёт (ночной свет по
 /// координатам, город погоды), его серверы, имена устройств и дисков, команды на клавишах (в них
 /// бывают токены)
-const PRIVATE: &[&str] = &["flows", "wallOutputs", "nightGeo", "weatherCity", "servers", "audioNames", "devsHidden", "customBinds", "phoneCustom", "dockPins", "updateRepo"];
+const PRIVATE: &[&str] = &["flows", "wallOutputs", "dockOutput", "nightGeo", "weatherCity", "servers", "audioNames", "devsHidden", "customBinds", "phoneCustom", "dockPins", "updateRepo"];
 
 /// в .kdl файлах пользовательские команды (`spawn-sh`, `spawn-at-startup` и `spawn` с аргументами) могут содержать токены: прячем их
 fn scrub_custom_binds(text: &str) -> String {

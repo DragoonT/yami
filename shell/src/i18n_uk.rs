@@ -353,6 +353,7 @@ const UK: &[(&str, &str)] = &[
     ("bar gradient", "градієнт панелі"),
     ("bar modules", "модулі панелі"),
     ("bar on this screen", "панель на цьому екрані"),
+    ("dock on this screen", "док на цьому екрані"),
     ("bar popups", "спливні вікна панелі"),
     ("bar, dock, windows", "панель, док, вікна"),
     ("bars", "панелі"),

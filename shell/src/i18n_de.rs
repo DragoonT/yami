@@ -353,6 +353,7 @@ const DE: &[(&str, &str)] = &[
     ("bar gradient", "Leisten-Verlauf"),
     ("bar modules", "Leistenmodule"),
     ("bar on this screen", "Leiste auf diesem Bildschirm"),
+    ("dock on this screen", "Dock auf diesem Bildschirm"),
     ("bar popups", "Popups der Leiste"),
     ("bar, dock, windows", "Leiste, Dock, Fenster"),
     ("bars", "Leisten"),

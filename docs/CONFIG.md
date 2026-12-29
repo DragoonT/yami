@@ -419,6 +419,7 @@ Besides the formats the shelf offers what else fits the files on it:
 | `cursor`, `cursorSize` | `"system"`, `24` | `system` (default: yami leaves the cursor alone), `yami` (pixel, in the palette), or the name of any installed cursor set (settings → style → icons, `yami cursor`) |
 | `dock` | `true` | show the dock |
 | `dockSide` | `"bottom"` | `bottom` `top` `left` `right` |
+| `dockOutput` | `""` | monitor name for the dock (niri output: `eDP-1`, `DP-2`); empty: follows focus, missing: falls back to focus. Settings → screens → «dock on this screen» when there are two or more monitors |
 | `dockHide` | `"smart"` | `never` `smart` (hides only under a window: any tiled one, or a floating one that really covers it) `always` |
 | `dockSize`, `dockAnim`, `dockZoom` | `40`, `"wave"`, `64` | icon size; hover: `wave` (neighbours grow too) `grow` `lift` `none`; size of the icon under the pointer, px |
 | `dockShape`, `dockRadius` | `"auto"`, `12` | corners: `auto` (from the theme) `notch` `steps` (pixel stairs) `round` `square`; their radius, px |
